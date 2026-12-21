@@ -64,7 +64,7 @@ async function run(){
   assert.ok(existsSync(program),'Run python3 portable/build.py --target host first.')
   const home=mkdtempSync(join(tmpdir(),'Reader тест ✿ '))
   const profile=join(home,...(process.platform==='darwin'?['Library','Application Support']:[]),'ReverseMaxxing Reader','progress-v1.json')
-  let browser,server,context,page
+  let browser,server,context,page,observeTransfers
   const failures=[]
   let holdWorker,workerLoads=0,refuseNext=false
   const writes=[],dialogs=[]
@@ -75,24 +75,33 @@ async function run(){
     context=await browser.newContext({viewport:{width:1360,height:780},acceptDownloads:true,serviceWorkers:'block'})
     if(disableChannel)await context.addInitScript(()=>{globalThis.BroadcastChannel=undefined})
     let shuttingDown=false
-    await context.route('**/*',async route=>{
-      const url=route.request().url()
+    const observe=request=>{
+      const url=request.url()
       if(shuttingDown&&url.startsWith(server.url))failures.push('local request after End session')
       if(url===server.url+'end-session')shuttingDown=true
-      if(route.request().method()==='POST'&&url.startsWith(server.url))writes.push(url.slice(server.url.length))
-      if(url===server.url+'lesson-worker.js'){
-        workerLoads++
-        if(holdWorker){
-          await holdWorker
-          // A stopped worker may already have cancelled this script request.
-          return route.continue().catch(()=>{})
-        }
-      }
-      if(url.startsWith(server.url)||/^(data|blob):/.test(url))return route.continue()
+      if(request.method()==='POST'&&url.startsWith(server.url))writes.push(url.slice(server.url.length))
+      if(url===server.url+'lesson-worker.js')workerLoads++
+      if(url.startsWith(server.url)||/^(data|blob):/.test(url))return true
       const kind=new URL(url).origin===new URL(server.url).origin?'outside session path':'external origin'
-      failures.push('unexpected '+route.request().resourceType()+' request ('+kind+')')
-      return route.abort()
-    })
+      failures.push('unexpected '+request.resourceType()+' request ('+kind+')')
+      return false
+    }
+    const intercept=async route=>{
+      if(!observe(route.request()))return route.abort()
+      if(route.request().url()===server.url+'lesson-worker.js'&&holdWorker){
+        await holdWorker
+        // A stopped worker may already have cancelled this script request.
+        return route.continue().catch(()=>{})
+      }
+      return route.continue()
+    }
+    await context.route('**/*',intercept)
+    // Intercepting a 64 MiB POST copies its body through the test driver.
+    // For the large transfers only, keep the URL and write assertions passive.
+    observeTransfers=async()=>{
+      await context.unroute('**/*',intercept)
+      context.on('request',observe)
+    }
     page=await freshPage(context)
     page.setDefaultTimeout(8500)
     page.on('pageerror',e=>failures.push(e.message))
@@ -115,13 +124,13 @@ async function run(){
     await by(id).click()
     await pg('answer').waitFor()
   }
-  const inputFiles=async files=>{
+  const inputFiles=async (files,transferMs=0)=>{
     const started=performance.now()
     await by('file').setInputFiles(files)
     // The native metadata worker has a 15 s deadline per file. Bound batch
     // waits above it so failures point to the Reader result and not the test.
     const count=Array.isArray(files)?files.length:1
-    await page.waitForFunction(()=>!document.getElementById('file').disabled,null,{timeout:10000+count*15000})
+    await page.waitForFunction(()=>!document.getElementById('file').disabled,null,{timeout:10000+count*15000+transferMs})
     const elapsed=performance.now()-started
     if(elapsed>1500)console.log('File selection · '+count+' fixture(s) in '+Math.round(elapsed)+' ms')
   }
@@ -754,6 +763,13 @@ async function run(){
   }
   async function projectLimitCases(){
     const MiB=1024*1024,limit=64*MiB
+    // Only these five large reads have to move 64–86 MiB through Chromium
+    // before the native worker runs. Check that the host saw each read.
+    const largeRead=async path=>{
+      const first=writes.length
+      await inputFiles(path,90000)
+      assert.ok(writes.slice(first).includes('read'),'large file reached the local Reader')
+    }
     const russian=await page.locator('html').getAttribute('lang')==='ru'
     const initial={format:'rmx.playground/1',lesson:'receipt',exercise:0,completed:[],attempts:Array(18).fill(0),inputs:[]}
     const project={format:'rmx-portable-project-v2',name:'Course 🎫',binaries:[],pipeline:null,
@@ -822,7 +838,8 @@ async function run(){
     assert.deepEqual((await exportFile()).layout.rmxPlaygroundV1.progress,edited)
     await by('close').click()
     console.log('Project limit · cancelled read, edited, exported, reopened and recovered after failed write.')
-    await inputFiles(emptyObject('standalone.o',65*MiB))
+    await observeTransfers()
+    await largeRead(emptyObject('standalone.o',65*MiB))
     assert.equal(await by('filename').textContent(),'standalone.o')
     assert.ok(await by('save').isDisabled()&&await by('title').isDisabled())
     assert.equal(await guard(),false)
@@ -830,8 +847,9 @@ async function run(){
     for(const size of [limit-1,limit]){
       await start()
       await startCourse()
+      await observeTransfers()
       const source=emptyObject('boundary.o',size)
-      await inputFiles(source)
+      await largeRead(source)
       assert.equal(await by('filename').textContent(),'boundary.o')
       const digest=createHash('sha256').update(readFileSync(source)).digest('hex')
       assert.equal(await by('digest').textContent(),digest)
@@ -843,7 +861,7 @@ async function run(){
       await (await pending).saveAs(path)
       await by('saved').click()
       await by('close').click()
-      await inputFiles(path)
+      await largeRead(path)
       assert.equal(await by('digest').textContent(),digest)
       await by('playground').click()
       await wait('#lessons[data-storage=project] [data-pg=next]')

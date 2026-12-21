@@ -159,7 +159,9 @@ def browser_test(program):
     seconds = int(env.get('RMX_READER_SOAK_SECONDS') or 0)
     if seconds < 0 or seconds > 3600:
         raise ValueError('RMX_READER_SOAK_SECONDS must be between 0 and 3600')
-    subprocess.run(['node', ROOT/'tools/reader-ui.cjs'], cwd=ROOT, timeout=300+seconds, check=True, env=env)
+    # The project size checks allow an extra 90 s per large browser transfer.
+    transfer_budget = 0 if seconds else 5 * 90
+    subprocess.run(['node', ROOT/'tools/reader-ui.cjs'], cwd=ROOT, timeout=300+transfer_budget+seconds, check=True, env=env)
 
 
 def main():

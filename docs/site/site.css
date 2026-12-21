@@ -91,7 +91,7 @@ button,.btn,.link {font-weight:520}
 .hero__lead,.story p,[data-question] {font-size:var(--lead);line-height:1.55;margin-top:24px}
 .hero__fact {font-size:.91rem;color:var(--muted);margin-top:16px;display:flex;align-items:center;flex-wrap:wrap;gap:12px}
 .hero__fact a {display:inline-flex;align-items:center;gap:4px;min-height:44px;font-weight:520;color:var(--ink)}
-.hero__fact>span {padding-left:14px;border-left:1px solid #454d47}
+.hero__fact a+a::before {content:'';height:1.3em;border-left:1px solid #454d47;margin-right:6px}
 .hero__art {width:100%;height:clamp(405px,38vw,560px);position:relative}
 .sample {
   display:block;color-scheme:dark;background:var(--surface);
@@ -171,7 +171,8 @@ video:focus,video:focus-within {outline:3px solid var(--accent);outline-offset:4
 .platform {grid-column:4/span 3;font-size:.9375rem;color:var(--accent)}
 .editions article div {grid-column:7/-1;display:grid;gap:8px}
 .editions article p+p {font-size:.9375rem;color:var(--muted)}
-.install {align-items:baseline;margin-top:44px}
+.install {align-items:baseline;margin-top:44px;scroll-margin-top:calc(var(--nav) + 24px)}
+.install:focus-visible {outline-offset:6px}
 .install h3 {grid-column:1/span 4}
 .install div {grid-column:7/-1}
 .install code {display:block;margin-top:16px;padding:14px 18px;border:1px solid var(--line);color:var(--ink);background:var(--surface);border-radius:8px;overflow-wrap:anywhere}
@@ -308,7 +309,6 @@ video:focus,video:focus-within {outline:3px solid var(--accent);outline-offset:4
   .trace canvas {width:64px}
   .install code {padding:12px 8px;font-size:.875rem}
   .hero__fact {font-size:.84rem;gap:9px;margin-top:8px}
-  .hero__fact>span {padding-left:10px}
   [data-answers] {gap:8px}
   [data-answers] .btn {font-size:.9375rem;padding-inline:12px}
   .sample,.receipt,video {border-radius:10px}
@@ -322,7 +322,6 @@ video:focus,video:focus-within {outline:3px solid var(--accent);outline-offset:4
   :lang(ru) .hero-text h1 {font-size:2.125rem}
   .hero .btn {padding-inline:9px;font-size:.875rem}
   .hero__fact {font-size:.78rem;gap:6px}
-  .hero__fact>span {padding-left:7px}
   .trace {--pad:12px}
   .trace canvas {width:50px}
   .share textarea {min-height:6em}

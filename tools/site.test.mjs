@@ -98,6 +98,18 @@ test('Studio leads the page and the browser opens the map with an explicit scope
   assert.ok(html.indexOf('id="editions"')<html.indexOf('id="pixel-lab"'))
 })
 
+test('Main navigation prioritizes the Reader build and call map, with challenge and playback inside Pixel Lab',()=>{
+  const html=readFileSync(join(root,'docs/site/index.html'),'utf8')
+  const nav=html.match(/<nav\b[^>]*>([\s\S]*?)<\/nav>/)[1]
+  const targets=[...nav.matchAll(/href="#([^"]+)"/g)].map(match=>match[1])
+  assert.deepEqual(targets,['editions','build','map','pixel-lab','privacy'])
+  for(const id of [...targets,'challenge','video']) assert.equal(html.split('id="'+id+'"').length,2)
+  assert.match(html,/<section id="build"[^>]*>[\s\S]*?python3 portable\/release_test\.py/)
+  const lab=html.match(/<section id="pixel-lab"[^>]*>([\s\S]*?)<\/section>/)[1]
+  assert.match(lab,/href="#challenge"/)
+  assert.match(lab,/href="#video" data-play/)
+})
+
 test('The public page links live assets and the shared offline lesson',()=>{
   good('--check')
   const html = readFileSync(join(root,'docs/site/index.html'),'utf8')

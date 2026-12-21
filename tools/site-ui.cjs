@@ -333,7 +333,14 @@ async function menuAndPlayback(page) {
     assert.equal(await toggle.getAttribute('aria-expanded'),'false')
     assert.equal(await page.evaluate(()=>document.activeElement===document.querySelector('.nav__toggle')),true)
   }
-  for (const id of ['editions','map','pixel-lab','challenge','video','privacy']) {
+  const titleVisible = async id => {
+    const visible = await page.locator('#'+id+' :is(h2,h3)').first().evaluate(el=>{
+      const box = el.getBoundingClientRect()
+      return box.top >= document.querySelector('.nav').getBoundingClientRect().bottom && box.bottom <= innerHeight
+    })
+    assert.ok(visible,'Header clears '+id+' title')
+  }
+  for (const id of ['editions','build','map','pixel-lab','privacy']) {
     if (narrow) await toggle.click()
     const anchor = page.locator('#navigation [href="#'+id+'"]')
     await anchor.focus()
@@ -341,13 +348,19 @@ async function menuAndPlayback(page) {
     await page.waitForURL(url=>url.hash==='#'+id)
     assert.equal(await page.evaluate(()=>document.activeElement.id),id)
     if (narrow) assert.equal(await toggle.getAttribute('aria-expanded'),'false')
-    const visible = await page.locator('#'+id+' h2').evaluate(el=>el.getBoundingClientRect().top >= document.querySelector('.nav').getBoundingClientRect().bottom)
-    assert.ok(visible,'Header clears '+id+' title')
+    await titleVisible(id)
+    await page.waitForFunction(hash=>document.querySelector('#navigation [aria-current]')?.hash===hash,'#'+id)
+    assert.equal(await page.locator('#navigation [aria-current]').count(),1)
   }
+  await page.locator('#pixel-lab [href="#challenge"]').press('Enter')
+  await page.waitForURL(url=>url.hash==='#challenge')
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'challenge')
+  await titleVisible('challenge')
   await page.locator('.nav .brand').click()
   await page.waitForURL(url=>url.hash==='#top')
   await page.locator('[data-play]').click()
   await page.waitForURL(url=>url.hash==='#video')
+  await titleVisible('video')
   await page.waitForFunction(()=>document.querySelector('video').currentTime>.01)
   const stats = await page.locator('video').evaluate(v=>[v.videoWidth,v.videoHeight,v.duration])
   assert.deepEqual(stats,[1600,1000,28])
@@ -433,6 +446,8 @@ async function keyboardEntry(page,source) {
     await active(selector)
   }
   await key('Tab')
+  await active('#pixel-lab [href="#challenge"]')
+  await key('Tab')
   await active('[data-play]')
   await key('Tab')
   await active('#compare-scene:focus-visible')
@@ -499,7 +514,9 @@ async function touchAndFallback(browser,source) {
       await page.screenshot({path:join(shots,'touch-375-ru.png'),scale:'css'})
     }
     await touch('.nav__toggle')
-    await touch('#navigation [href="#challenge"]')
+    await touch('#navigation [href="#pixel-lab"]')
+    await page.waitForFunction(()=>Math.abs(document.getElementById('pixel-lab').getBoundingClientRect().top)<2)
+    await touch('#pixel-lab [href="#challenge"]')
     await page.waitForFunction(()=>Math.abs(document.getElementById('challenge').getBoundingClientRect().top)<2)
     await touch('[data-guess="0"]')
     assert.match(await page.locator('[data-result]').textContent(),/Верно/)
@@ -561,7 +578,7 @@ async function exercise(browser,source,sizes) {
         await faqAndDownloads(page)
         await menuAndPlayback(page)
         await page.locator('.nav .brand').click()
-        for (const id of ['editions','map','pixel-lab','challenge','video','privacy']) {
+        for (const id of ['editions','build','map','pixel-lab','challenge','video','privacy']) {
           await page.evaluate(id=>document.getElementById(id).scrollIntoView(),id)
           await page.locator('img.receipt').evaluate(el=>el.decode())
           await shot(width+'-'+id)
