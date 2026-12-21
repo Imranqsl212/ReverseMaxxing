@@ -87,6 +87,7 @@ async function run() {
         if(lesson)return lesson
         const fn=list.find(item=>path.endsWith('/'+item.address))
         if(!fn)throw Error('Unexpected route')
+        if(window.holdDetail)await new Promise(resolve=>{window.resumeDetail=resolve})
         const first=fn.name==='admission'
         return {...fn,pseudocode:first?original:'int '+fn.name+'() { return 150; }',
           line_map:[{line:1,address:fn.address}],
@@ -149,6 +150,21 @@ async function run() {
     const text=selector=>page.locator(selector).first().textContent()
     const actions=()=>page.evaluate(()=>window.results.actions)
     const raw=await page.evaluate(()=>window.results.original)
+    assert.match(await text('.rms-code'),/admission/)
+    // A late default navigation by the example opener must see the newly
+    // selected address even while the function request is still in flight.
+    const selection=await page.evaluate(async()=>{
+      const start=results.calls.length
+      window.holdDetail=true
+      const pending=openRow('0x1100')
+      const during=results.calls.slice(start)
+      window.holdDetail=false
+      resumeDetail()
+      await pending
+      return {during,after:results.calls.slice(start)}
+    })
+    assert.deepEqual(selection,{during:['0x1100'],after:['0x1100']})
+    await page.evaluate(()=>window.openRow('0x1000'))
     assert.match(await text('.rms-code'),/admission/)
     await click('Raw')
     assert.equal(await text('.rms-raw'),raw)
