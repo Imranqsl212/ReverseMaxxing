@@ -2,9 +2,11 @@
 
 Inspect PE, ELF and Mach-O files locally. [Studio](media/studio.png) for Apple Silicon Macs provides disassembly, function graphs and Ghidra pseudocode. AI assistance is optional. Reader lets you inspect sections and available symbols, bookmark addresses and exchange project notes on Windows, Linux and macOS.
 
+[Download Studio setup](index.html#studio-setup) for macOS 14 or later on Apple Silicon. Install Apple Command Line Tools first. During one-time setup, your Mac downloads dependencies directly from their providers and builds Studio locally. Apple has not notarized this release.
+
 [Download Reader](index.html#downloads) for macOS, Windows or Linux. Choose the ZIP that matches your processor and check the SHA-256 checksum before opening it. Downloads link to GitHub Releases and require an internet connection. This release candidate has no verified publisher signature.
 
-[Compare the editions](index.html#editions) for build requirements and limitations. Reader can also be [built from source](index.html#build). Studio requires two separate runtime kits. This website package contains the map viewer and Pixel Lab only.
+[Compare the editions](index.html#editions) for build requirements and limitations. Reader can also be [built from source](index.html#build). This website package contains the map viewer and Pixel Lab only.
 
 ## Open the browser demo
 
@@ -46,7 +48,9 @@ Then open http://127.0.0.1:8080/ in a modern browser with JavaScript enabled. St
 
 ## По-русски
 
-ReverseMaxxing — локальная среда для реверс-инжиниринга. Reader показывает секции и символы в файлах PE, ELF и Mach-O. Дизассемблирование и псевдокод доступны в Studio на Mac с Apple Silicon. Для Studio нужны отдельные наборы зависимостей.
+ReverseMaxxing — локальная среда для реверс-инжиниринга. Reader показывает секции и символы в файлах PE, ELF и Mach-O. Дизассемблирование и псевдокод доступны в Studio на Mac с Apple Silicon.
+
+[Скачайте установщик Studio](index.html?lang=ru#studio-setup) для macOS 14 или новее на Mac с Apple Silicon. Сначала установите Apple Command Line Tools. Установщик один раз скачает зависимости напрямую у поставщиков и соберёт Studio на вашем Mac. Нотариального заверения Apple нет.
 
 [Скачайте Reader](index.html?lang=ru#downloads) для своей системы и процессора. Для загрузки с GitHub нужен интернет. У предварительной версии нет подтверждённой подписи издателя. Перед запуском сверьте контрольную сумму SHA-256.
 

@@ -80,20 +80,21 @@
       <div class="wrap">
         <div class="section-head">
           <h2 id="editions-title" data-ru="Выберите версию">Choose an edition</h2>
-          <p data-ru="Скачайте Reader для работы с файлами на своём компьютере или откройте демо в браузере. Для Studio доступны исходники. Для сборки нужны два отдельных комплекта зависимостей.">Download Reader to inspect files on your computer or try the browser demo. Studio is available as source code and requires two separate runtime kits to build.</p>
+          <p data-ru="Выберите Studio для разбора функций на Mac или Reader для просмотра структуры файлов в Windows, Linux и macOS. Карту вызовов можно попробовать в браузере.">Choose Studio to inspect functions on a Mac or Reader to explore file structure on Windows, Linux and macOS. Try the call map in your browser.</p>
         </div>
         <div class="editions">
           <article>
             <h3><svg aria-hidden="true" viewBox="0 0 28 28"><rect x="2" y="4" width="24" height="17" rx="3"/><path d="M8 25h12m-6-4v4M10 9l-4 3 4 3m8-6 4 3-4 3m-5 1 2-8"/></svg>Studio</h3>
             <p class="platform">macOS 14+ · Apple Silicon</p>
             <div><p data-ru="Открывайте дизассемблированный код, псевдокод, P-code и графы потока управления. Сохраняйте заметки и закладки в локальной библиотеке проектов. ИИ подключается по желанию.">Inspect functions in disassembly, pseudocode, P-code and control flow graphs. Keep notes and bookmarks in a local project library. AI assistance is optional.</p>
-              <p data-ru="Локальная сборка использует Ghidra. Нотариального заверения Apple нет.">The local build uses Ghidra and has no Apple notarization.</p></div>
+              <a class="link" href="#studio-setup" data-ru="Скачать Studio для Mac">Download Studio for Mac</a></div>
           </article>
           <article>
             <h3><svg aria-hidden="true" viewBox="0 0 28 28"><path d="M14 7c-4-2-7-2-12-2v17c5 0 8 0 12 2 4-2 7-2 12-2V5c-5 0-8 0-12 2Zm0 0v17M6 10l4 .5m-4 4 4 .5M18 11l4-.5m-4 4 4-.5"/></svg>Reader</h3>
             <p class="platform">Windows · Linux · macOS</p>
             <div><p data-ru="Просматривайте секции и доступные символы в PE, ELF и Mach-O для одной архитектуры. Ставьте закладки по адресам и обменивайтесь заметками со Studio.">Inspect sections and available symbols in PE, ELF and single-architecture Mach-O files. Bookmark addresses and exchange project notes with Studio.</p>
-              <p data-ru="Версии для Windows, Linux и Intel Mac экспериментальные.">Windows, Linux and Intel Mac builds are experimental.</p></div>
+              <p data-ru="Версии для Windows, Linux и Intel Mac экспериментальные.">Windows, Linux and Intel Mac builds are experimental.</p>
+              <a class="link" href="#downloads" data-ru="Скачать Reader для своей системы">Download Reader for your system</a></div>
           </article>
           <article>
             <h3><svg aria-hidden="true" viewBox="0 0 28 28"><rect x="2" y="4" width="24" height="20" rx="3"/><path d="M2 10h24M6 7h.1m3 0h.1M7 15h8m-8 4h14"/></svg><span data-ru="Браузер">Browser</span></h3>
@@ -129,6 +130,23 @@
             <div class="downloads__links">
               <a class="link" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/SHA256SUMS" data-ru="Контрольные суммы SHA-256">SHA-256 checksums</a>
               <a class="link" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/v2.0.0-rc.1" data-ru="Описание выпуска">Release notes</a>
+            </div>
+          </div>
+        </section>
+        <section id="studio-setup" class="downloads" aria-labelledby="setup-title" tabindex="-1">
+          <div class="downloads__about">
+            <h3 id="setup-title" data-ru="Скачать Studio">Download Studio</h3>
+            <p class="downloads__version">2.0.0 RC 1 · macOS 14+ · Apple Silicon</p>
+            <p data-ru="Сначала установите Apple Command Line Tools. Установщик один раз скачает зависимости напрямую у поставщиков и соберёт Studio на вашем Mac.">Install Apple Command Line Tools first. During one-time setup, your Mac downloads dependencies directly from their providers and builds Studio locally.</p>
+            <p data-ru="Нотариального заверения Apple нет. Перед установкой проверьте контрольную сумму ZIP.">Apple has not notarized this release. Verify the ZIP checksum before installing.</p>
+          </div>
+          <div class="downloads__files">
+            <div class="downloads__platform">
+              <strong>macOS</strong>
+              <a class="btn btn--secondary studio-installer" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-rc.1/ReverseMaxxing-Studio-macOS-arm64-Setup.zip" aria-label="Download Studio setup (ZIP) for macOS, Apple Silicon (ARM64)" data-label-ru="Скачать установщик Studio (ZIP) для macOS, Apple Silicon (ARM64)"><span data-ru="Установщик Studio (ZIP)">Studio setup (ZIP)</span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></a>
+            </div>
+            <div class="downloads__links">
+              <a class="link" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-rc.1" data-ru="Установка и контрольные суммы">Setup instructions and checksums</a>
             </div>
           </div>
         </section>
