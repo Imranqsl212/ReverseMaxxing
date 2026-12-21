@@ -62,7 +62,10 @@ def _metadata(path):
     import lief
     from .listing import section_statistics
     lief.logging.disable()
-    binary = lief.parse(str(path))
+    # LIEF 0.16.6 on Windows opens non-ASCII paths through a narrow API.
+    # Python can read the private, digest-checked, size-limited copy via Win32.
+    # Keep the file-backed API elsewhere to avoid an extra buffer.
+    binary = lief.parse(path.read_bytes() if sys.platform == "win32" and not str(path).isascii() else str(path))
     if binary is None or binary.format.name not in _FORMATS:
         raise InvalidDocument("The selected file has an unsupported or incomplete header.")
     fmt = _FORMATS[binary.format.name]

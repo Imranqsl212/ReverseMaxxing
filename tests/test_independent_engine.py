@@ -44,6 +44,20 @@ class StaticEngine(unittest.IsolatedAsyncioTestCase):
             if name == PACKAGE or name.startswith(PACKAGE + "."):
                 del sys.modules[name]
 
+    def test_windows_unicode_metadata_uses_checked_private_bytes(self):
+        # LIEF 0.16.6 on Windows cannot open the Cyrillic filename directly.
+        from unittest.mock import Mock
+        worker = importlib.import_module(PACKAGE + ".engine_worker")
+        sample = self.home / "Библиотека № 1" / "document"
+        sample.parent.mkdir()
+        sample.write_bytes(b"\x7fELF" + b"fixture")
+        parser = Mock()
+        parser.parse.return_value = None
+        with patch.dict(sys.modules, {"lief": parser}), patch.object(sys, "platform", "win32"):
+            with self.assertRaisesRegex(worker.InvalidDocument, "unsupported or incomplete header"):
+                worker._metadata(sample)
+            parser.parse.assert_called_once_with(sample.read_bytes())
+
     async def test_input_and_digest_validation_precede_jvm_startup(self):
         # No Java or external packages in this fixture. Use the real subprocess
         # and framed protocol to report validation errors and verify cleanup.

@@ -14,6 +14,7 @@ import {worksheetLanguages,createWorksheet,checkWorksheet} from './worksheet.js'
 import {mountLearningLab} from './playground-lab.js'
 import {ReviewNotes,SearchNotes} from './review.js'
 import {readingList} from './reading.js'
+import {analysisAction,analysisMessage,analysisSnapshot,connectionMessage,pendingAnalysis,statusRequest} from './analysis-status.js'
 import {createExtensions} from './extensions.js'
 import {createReviews,pendingReviews} from './review-panel.js'
 import * as studio from './studio.js'
@@ -105,6 +106,7 @@ function set(changes) {
   if(changes.projectId!==undefined&&changes.projectId!==state.projectId){
     changes={binaryId:null,functionAddress:null,guideOpen:false,...changes}
   }
+  if('binaryId' in changes&&changes.binaryId!==state.binaryId)changes.job=null
   if(changes.notice){
     clearTimeout(noticeTimer)
     noticeTimer=setTimeout(()=>set({notice:null}),9000)
@@ -131,7 +133,7 @@ function watchJobs() {
       if(item.type==='connected'){
         delay=500
         document.documentElement.dataset.eventStream='connected'
-        set({libraryVersion:Date.now()})
+        set({libraryVersion:Date.now(),stream:true})
       }else if(item.type==='debug'&&(item.kind==='stopped'||item.kind==='exited')){
         window.dispatchEvent(new CustomEvent('rmx-debug-update',{detail:item.session_id}))
       }else if(item.type==='job'&&item.binary_id===state.binaryId){
@@ -143,6 +145,7 @@ function watchJobs() {
     }
     socket.onclose=event=>{
       delete document.documentElement.dataset.eventStream
+      if(!closed)set({stream:false,job:null})
       if(!closed&&event.code!==1008){
         timer=setTimeout(connect,delay)
         delay=Math.min(15000,delay*2)
@@ -203,7 +206,14 @@ async function add(file,projectId) {
   set({projectId:binary.project_id,guideOpen:false,guideMode:'file'})
   selectBinary(binary.id)
 }
-installExamples(store,api,queries)
+// A stalled request must release the example opener's single-flight guard.
+installExamples(store,async(path,options)=>{
+  try{
+    const result=await statusRequest(api,path,options)
+    if(result.error)return {...result,error:analysisMessage(result,uiText)}
+    return result
+  }catch(error){throw Error(connectionMessage(error,uiText))}
+},queries)
 async function restore(file){
   if(state.restoring)return
   const origin=navigation
@@ -243,15 +253,21 @@ function useRead(path,revision=0,poll=false) {
   useEffect(()=>{
     if(!path)return
     const abort=new AbortController()
-    let timer
+    let timer,job,lastCheck=0
     const update=async()=>{
       try{
-        const data=await api(path,{signal:abort.signal})
+        const check=performance.now()-lastCheck>=5000||!job
+        const result=poll?await analysisSnapshot(api,path,abort.signal,check?null:job):
+          {data:await api(path,{signal:abort.signal})}
         if(abort.signal.aborted)return
-        save({path,data})
-        if(poll&&['importing','analyzing','queued'].includes(data.status))timer=setTimeout(update,550)
+        if(check)lastCheck=performance.now()
+        job=result.job
+        save({path,...result})
+        if(poll&&job)timer=setTimeout(update,550)
         else if(poll)set({libraryVersion:Date.now()})
-      }catch(error){if(!abort.signal.aborted)save({path,error})}
+      }catch(error){
+        if(!abort.signal.aborted)save({path,error:poll?Error(connectionMessage(error,uiText)):error})
+      }
     }
     update()
     return ()=>{abort.abort();clearTimeout(timer)}
@@ -325,23 +341,54 @@ function Studio({binary}) {
   },[binary.id])
   return h('div',{ref:host,className:'studio-host'})
 }
+function AnalysisStatus({snapshot}){
+  const {data:item,job,untracked}=snapshot
+  const [busy,wait]=useState(false)
+  const [failure,report]=useState('')
+  const [elapsed,showElapsed]=useState(0)
+  const pending=pendingAnalysis(item.status)&&!untracked
+  const current=job&&state.job?.id===job.id?state.job:job
+  useEffect(()=>{
+    if(!pending)return
+    const start=Number.isFinite(job?.created)?job.created*1000:Date.now()
+    const tick=()=>showElapsed(Math.max(0,Math.floor((Date.now()-start)/1000)))
+    tick()
+    const timer=setInterval(tick,1000)
+    return ()=>clearInterval(timer)
+  },[pending,job?.id])
+  async function act(){
+    wait(true)
+    report('')
+    try{await analysisAction(api,snapshot)}
+    catch(error){report(connectionMessage(error,uiText))}
+    finally{
+      wait(false)
+      if(state.binaryId===item.id)refresh()
+    }
+  }
+  const stage=current?.status==='queued'?uiText('Waiting for the local service…','В очереди локальной службы…'):
+    uiText('Ghidra is reading the file on this computer…','Ghidra изучает файл на этом компьютере…')
+  const reason=untracked?uiText('No active task for this file. Retry analysis.','У файла нет активной задачи. Повторите анализ.'):
+    analysisMessage(item,uiText)
+  const action=pending?uiText('Stop analysis','Остановить анализ'):uiText('Retry','Повторить')
+  return h('div',{className:'rm-center','data-analysis-state':untracked?'untracked':item.status},
+    h(Mark,{state:pending?'working':'idle',size:48}),h('h2',null,item.name),
+    h('p',{role:pending?'status':'alert'},pending?stage:reason),
+    pending&&h('div',{className:'rm-analysis-progress'},
+      h('progress',{max:100,value:current?.progress||undefined,'aria-label':uiText('Analysis progress','Ход анализа')}),
+      h('span',{role:'timer'},Math.floor(elapsed/60)+':'+String(elapsed%60).padStart(2,'0'))),
+    pending&&state.stream===false&&h('p',null,uiText('Live updates disconnected. Checking the local service directly.',
+      'Связь прервана. Проверяем состояние напрямую через локальную службу.')),
+    failure&&h('p',{role:'alert'},failure),
+    btn(busy?(pending?uiText('Stopping…','Останавливаем…'):uiText('Starting…','Запускаем…')):action,act,
+      {disabled:busy,'data-analysis-action':pending?'stop':'retry'}))
+}
 function Workspace({document}) {
   if(document.error)return h(ReadError,{error:document.error,retry:refresh})
   const item=document.data
   if(!item)return h('div',{className:'rm-center'},uiText("Opening file…",'Открываю файл…'))
-  const pending=['queued','analyzing','importing'].includes(item.status)
   return h(guide.Workspace,null,item.status==='ready'?h(Studio,{binary:item,key:item.id}):
-    h('div',{className:'rm-center'},h(Mark,{state:pending?'working':'idle',size:48}),
-      h('h2',null,item.name),h('p',null,pending?uiText("Ghidra is reading the file on this computer…",'Ghidra изучает файл на этом компьютере…'):item.error||uiText("Analysis stopped",'Анализ остановлен')),
-      pending&&state.job?.binary_id===item.id&&state.job.status==='running'&&
-        h('progress',{max:100,value:state.job.progress,'aria-label':uiText("Analysis progress",'Ход анализа')}),
-      pending&&btn(uiText("Stop analysis",'Остановить анализ'),async()=>{
-        try{
-          const job=(await api('/jobs?active_for='+encodeURIComponent(item.id)+'&limit=1'))[0]
-          if(job)await send('/jobs/'+job.id+'/cancel',{})
-        }finally{refresh()}
-      }),
-      !pending&&btn(uiText("Retry",'Повторить'),async()=>{await send('/binaries/'+item.id+'/analyze',{});refresh()})))
+    h(AnalysisStatus,{snapshot:document,key:item.id}))
 }
 
 function Dialog({kind,children,className='',locked=false}) {
@@ -1088,7 +1135,7 @@ function App(){
   const [term,filter]=useState('')
   const projects=useRead('/projects?compact=true',s.revision)
   const selection=useRead(s.projectId&&'/projects/'+s.projectId+'?compact=true',s.revision+':'+s.libraryVersion)
-  const document=useRead(s.binaryId&&'/binaries/'+s.binaryId,s.revision,true)
+  const document=useRead(s.binaryId&&'/binaries/'+s.binaryId,s.revision+':'+s.stream,true)
   indexProjects(projects.data)
   useEffect(()=>{
     if(!projects.data?.length)return
@@ -1099,7 +1146,7 @@ function App(){
   useEffect(()=>{filter('')},[s.projectId])
   const all=selection.data?.binaries||[]
   const files=all.filter(item=>[item.name,item.sha256,item.metadata?.format].join(' ').toLowerCase().includes(term.toLowerCase()))
-  const pending=['importing','analyzing','queued'].includes(document.data?.status)
+  const pending=pendingAnalysis(document.data?.status)&&!document.untracked
   const modal=s.palette?'search':s.modal
   const popups={search:Search,display:Display,create:NewProject,provider:Provider,manifest:Manifest,progress:ProgressTransfer,review:NoteExchange,findNotes:NoteBrowser}
   let page

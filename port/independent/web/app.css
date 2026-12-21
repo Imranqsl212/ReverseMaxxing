@@ -31,6 +31,9 @@ input[hidden]{display:none}
 .studio-host .rms-studio :is(.rms-code,.rms-listing,.rms-hex){font-size:var(--code-size)}
 .rm-center{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:35px;gap:16px;overflow-wrap:anywhere}
 .rm-center p{max-width:52ch;text-align:center;color:var(--muted)}
+.rm-center[data-analysis-state]{justify-content:safe center;overflow:auto;text-align:center}
+.rm-analysis-progress{display:flex;align-items:center;gap:12px;font-variant-numeric:tabular-nums}
+.rm-analysis-progress progress{width:min(240px,45vw);accent-color:var(--accent)}
 .sheet{width:min(530px,92vw);padding:25px;background:#101310;color:var(--text);border:1px solid var(--border);border-radius:14px;box-shadow:0 26px 80px #0008}
 .sheet::backdrop{background:#030403aa;backdrop-filter:blur(5px)}
 .sheet header{display:flex;align-items:center;justify-content:space-between;margin-bottom:20px}

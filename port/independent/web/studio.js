@@ -1183,7 +1183,12 @@ export function mountStudio(host,ctx) {
     }
     const focused=root.contains(document.activeElement)
     const signal=request('function')
+    // Publish a user's selection before fetching details. Otherwise the
+    // example opener can still see an empty selection and jump back to main
+    // while the user is already looking at a different function's heading.
+    const opening=selected===null
     selected=fn
+    if(!opening)ctx.select?.(fn.address)
     lineTarget=addressKey(highlight)
     sourceTarget=null
     loadingDetail=true
@@ -1226,7 +1231,7 @@ export function mountStudio(host,ctx) {
       }else notify(uiText("This reference no longer matches. Opened the function without highlighting.",'Текст ссылки не совпадает с текущим файлом. Открыта функция без выделения.'))
     }
     if(detail){
-      ctx.select?.(fn.address,detail)
+      if(opening)ctx.select?.(fn.address,detail)
       ctx.remember?.(fn.address,tab)
     }
   }

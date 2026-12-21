@@ -158,6 +158,7 @@ port/independent/service/type_info.py
 port/independent/service/workspace.py
 port/independent/stage.py
 port/independent/tickets.c
+port/independent/web/analysis-status.js
 port/independent/web/app.css
 port/independent/web/app.js
 port/independent/web/arithmetic.css
@@ -270,6 +271,7 @@ tests/test_text_search.py
 tests/test_type_info.py
 tests/test_workspace.py
 tools/acceptance-ui.cjs
+tools/analysis-status.test.mjs
 tools/arithmetic-ui.cjs
 tools/arithmetic.test.mjs
 tools/assistant-structure.cjs
@@ -315,6 +317,7 @@ tools/mac/sbom.py
 tools/mac/test_build.py
 tools/mac/test_dependencies.py
 tools/mac/test_sbom.py
+tools/mac/test_studio_candidate.py
 tools/mac/test_studio_setup.py
 tools/map.test.mjs
 tools/package_source.py
@@ -342,6 +345,7 @@ tools/studio/README.md
 tools/studio/assemble.py
 tools/studio/build_next.py
 tools/studio/check_next.py
+tools/studio/ci-candidate.py
 tools/studio/downloads.json
 tools/studio/launcher/disk_unix.go
 tools/studio/launcher/disk_windows.go
@@ -351,10 +355,14 @@ tools/studio/launcher/main_test.go
 tools/studio/launcher/payload.txt
 tools/studio/launcher/resume.go
 tools/studio/launcher/resume_test.go
+tools/studio/measure.py
 tools/studio/package.py
 tools/studio/platforms.json
+tools/studio/recovery.cjs
+tools/studio/runtime-probe.py
 tools/studio/setup.py
 tools/studio/windows-smoke.cjs
+tools/test_measure.py
 tools/test_public_check.py
 tools/transfer-fixture.mjs
 tools/transfer_test.py

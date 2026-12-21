@@ -183,6 +183,7 @@ async function launch(browser, command, dir, restart, library, project) {
       throw error
     }
     step('select function')
+    const wanted = await fn.locator('.rms-address').innerText()
     await fn.click()
     await page.locator('.rms-title').filter({hasText:'admission'}).waitFor()
     await page.locator('.rms-code').first().waitFor()
@@ -203,9 +204,11 @@ async function launch(browser, command, dir, restart, library, project) {
       project.path = new URL(response.url()).pathname
       project.address = item.address
       trace('note persisted',item.comment===note,'on admission',await page.locator('.rms-title').filter({hasText:'admission'}).isVisible())
+      assert.equal(BigInt(item.address),BigInt(wanted),'Note moved to a different function')
       assert.equal(item.comment,note,'Note write did not persist the requested text')
       await field.waitFor({state:'hidden'})
     } else {
+      assert.equal(BigInt(project.address),BigInt(wanted),'Reopened a different function')
       const restored = await field.inputValue()
       trace('note matches',restored===note,'on admission',await page.locator('.rms-title').filter({hasText:'admission'}).isVisible())
       assert.equal(restored, note, 'Note did not survive the service restart')
@@ -225,7 +228,8 @@ async function launch(browser, command, dir, restart, library, project) {
     throw error
   } finally {
     if (page) await page.close().catch(()=>{})
-    if (child.exitCode === null && !child.killed && child.pid) {
+    if (child.exitCode === null && child.signalCode === null && !child.killed && child.pid) {
+      stamp('forced cleanup after failed check')
       if (win) spawnSync('taskkill.exe',['/pid', String(child.pid), '/T', '/F'], {stdio:'ignore',windowsHide:true})
       else child.kill()
     }

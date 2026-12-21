@@ -46,7 +46,7 @@ REQUIRED = {
             "app.js", "app.css", "boot.js", "studio.js", "studio.css", "guide.js", "guide.css",
             "assistant.css", "interface.js", "interface.css", "example.js", "shell.css", "editor.js",
             "editor.css", "worksheet.js", "playground.js", "playground.css", "pipeline.js", "pipeline.css",
-            "playground-lab.js", "playground-lab.css", "review.js", "reading.js",
+            "playground-lab.js", "playground-lab.css", "review.js", "reading.js", "analysis-status.js",
             "flow.js", "extensions.js", "extensions.css", "release-diff.js", "review-model.js", "review-panel.js", "build-review.js",
             "arithmetic.js", "arithmetic.css", "debug.js", "debug.css", "findbytes.js",
             "runtime.js", "runtime-worker.js", "lessons.js", "form.svg", "mark.svg")) + tuple(

@@ -67,7 +67,7 @@ def web(dest):
     for name in ("boot.js", "app.js", "app.css", "index.html", "studio.js", "studio.css",
                  "flow.js", "extensions.js", "extensions.css", "release-diff.js", "desktop.js",
                  "review-panel.js", "review-model.js",
-                 "playground-lab.js", "playground-lab.css", "review.js", "reading.js",
+                 "playground-lab.js", "playground-lab.css", "review.js", "reading.js", "analysis-status.js",
                  "editor.js", "editor.css", "worksheet.js", "playground.js", "playground.css", "pipeline.js", "pipeline.css", "arithmetic.js",
                  "arithmetic.css", "debug.js", "debug.css", "findbytes.js", "runtime-worker.js", "runtime.js", "lessons.js"):
         shutil.copyfile(HERE / "web" / name, ui / name)
