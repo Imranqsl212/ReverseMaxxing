@@ -1,10 +1,29 @@
 [![ReverseMaxxing](assets/banner.png)](https://imranqsl212.github.io/ReverseMaxxing/)
 
-**ReverseMaxxing 是一个离线实验室，带你看懂 C 代码的编译过程。** 改变一个像素的颜色，预测结果，再对照 C 源码和 LLVM 中间表示，逐步追踪计算过程。
+**ReverseMaxxing 是一款在本地运行的逆向工程工具，支持 PE、ELF 和 Mach-O 二进制文件。** 查看函数的汇编代码和反编译伪代码，跟踪调用关系，在具体地址上添加注释。
 
-[**试用 Pixel Lab →**](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html) · [下载源码](https://github.com/Imranqsl212/ReverseMaxxing/archive/refs/heads/main.zip) · [英文文档](docs/README.md)
+[**浏览函数调用图 →**](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html#en) · [下载源码](https://github.com/Imranqsl212/ReverseMaxxing/archive/refs/heads/main.zip) · [英文文档](docs/README.md)
 
 [English](README.md) · [Русский](README.ru.md) · 简体中文 · [Español](README.es.md) · [Português](README.pt.md) · [日本語](README.ja.md)
+
+[![Studio 中的函数列表、反编译伪代码、C 源码对照和反汇编视图](assets/studio.gif)](assets/studio.png)
+
+## 选择版本
+
+**Studio** · 使用 Ghidra 和 LIEF 进行静态分析，支持反汇编、反编译和函数调用图，可按需接入 AI。构建时需要搭载 Apple 芯片的 Mac、macOS 14 或更高版本以及额外的组件。 [↗](docs/BUILD.md)
+
+**Reader** · 在 Windows、Linux 和 macOS 上查看文件头、节和符号，标记地址并交换注释。Reader 不含反编译器。 [↗](docs/PLATFORMS.md)
+
+用 Reader 打开其可执行文件的副本，选择一个节并添加注释。保存清单即可分享注释，无需附带原文件的内容。也可以直接在浏览器中查看示例调用图，无需安装。
+
+**构建 Reader。** 安装 Go 1.26.4 和 Python 3.12 或更高版本。在项目根目录下，macOS 和 Linux 用户运行 `python3 portable/release_test.py`，Windows 用户运行 `python portable/release_test.py`。将 `build/portable/` 下生成的 ZIP 包解压到新文件夹，运行 `./ReverseMaxxing` 或 `ReverseMaxxing.exe`。请查看 [x64 和 ARM64 的测试范围](docs/PLATFORMS.md)。源码包不含预编译的桌面应用。
+
+**隐私。** 请勿分享 Reader 的会话地址。Studio 默认仅在本地运行。使用模型前，请核对发送内容和接收方。导出的项目可能包含原始文件。 [↗](PRIVACY.md)
+
+<details>
+<summary><strong>浏览器中的附加示例 · Pixel Lab</strong></summary>
+
+[**试用 Pixel Lab →**](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html)
 
 [![在 Pixel Lab 中验证灰度值 158，对比彩色图和灰度图，并在 LLVM IR 中定位绿色通道的计算](assets/pixel-lab.gif)](https://imranqsl212.github.io/ReverseMaxxing/#challenge)
 
@@ -21,16 +40,7 @@
 ## 离线使用
 
 解压源码 ZIP 包，用浏览器打开 `docs/demo/index.html`。无需启动服务器、注册账号、提供 API 密钥或上传文件。界面支持英语和俄语。
-
-| ReverseMaxxing | 功能 |
-| --- | --- |
-| **Pixel Lab** | 体验两种滤镜，查看收据示例的函数调用图。 |
-| **Reader** | 在本地浏览器中学习 6 节课、完成 18 道练习、保存进度、查看文件并添加注释。 |
-| **Studio** | 对照 C 源码，可按需使用 AI 辅助讲解。试用版需要搭载 Apple 芯片的 Mac、macOS 14 或更高版本以及[额外的构建材料](docs/BUILD.md)。 |
-
-**构建 Reader。** 安装 Go 1.26.4 和 Python 3.12 或更高版本。在项目根目录下，macOS 和 Linux 用户运行 `python3 portable/release_test.py`，Windows 用户运行 `python portable/release_test.py`。将 `build/portable/` 下生成的 ZIP 包解压到新文件夹，运行 `./ReverseMaxxing` 或 `ReverseMaxxing.exe`。请查看 [x64 和 ARM64 的测试范围](docs/PLATFORMS.md)。源码包不含预编译的桌面应用。
-
-**隐私。** 请勿分享 Reader 的会话地址。Studio 默认仅在本地运行。使用模型前，请核对发送内容和接收方。导出的项目可能包含原始文件。 [↗](PRIVACY.md)
+</details>
 
 <details>
 <summary>调用图性能测试</summary>

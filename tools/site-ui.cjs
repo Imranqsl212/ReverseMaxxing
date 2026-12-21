@@ -167,14 +167,15 @@ async function previewLab(page) {
   assert.equal(await divider.inputValue(),String(value))
   assert.equal(await page.evaluate(()=>history.length),count)
   assert.equal(await page.locator('html').getAttribute('lang'),'ru')
-  assert.match(await page.locator('.hero [data-lesson]').getAttribute('href'),/#lab-ru$/)
+  assert.match(await page.locator('.hero [data-lesson]').getAttribute('href'),/#ru$/)
+  assert.match(await page.locator('#pixel-lab [data-lesson]').getAttribute('href'),/#lab-ru$/)
   await layout(page)
   await page.locator('[data-locale]').click()
   await widget.locator('.pl-peek[lang="en"]').waitFor()
   assert.match(await output.textContent(),/Gray 211$/)
   assert.equal(await divider.inputValue(),String(value))
   assert.equal(await page.evaluate(()=>history.length),count)
-  assert.match(await page.locator('h1').textContent(),/Change a pixel\. Follow the code\./)
+  assert.match(await page.locator('h1').textContent(),/Reverse engineering on your machine\./)
 }
 async function links(page, source) {
   const refs = await page.evaluate(()=>Array.from(new Set([
@@ -278,6 +279,12 @@ async function faqAndDownloads(page) {
     await link.click()
     assert.equal(await page.evaluate(()=>window.clickedDestination),destination)
   }
+  const homePage=page.url()
+  const image=page.locator('.studio img')
+  assert.deepEqual(await image.evaluate(async img=>{await img.decode();return [img.naturalWidth,img.naturalHeight]}),[1360,740])
+  await image.click()
+  await page.waitForURL(url=>url.pathname.endsWith('/media/studio.png'))
+  await page.goto(homePage)
   const questions = page.locator('.faq details')
   assert.equal(await questions.count(),5)
   for (const item of await questions.all()) {
@@ -321,12 +328,12 @@ async function menuAndPlayback(page) {
     await toggle.focus()
     await page.keyboard.press('Enter')
     assert.equal(await toggle.getAttribute('aria-expanded'),'true')
-    assert.equal(await page.evaluate(()=>document.activeElement.hash),'#challenge')
+    assert.equal(await page.evaluate(()=>document.activeElement.hash),'#editions')
     await page.keyboard.press('Escape')
     assert.equal(await toggle.getAttribute('aria-expanded'),'false')
     assert.equal(await page.evaluate(()=>document.activeElement===document.querySelector('.nav__toggle')),true)
   }
-  for (const id of ['challenge','video','map','editions','privacy']) {
+  for (const id of ['editions','map','pixel-lab','challenge','video','privacy']) {
     if (narrow) await toggle.click()
     const anchor = page.locator('#navigation [href="#'+id+'"]')
     await anchor.focus()
@@ -367,11 +374,15 @@ async function checkPath(page,source) {
     await sample(page).locator('[data-preview="0"]').waitFor()
   }
   await goto('ru')
-  assert.match(await page.locator('h1').textContent(),/Измени пиксель/)
+  assert.match(await page.locator('h1').textContent(),/Реверс-инжиниринг/)
   await sample(page).locator('.pl-peek[lang="ru"]').waitFor()
   await page.reload()
   await sample(page).locator('.pl-peek[lang="ru"]').waitFor()
   await page.locator('.hero [data-lesson]').click()
+  await page.waitForURL(url=>url.hash==='#ru')
+  assert.equal(await page.locator('.total b').textContent(),'857¢')
+  await page.goBack()
+  await page.locator('#pixel-lab [data-lesson]').click()
   await lab('green-value').waitFor()
   assert.equal(await page.locator('html').getAttribute('lang'),'ru')
   await lab('green-value').fill('131')
@@ -390,6 +401,10 @@ async function checkPath(page,source) {
   await page.locator('[data-action="term-shipping"]').click()
   assert.match(await page.locator('.explain').textContent(),/1000/)
   await goto('en')
+  await page.locator('.hero [data-lesson]').click()
+  await page.waitForURL(url=>url.hash==='#en')
+  assert.equal(await page.locator('.total b').textContent(),'857¢')
+  await page.goBack()
   await page.locator('.closing [data-lesson]').click()
   await lab('root').waitFor()
   assert.equal(await page.locator('html').getAttribute('lang'),'en')
@@ -413,6 +428,10 @@ async function keyboardEntry(page,source) {
   await active('.hero [data-lesson]')
   await key('Tab')
   await active('.hero .btn--secondary')
+  for(const selector of ['.studio a','.editions a','.install a','#map [data-lesson]','#pixel-lab [data-lesson]']){
+    await key('Tab')
+    await active(selector)
+  }
   await key('Tab')
   await active('[data-play]')
   await key('Tab')
@@ -437,7 +456,7 @@ async function keyboardEntry(page,source) {
     await newDocument(page,source)
     await sample(page).locator('.pl-peek-split').waitFor()
     await page.evaluate(()=>document.fonts.ready)
-    for(let i=0;i<24;i++){
+    for(let i=0;i<32;i++){
       await key('Tab')
       if(await page.evaluate(()=>document.activeElement?.tagName==='VIDEO'))break
     }
@@ -501,7 +520,7 @@ async function touchAndFallback(browser,source) {
     assert.match(await page.locator('[data-video-error]').textContent(),/Браузер/)
     await touch('[data-locale]')
     assert.match(await page.locator('[data-video-error]').textContent(),/unavailable/)
-    await touch('.hero [data-lesson]')
+    await touch('#pixel-lab [data-lesson]')
     await page.locator('[data-lab="reveal"]').tap()
     assert.equal(await page.locator('[data-lab="output"]').textContent(),'157')
     assert.deepEqual(errors,[])
@@ -542,7 +561,7 @@ async function exercise(browser,source,sizes) {
         await faqAndDownloads(page)
         await menuAndPlayback(page)
         await page.locator('.nav .brand').click()
-        for (const id of ['challenge','video','map','editions','privacy']) {
+        for (const id of ['editions','map','pixel-lab','challenge','video','privacy']) {
           await page.evaluate(id=>document.getElementById(id).scrollIntoView(),id)
           await page.locator('img.receipt').evaluate(el=>el.decode())
           await shot(width+'-'+id)

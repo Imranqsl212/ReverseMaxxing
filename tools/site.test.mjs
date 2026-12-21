@@ -25,7 +25,7 @@ function read(dir,name) { return readFileSync(join(dir,folder,name)) }
 function good(...args) {
   const p = run(...args)
   assert.equal(p.status,0,p.stderr)
-  assert.match(p.stdout,/Validated 17 static files/)
+  assert.match(p.stdout,/Validated 18 static files/)
 }
 function invalid(expected,...args) {
   const p = run(...args)
@@ -71,7 +71,7 @@ test('Sharing uses one fixed project URL. Only deliberate navigation may leave t
   assert.doesNotMatch(assetReferences(html),/(?:src|href|poster)="(?:https?:|\/)/)
   assert.match(html,/href="#challenge"/)
   assert.match(html,/data-copy/)
-  assert.match(html,/download="ReverseMaxxing-Pixel-Lab\.html"/)
+  assert.match(html,/download="ReverseMaxxing-demo\.html"/)
   assert.match(html,/href="media\/favicon\.svg"/)
   assert.match(html,/script-src 'self'; style-src 'self'; font-src 'self'; media-src 'self'; img-src 'self'/)
   assert.match(html,/name="referrer" content="no-referrer"/)
@@ -86,6 +86,18 @@ test('The challenge shows the actual lines of the C filter',()=>{
   assert.deepEqual(lines(snippet),lines(source.match(/unsigned grayscale[^{}]+\{([^{}]+)\}/)[1]))
 })
 
+test('Studio leads the page and the browser opens the map with an explicit scope',()=>{
+  const html=readFileSync(join(root,'docs/site/index.html'),'utf8')
+  const hero=html.slice(html.indexOf('<section class="hero"'),html.indexOf('</section>'))
+  assert.match(hero,/Reverse engineering/)
+  assert.match(hero,/PE, ELF and Mach-O/)
+  assert.match(hero,/media\/studio\.png/)
+  assert.match(hero,/href="\.\.\/demo\/index\.html#en" data-lesson="map"/)
+  assert.match(hero,/only the map and Pixel Lab/)
+  assert.doesNotMatch(hero,/class="sample"/)
+  assert.ok(html.indexOf('id="editions"')<html.indexOf('id="pixel-lab"'))
+})
+
 test('The public page links live assets and the shared offline lesson',()=>{
   good('--check')
   const html = readFileSync(join(root,'docs/site/index.html'),'utf8')
@@ -95,7 +107,7 @@ test('The public page links live assets and the shared offline lesson',()=>{
   assert.match(readFileSync(join(root,'docs/site/site.js'),'utf8'),/function mountPixelPreview\(/)
   assert.match(html,/poster="media\/preview.png"/)
   assert.equal((html.match(/<button [^>]+data-time="/g)||[]).length,6)
-  for (const [name,width,height] of [['social',1280,640],['receipt',768,579],['preview',1600,1000]]) {
+  for (const [name,width,height] of [['social',1280,640],['studio',1360,740],['receipt',768,579],['preview',1600,1000]]) {
     const png = readFileSync(join(root,'docs/site/media/'+name+'.png'))
     assert.equal(png.subarray(1,4).toString(),'PNG')
     assert.equal(png.readUInt32BE(16),width)

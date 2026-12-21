@@ -1,28 +1,36 @@
-[![ReverseMaxxing — Change a pixel. Follow the code.](assets/banner.png)](https://imranqsl212.github.io/ReverseMaxxing/)
+[![ReverseMaxxing — A local reverse engineering workbench](assets/banner.png)](https://imranqsl212.github.io/ReverseMaxxing/)
 
-**ReverseMaxxing is an offline lab for learning how C becomes compiled code.** Change a pixel, predict the result, then trace it through the original C and the compiler’s instructions.
+**ReverseMaxxing is a local reverse engineering workbench for PE, ELF and Mach-O binaries.** Inspect functions in disassembly and decompiled pseudocode, follow calls and keep your notes attached to the addresses that matter.
 
-[**Try Pixel Lab →**](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html) · [Download source](https://github.com/Imranqsl212/ReverseMaxxing/archive/refs/heads/main.zip) · [Build Reader](#quick-start) · [Documentation](docs/README.md)
+[**Explore the call map →**](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html#en) · [Download source](https://github.com/Imranqsl212/ReverseMaxxing/archive/refs/heads/main.zip) · [Build Reader](#quick-start) · [Studio requirements](docs/BUILD.md) · [Documentation](docs/README.md)
 
-<a href="LICENSE"><img alt="License — MIT" src="assets/license.png" height="25"></a> <a href="docs/PLATFORMS.md"><img alt="Reader — Go 1.26.4" src="assets/edition.png" height="25"></a> <a href="docs/DOWNLOADS.md#try-it-now"><img alt="Pixel Lab — Offline" src="assets/demo.png" height="25"></a>
+<a href="LICENSE"><img alt="License — MIT" src="assets/license.png" height="25"></a> <a href="docs/PLATFORMS.md"><img alt="Reader — Go 1.26.4" src="assets/edition.png" height="25"></a> <a href="https://github.com/Imranqsl212/ReverseMaxxing/actions/workflows/portable.yml"><img alt="Reader build and browser tests" src="https://github.com/Imranqsl212/ReverseMaxxing/actions/workflows/portable.yml/badge.svg?branch=main"></a>
 
 English · [Русский](README.ru.md) · [简体中文](README.zh-CN.md) · [Español](README.es.md) · [Português](README.pt.md) · [日本語](README.ja.md)
 
-[![Pixel Lab checks gray 158, compares the original and grayscale image, then highlights the green term in LLVM IR](assets/pixel-lab.gif)](https://imranqsl212.github.io/ReverseMaxxing/#challenge)
+[![Studio on macOS showing the function list, pseudocode, comparison with known C and disassembly of a bundled ELF](assets/studio.gif)](assets/studio.png)
 
-[View a still](assets/pixel-lab.png) · [Watch the walkthrough](docs/site/media/walkthrough.mp4) · [Share the challenge](https://imranqsl212.github.io/ReverseMaxxing/#challenge)
+**Studio for macOS** provides disassembly and decompilation. **Reader for Windows, Linux and macOS** inspects file structure and symbols, and lets you annotate addresses. The browser demo opens a sample map without uploading a binary.
 
-## Why did two different colors produce the same gray?
+## Choose a workspace
 
-1. In [Pixel Lab](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html), select **Sky**. Set **Green** to **131** and enter **158**. Select **Check**.
-2. Select **Compare**. Green becomes **132**. Enter **158** again. Select **Check**.
-3. Choose **First change**. The green contribution rises from 786 to 792. Integer division turns both 1,581 and 1,587 into 158.
+A function name, a selected address and the reasoning behind a note belong together. ReverseMaxxing keeps that context in a project so you can close a file, resume a review and exchange selected findings.
 
-Different intermediate values can produce the same answer. Open **Original C** to follow [the function](shared/lessons/pixel.c), then switch to **Compiler** to inspect the recorded LLVM IR. Both results are calculated in the browser. Only the first input matches a [recorded C run](shared/lessons/evidence.json). [Try a second experiment](examples/README.md).
+| Capability | Studio | Reader |
+| --- | --- | --- |
+| Inspect PE, ELF and single-architecture Mach-O | Local static analysis | Headers, sections and symbols |
+| Navigate functions and calls | Recovered functions and call relationships | Symbols, user labels and imported maps |
+| Read disassembly, P-code and decompiled pseudocode | Yes | — |
+| Bookmark, rename and annotate addresses | Yes | Yes |
+| Exchange project copies or review selected notes | Yes | Yes |
+| Ask about selected code | Optional model after review | — |
+| Work offline | Yes | Yes |
+
+Studio uses Ghidra and LIEF. Generated pseudocode is an interpretation of machine code. Recovered names, types and calls may be incomplete. The original source comparison is available for matching bundled examples.
 
 ## Quick start
 
-**Browser.** [Run the demo](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html) or extract the source ZIP and double-click `docs/demo/index.html`. No server, account, API key or file upload is required.
+**Try the [interactive call map](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html#en).** Select a function in the receipt example to see how it connects to its callers. Change the quantity from four to five. The map shows which part of the total changed. No installation or account is required. From a source ZIP, open `docs/demo/index.html` and select **Receipt map**.
 
 **Reader.** From the extracted source folder, use Go 1.26.4 and Python 3.12 or newer. The command builds the host twice, checks identical results, then tests a temporary session. Extract the resulting ZIP in `build/portable/` to a new folder.
 
@@ -36,31 +44,26 @@ Reader opens your installed browser on loopback. Keep its session URL private. T
 
 **Studio** is a separate macOS 14+ Apple Silicon evaluation app. Building it requires [additional inputs](docs/BUILD.md). This source release includes no prebuilt desktop apps, Apple notarization or Studio runtime kits.
 
-## Choose a workspace
+### Inspect a local file
 
-| What you want to do | Browser demo | Reader | Studio |
-| --- | :---: | :---: | :---: |
-| Explore Pixel Lab and the interactive receipt map | Yes | Yes | Yes |
-| Practice six lessons with 18 exercises and save progress | — | Yes | Yes |
-| Inspect PE, ELF and single-architecture Mach-O files | — | Headers, sections, symbols | Local analysis and listings |
-| Annotate addresses and exchange project copies | — | Yes | Yes |
-| Compare matching teaching programs with recovered code | — | — | Yes |
-| Ask a model about selected material | — | — | Optional |
+1. In Reader, choose **Open…** and select a copy of the Reader executable you just built. Inspect the format, architecture, sections and available symbols.
+2. Select a section or address. Add a **Note** and a bookmark. Use **F2** to assign a project-local name. The original file stays unchanged.
+3. Use **Export project** to save a working copy. To exchange annotations without file bytes, use **Save manifest**. [What each export contains](docs/PLATFORMS.md#exchange-notes-with-studio)
 
-[Playground](docs/PLAYGROUND.md) lets you change the inputs to a lesson and step through the branch that ran. [Receipt map](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html#en) lets you follow a discount across function calls. Both work offline from the source archive in editions that include them.
+![Reader displaying a local Mach-O file, sections and address notes](assets/reader.png)
 
 <details>
-<summary><strong>Gallery · explore the course, the call map and Studio</strong></summary>
+<summary><strong>Studio views · pseudocode, disassembly and original C</strong></summary>
 
-| Playground | Receipt map |
+| Decompiled function | Assembly listing |
 | --- | --- |
-| ![Branch selection and live inputs in Playground](assets/playground.png) | ![Interactive receipt call graph](assets/receipt-map.png) |
+| [![Pseudocode for admission](assets/pseudocode.png)](assets/pseudocode.png) | [![ASM view of child_fare](assets/disassembly.png)](assets/disassembly.png) |
 
 ### How can one more child make a visit cheaper?
 
-In Studio, open **Museum tickets**, select `admission` and choose **Compare C → Try inputs**. Two adults and two children pay 900 cents. Adding one child brings the total to 850 cents. Inspect `group_saving` to find the 200-cent discount.
+In the bundled **Museum tickets** project, open `admission` and select **Compare C → Try inputs**. The recovered function calls `group_saving`. The original C makes the threshold easy to verify. Two adults and two children pay 900 cents. One more child triggers a 200-cent discount and the total falls to 850 cents.
 
-![Studio showing a classroom program and the original C](assets/studio.png)
+![Studio comparing the original C and generated pseudocode for admission](assets/studio.png)
 
 [More screenshots and guides](docs/README.md)
 </details>
@@ -88,17 +91,37 @@ flowchart TD
 In a synthetic chain of 10,000 functions, the median time to index the map was **15.30 ms**. Finding the full route took **1.04 ms**. These are 21 in-memory samples on one Apple M1 with Node.js 26.10.0, excluding rendering and file analysis. Run `node tools/benchmark.mjs` to compare. [Method and limits](docs/BENCHMARKS.md#call-map) · [Source map](docs/AI_CONTEXT.md)
 </details>
 
+<details>
+<summary><strong>Sample programs · Pixel Lab, Playground and recorded compiler output</strong></summary>
+
+[Pixel Lab](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html) is a standalone example of tracing a value from C to LLVM IR. [Playground](docs/PLAYGROUND.md) adds six optional lessons and 18 exercises in Reader and Studio.
+
+[![Pixel Lab checks gray 158, compares the original and grayscale image, then highlights the green term in LLVM IR](assets/pixel-lab.gif)](https://imranqsl212.github.io/ReverseMaxxing/#challenge)
+
+[View a still](assets/pixel-lab.png) · [Watch the walkthrough](docs/site/media/walkthrough.mp4) · [Share the challenge](https://imranqsl212.github.io/ReverseMaxxing/#challenge)
+
+### Why did two different colors produce the same gray?
+
+1. In [Pixel Lab](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html), select **Sky**. Set **Green** to **131** and enter **158**. Select **Check**.
+2. Select **Compare**. Green becomes **132**. Enter **158** again. Select **Check**.
+3. Choose **First change**. The green contribution rises from 786 to 792. Integer division turns both 1,581 and 1,587 into 158.
+
+Different intermediate values can produce the same answer. Open **Original C** to follow [the function](shared/lessons/pixel.c), then switch to **Compiler** to inspect the recorded LLVM IR. Both results are calculated in the browser. Only the first input matches a [recorded C run](shared/lessons/evidence.json). [Try a second experiment](examples/README.md).
+
+[Playground screenshot](assets/playground.png) · [Receipt map](assets/receipt-map.png)
+</details>
+
 ## FAQ
 
-**Do I need a compiler?** The browser demo includes recorded examples. Reader builds with Go and Python. To check the C observations yourself, see [native tests](docs/TESTING.md).
+**Can I open a binary in the online demo?** Use Reader or Studio for local files you own or have permission to inspect. The static web demo contains a sample program, a map viewer and Pixel Lab.
 
-**Can I import a whole project?** Reader and Studio support v2 transfers up to 64 MiB of original files and 108 MiB of serialized JSON. Keep originals. [Recovery and older notes](docs/MIGRATION.md#recover-an-earlier-transfer)
+**Can I recover the original C?** Studio generates pseudocode. Exact source comparisons use the matching example files included with the project.
 
-**Can I use my own files?** Start with the bundled lessons. Use Reader or Studio for files you own or have permission to inspect. Recovered names and inferred calls may be incomplete.
+**Can I transfer a whole project?** Reader and Studio support v2 transfers up to 64 MiB of original files and 108 MiB of serialized JSON. Keep originals. [Recovery and older notes](docs/MIGRATION.md#recover-an-earlier-transfer)
 
-## Help shape the next lesson
+## Contribute
 
-[Report a reproducible issue](https://github.com/Imranqsl212/ReverseMaxxing/issues/new/choose) or [pick a starter task](CONTRIBUTING.md#starter-issues). A useful report includes the example, what you predicted and what you saw. Keep personal projects and private reports out of public threads.
+[Report a reproducible issue](https://github.com/Imranqsl212/ReverseMaxxing/issues/new/choose) or [pick a starter task](CONTRIBUTING.md#starter-issues). Include the edition, OS and a small public example. Keep personal projects and private reports out of public threads.
 
 [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [Community guidelines](CODE_OF_CONDUCT.md) · [Support](SUPPORT.md) · [Private reporting](SECURITY.md) · [Changes](CHANGELOG.md)
 

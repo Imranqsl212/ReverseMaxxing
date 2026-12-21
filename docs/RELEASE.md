@@ -2,7 +2,7 @@
 
 **First public source edition** · [Installation](DOWNLOADS.md) · [Changes](../CHANGELOG.md) · [Русский отчёт](RELEASE_READINESS.ru.md)
 
-Start with the [interactive challenge](https://imranqsl212.github.io/ReverseMaxxing/#challenge) or the [standalone demo](demo/index.html). Increase green from 131 to 132. The answer remains 158. **First change** identifies the different intermediate values. The report keeps both inputs and distinguishes a recorded C run from a classroom calculation.
+ReverseMaxxing brings local binary inspection, function analysis and address notes into one project. [Build Reader](PLATFORMS.md) to inspect an executable, check the [Studio requirements](BUILD.md) for decompilation, or open the [sample call map](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html#en).
 
 ## What changed
 

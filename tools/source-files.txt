@@ -25,12 +25,16 @@ SUPPORT.md
 THIRD_PARTY_NOTICES.md
 assets/banner.png
 assets/demo.png
+assets/disassembly.png
 assets/edition.png
 assets/license.png
 assets/pixel-lab.gif
 assets/pixel-lab.png
 assets/playground.png
+assets/pseudocode.png
+assets/reader.png
 assets/receipt-map.png
+assets/studio.gif
 assets/studio.png
 docs/AI_CONTEXT.md
 docs/BENCHMARKS.md
@@ -77,6 +81,7 @@ docs/site/media/mark.svg
 docs/site/media/preview.png
 docs/site/media/receipt.png
 docs/site/media/social.png
+docs/site/media/studio.png
 docs/site/media/walkthrough.mp4
 docs/site/site.css
 docs/site/site.js

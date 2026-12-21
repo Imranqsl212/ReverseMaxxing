@@ -1,10 +1,10 @@
 # ReverseMaxxing · architecture in one page
 
-**2.0.0 RC 1 · build 19** is a local workspace for learning how compiled programs work. The standalone demo and Reader need no model, account or private Studio runtime. Studio adds persistent libraries, static program views, an offline guide and optional AI. English and Russian are supported.
+**2.0.0 RC 1 · build 19** is a local reverse engineering workbench. Studio combines binary analysis, assembly, pseudocode, projects and optional AI on macOS. Reader opens local binaries and project copies on macOS, Windows and Linux. The static demo is a separate browser preview. English and Russian are supported.
 
 ## Start with one workflow
 
-Open [Pixel Lab](demo/index.html), set green to 131, check 158, compare with 132 and check 158 again. **First change** exposes the calculation that differed. In Studio choose **Museum tickets → admission → Compare C → Try inputs**. Read the original function alongside the reconstructed code. **Ask → Explain simply → Check all references** connects an explanation to file evidence. A match confirms a location. The interpretation still needs review.
+In Reader, open a copy of a local executable, add an address note and save a manifest. In Studio, use the matching file to review the annotation. See [project exchange](MIGRATION.md#move-one-project-or-review-notes) for matching rules.
 
 ## Follow the data
 

@@ -3,7 +3,8 @@
 ## First public source edition
 
 - Keep the last complete cache entry on Windows while a competing handle briefly blocks replacement. Check open and path-based file timestamps separately during library copies.
-- Start with a [shareable Pixel Lab question](https://imranqsl212.github.io/ReverseMaxxing/#challenge) and a recording of the same example.
+- Inspect binaries locally in Reader and use Studio on macOS for function analysis, assembly and pseudocode. The [sample map](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html#en) previews navigation in a browser.
+- Try a [shareable Pixel Lab question](https://imranqsl212.github.io/ReverseMaxxing/#challenge) and a recording of the same example.
 - Follow the quick start in English, Russian, Simplified Chinese, Spanish, Portuguese or Japanese. The application interface supports English and Russian.
 - Verify the standalone site, source archives and component inventories using [the release checklist](docs/RELEASE.md).
 

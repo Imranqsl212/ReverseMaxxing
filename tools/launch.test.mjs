@@ -12,6 +12,8 @@ const reviewed = new Set(text('tools/source-files.txt').trim().split('\n'))
 
 for (const file of guides) test(file + ' has a complete language switcher, lesson and offline path', () => {
   const guide = text(file)
+  assert.ok(guide.indexOf('assets/studio.gif') < guide.indexOf('assets/pixel-lab.gif'))
+  for (const term of ['PE','ELF','Mach-O','Studio','Reader','assets/studio.gif']) assert.ok(guide.includes(term),term)
   for (const other of guides) if (other !== file) assert.ok(guide.includes('](' + other + ')'), other)
   const ru = file === 'README.ru.md'
   const labels = ru ? ['Небо','Зелёный','Сравнить','Первое отличие'] : ['Sky','Green','Compare','First change']

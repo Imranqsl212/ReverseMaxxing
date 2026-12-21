@@ -871,7 +871,7 @@ def reader_components(a, os_name, demo, app, arch="amd64", toolchain=None):
 def site_components(a, demo):
     prefix = SITE + "/"
     expected = {"index.html", "site.js", "site.css", "demo/index.html", "LICENSE", "PRIVACY.md", "README.md",
-                "media/mark.svg", "media/favicon.svg", "media/preview.png", "media/receipt.png", "media/social.png", "media/walkthrough.mp4"}
+                "media/mark.svg", "media/favicon.svg", "media/studio.png", "media/preview.png", "media/receipt.png", "media/social.png", "media/walkthrough.mp4"}
     expected.update("fonts/" + key + suffix for key in FONTS for suffix in ("UIMixVar.woff2", "-OFL.txt"))
     require(set(a.files) == {prefix + k for k in expected}, "Unexpected site inventory")
     checker = kit._source_module("site_review", "tools/public_check.py")

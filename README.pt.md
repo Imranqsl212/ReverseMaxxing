@@ -1,10 +1,29 @@
 [![ReverseMaxxing](assets/banner.png)](https://imranqsl212.github.io/ReverseMaxxing/)
 
-**ReverseMaxxing é um laboratório offline para entender como um programa em C é compilado.** Mude a cor de um pixel, faça sua previsão e acompanhe o cálculo do código-fonte até a representação intermediária do LLVM.
+**ReverseMaxxing é uma ferramenta local de engenharia reversa para arquivos PE, ELF e Mach-O.** Examine funções em assembly e pseudocódigo, acompanhe chamadas e associe anotações a endereços específicos.
 
-[**Experimentar o Pixel Lab →**](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html) · [Baixar o código-fonte](https://github.com/Imranqsl212/ReverseMaxxing/archive/refs/heads/main.zip) · [Documentação em inglês](docs/README.md)
+[**Explorar o grafo de chamadas →**](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html#en) · [Baixar o código-fonte](https://github.com/Imranqsl212/ReverseMaxxing/archive/refs/heads/main.zip) · [Documentação em inglês](docs/README.md)
 
 [English](README.md) · [Русский](README.ru.md) · [简体中文](README.zh-CN.md) · [Español](README.es.md) · Português · [日本語](README.ja.md)
+
+[![Funções, pseudocódigo, comparação com o código C original e instruções em assembly no Studio](assets/studio.gif)](assets/studio.png)
+
+## Escolha uma edição
+
+**Studio** · Análise estática com Ghidra e LIEF, visualização de código assembly, descompilação, grafo de chamadas e IA opcional. A compilação exige um Mac com Apple Silicon, macOS 14 ou posterior e componentes adicionais. [↗](docs/BUILD.md)
+
+**Reader** · No Windows, Linux e macOS, examine cabeçalhos, seções e símbolos, marque endereços e troque anotações. O Reader não inclui um descompilador. [↗](docs/PLATFORMS.md)
+
+Abra no Reader uma cópia do próprio executável. Selecione uma seção e adicione uma nota. Salve o manifesto para compartilhar anotações sem incluir o conteúdo do arquivo. Você pode explorar um grafo de exemplo no navegador sem instalar nada.
+
+**Compilar o Reader.** Instale Go 1.26.4 e Python 3.12 ou posterior. Na raiz do projeto, execute `python3 portable/release_test.py` no macOS ou Linux, ou `python portable/release_test.py` no Windows. Extraia o ZIP de `build/portable/` para uma pasta nova e execute `./ReverseMaxxing` ou `ReverseMaxxing.exe`. Confira os [testes para x64 e ARM64](docs/PLATFORMS.md). O pacote de código-fonte vem sem aplicativos de desktop pré-compilados.
+
+**Privacidade.** Mantenha o endereço da sessão do Reader em sigilo. O Studio inicia em modo local. Confira o conteúdo e o destinatário antes de consultar um modelo. Projetos exportados podem conter os arquivos originais. [↗](PRIVACY.md)
+
+<details>
+<summary><strong>Exemplo adicional no navegador · Pixel Lab</strong></summary>
+
+[**Experimentar o Pixel Lab →**](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html)
 
 [![O Pixel Lab confere o valor 158, compara a imagem colorida com a versão em cinza e destaca o cálculo do canal verde no LLVM IR](assets/pixel-lab.gif)](https://imranqsl212.github.io/ReverseMaxxing/#challenge)
 
@@ -21,16 +40,7 @@ Na divisão inteira por 10, tanto 1581 quanto 1587 resultam em 158. O navegador 
 ## Uso offline
 
 Descompacte o ZIP do código-fonte e abra `docs/demo/index.html` no navegador. A demonstração dispensa servidor, cadastro, chave de API e envio de arquivos. A interface está disponível em inglês e russo.
-
-| ReverseMaxxing | Recursos |
-| --- | --- |
-| **Pixel Lab** | Experimente dois filtros e explore o grafo de chamadas do exemplo do recibo. |
-| **Reader** | Resolva 18 exercícios em seis aulas, salve o progresso, examine arquivos e faça anotações no navegador local. |
-| **Studio** | Compare os resultados com o código C. Se quiser, peça explicações a um modelo de IA. A versão de avaliação exige um Mac com Apple Silicon, macOS 14 ou posterior e [componentes adicionais](docs/BUILD.md). |
-
-**Compilar o Reader.** Instale Go 1.26.4 e Python 3.12 ou posterior. Na raiz do projeto, execute `python3 portable/release_test.py` no macOS ou Linux, ou `python portable/release_test.py` no Windows. Extraia o ZIP de `build/portable/` para uma pasta nova e execute `./ReverseMaxxing` ou `ReverseMaxxing.exe`. Confira os [testes para x64 e ARM64](docs/PLATFORMS.md). O pacote de código-fonte vem sem aplicativos de desktop pré-compilados.
-
-**Privacidade.** Mantenha o endereço da sessão do Reader em sigilo. O Studio inicia em modo local. Confira o conteúdo e o destinatário antes de consultar um modelo. Projetos exportados podem conter os arquivos originais. [↗](PRIVACY.md)
+</details>
 
 <details>
 <summary>Desempenho do grafo</summary>

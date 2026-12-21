@@ -13,7 +13,7 @@ const names = [
   'index.html','site.js','site.css','PRIVACY.md','README.md','LICENSE',
   'demo/index.html','fonts/InterUIMixVar.woff2','fonts/JetBrainsMonoUIMixVar.woff2',
   'fonts/Inter-OFL.txt','fonts/JetBrainsMono-OFL.txt','media/mark.svg','media/favicon.svg',
-  'media/preview.png','media/receipt.png','media/social.png','media/walkthrough.mp4'
+  'media/studio.png','media/preview.png','media/receipt.png','media/social.png','media/walkthrough.mp4'
 ].sort()
 const type = name => ({
   '.js':'text/javascript; charset=utf-8','.html':'text/html; charset=utf-8',

@@ -9,6 +9,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -271,9 +272,18 @@ class Migration(unittest.TestCase):
             self.assertEqual(db.execute("SELECT count(*) FROM conversations").fetchone()[0], 2)
 
     def test_writer_cannot_start_during_copy(self):
+        # On Windows a mandatory range lock can block even the header read
+        # inside sqlite3.connect. Start a real, idle connection beforehand so
+        # this test specifically exercises BEGIN IMMEDIATE during the copy.
         probe = """
 import sqlite3, sys
+from pathlib import Path
 with sqlite3.connect(sys.argv[1], timeout=0) as db:
+    db.execute('BEGIN IMMEDIATE')
+    db.rollback()
+    Path(sys.argv[2]).touch()
+    if sys.stdin.readline().strip() != 'begin':
+        sys.exit(3)
     try:
         db.execute('BEGIN IMMEDIATE')
     except sqlite3.OperationalError as exc:
@@ -281,15 +291,27 @@ with sqlite3.connect(sys.argv[1], timeout=0) as db:
     sys.exit(1)
 """
         attempts = []
+        ready = self.source.parent / "writer-ready"
+        command = [sys.executable, "-IBS", "-c", probe, self.db, ready]
+        with subprocess.Popen(command, stdin=subprocess.PIPE) as writer:
+            try:
+                deadline = time.monotonic() + 15
+                while not ready.exists():
+                    self.assertIsNone(writer.poll(), "Writer failed before the copy")
+                    self.assertLess(time.monotonic(), deadline, "Writer did not become ready")
+                    time.sleep(0.01)
 
-        def competing_writer(old, new):
-            if old == self.workspace:
-                result = subprocess.run([sys.executable, "-IBS", "-c", probe, self.db], timeout=15)
-                attempts.append(result.returncode)
+                def competing_writer(old, new):
+                    if old == self.workspace:
+                        writer.communicate(b"begin\n", timeout=15)
+                        attempts.append(writer.returncode)
 
-        before = contents(self.source)
-        with self.during_copy(competing_writer):
-            copy_library(self.source, self.target)
+                before = contents(self.source)
+                with self.during_copy(competing_writer):
+                    copy_library(self.source, self.target)
+            finally:
+                if writer.poll() is None:
+                    writer.kill()
         self.assertEqual(attempts, [0])
         self.assertEqual(contents(self.source), before)
         with closing(sqlite3.connect(self.db, timeout=0)) as db:

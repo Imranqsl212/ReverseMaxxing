@@ -1,20 +1,8 @@
 # ReverseMaxxing Reader 2.0.0 RC 1
 
-**Predict how a C function changes one pixel. Trace the result to a compiler excerpt. Save two experiments in one report.** Reader also opens local files and program maps, keeps address notes and exchanges projects with ReverseMaxxing Studio.
+**Inspect PE, ELF and single-architecture Mach-O files locally.** Browse sections and symbols, add address notes, open saved maps and exchange projects with ReverseMaxxing Studio. Reader runs in your browser through a local Go process.
 
 [Offline demo](docs/demo/index.html) · [Platform guide](docs/PLATFORMS.md) · [Учебный пример](docs/PLATFORMS.md#русская-инструкция) · [Playground](docs/PLAYGROUND.md) · [Tests](.github/workflows/portable.yml)
-
-## Try it with no installation
-
-Open `docs/demo/index.html` from the extracted source folder in a current browser. On GitHub, save the HTML file itself first. Pixel Lab works offline. No account, model, compiler or private runtime is required.
-
-1. Enter **157**, press Enter and select step 4. The C function divides 1,575 by 10 using integer arithmetic.
-2. Choose **Compare**. Green increases by one. Enter **158** and press Enter again. Choose **First change** to see the first calculation that differs.
-3. Choose **Compiler** for the recorded LLVM excerpt and **Save .md** to keep both results. Try another value. The lesson tells you when it has a matching C run and when it only has a local calculation.
-
-**Receipt map** opens the second example, an order for four items. In Reader this button is **Explore the map**. Lower **Quantity** to three items, then restore four to see the discount return.
-
-[![Changing the receipt in the interactive program map](docs/media/trace.gif)](docs/demo/index.html#en)
 
 ## Open Reader
 
@@ -22,9 +10,9 @@ Choose a ZIP for your computer from the accompanying local test packages, or [bu
 
 | Host | Launch | Coverage |
 | --- | --- | --- |
-| Windows x64 or ARM64 | Run **ReverseMaxxing.exe** | Experimental cross-builds, native launch pending |
-| Linux x64 or ARM64 | Run `./ReverseMaxxing` | Experimental. Service tested in an ARM64 Linux guest with x64 translation, desktop pending |
-| macOS 12+ on Apple Silicon or Intel | Run `./ReverseMaxxing` | Native on Apple Silicon. Experimental Intel executable tested via Rosetta |
+| Windows x64 or ARM64 | Run **ReverseMaxxing.exe** | Hosted tests on Windows Server 2025 x64 and Windows 11 ARM64 |
+| Linux x64 or ARM64 | Run `./ReverseMaxxing` | Hosted tests on Ubuntu 24.04 x64 and ARM64 |
+| macOS 12+ on Apple Silicon or Intel | Run `./ReverseMaxxing` | Hosted tests on Apple Silicon and Intel Mac |
 
 Use a supported desktop OS with a current browser that supports JavaScript, workers, downloads and loopback. The Go runtime floors are Windows 10 or Server 2016, Linux kernel 3.2 and macOS 12. A browser may require a newer system. These packages have no verified publisher. The Mac ARM64 executable has an ad hoc signature. The other Reader programs are unsigned. There is no Apple notarization. If blocked, use the HTML demo and leave platform protections enabled. [Exact package names, checksums and limits](docs/PLATFORMS.md).
 
@@ -43,6 +31,18 @@ Choose **EN → Русский** to switch languages, **Predict a result** for P
 - **Merge lessons…** combines an exported course with the personal or project course you have open. Compare completion totals and choose whether to use the exercise and numbers from the file. The project and its notes stay in place.
 
 Reader transfers selected file bytes to its own local process over `127.0.0.1`. Selected programs are never launched. There is no telemetry or AI provider in Reader. Language selection and opt-in **Remember progress** use the system configuration folder. **Export lessons** creates a portable file without programs, notes or edited code. Save projects before a refresh, then use **Settings → End session** to stop the local service. Browser history, extensions and downloads follow your browser settings.
+
+## Try it with no installation
+
+Open `docs/demo/index.html` from the extracted source folder in a current browser. On GitHub, save the HTML file itself first. Pixel Lab works offline. No account, model, compiler or private runtime is required.
+
+1. Enter **157**, press Enter and select step 4. The C function divides 1,575 by 10 using integer arithmetic.
+2. Choose **Compare**. Green increases by one. Enter **158** and press Enter again. Choose **First change** to see the first calculation that differs.
+3. Choose **Compiler** for the recorded LLVM excerpt and **Save .md** to keep both results. Try another value. The lesson tells you when it has a matching C run and when it only has a local calculation.
+
+**Receipt map** opens the second example, an order for four items. In Reader this button is **Explore the map**. Lower **Quantity** to three items, then restore four to see the discount return.
+
+[![Changing the receipt in the interactive program map](docs/media/trace.gif)](docs/demo/index.html#en)
 
 ## Build and check
 

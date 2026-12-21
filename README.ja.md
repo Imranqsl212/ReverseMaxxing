@@ -1,10 +1,29 @@
 [![ReverseMaxxing](assets/banner.png)](https://imranqsl212.github.io/ReverseMaxxing/)
 
-**ReverseMaxxing は、C 言語のプログラムがコンパイルされる仕組みをオフラインで学べる実験環境です。** 1 ピクセルの色を変えて結果を予想し、C のソースコードから LLVM の中間表現まで計算の流れをたどってみましょう。
+**ReverseMaxxing は PE、ELF、Mach-O 形式のバイナリをローカルで解析するリバースエンジニアリングツールです。** 関数の逆アセンブル結果と疑似コードを確認し、呼び出し関係をたどり、アドレスごとにメモを残せます。
 
-[**Pixel Lab を試す →**](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html) · [ソースコードをダウンロード](https://github.com/Imranqsl212/ReverseMaxxing/archive/refs/heads/main.zip) · [英語のガイド](docs/README.md)
+[**コールグラフを試す →**](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html#en) · [ソースコードをダウンロード](https://github.com/Imranqsl212/ReverseMaxxing/archive/refs/heads/main.zip) · [英語のガイド](docs/README.md)
 
 [English](README.md) · [Русский](README.ru.md) · [简体中文](README.zh-CN.md) · [Español](README.es.md) · [Português](README.pt.md) · 日本語
+
+[![Studio の関数一覧、疑似コード、元の C コードとの比較、逆アセンブル表示](assets/studio.gif)](assets/studio.png)
+
+## エディションを選ぶ
+
+**Studio** · Ghidra と LIEF を使った静的解析、逆アセンブル、逆コンパイル、コールグラフに対応し、必要に応じて AI も利用できます。ビルドには Apple シリコン搭載の Mac、macOS 14 以降と追加コンポーネントが必要です。 [↗](docs/BUILD.md)
+
+**Reader** · Windows、Linux、macOS でヘッダー、セクション、シンボルを確認し、アドレスにブックマークを付けてメモを共有できます。逆コンパイラは含まれていません。 [↗](docs/PLATFORMS.md)
+
+Reader 自身の実行ファイルのコピーを開き、セクションを選択してメモを追加します。マニフェストを保存すると、元のファイルの中身を含めずにメモを共有できます。ブラウザーではインストールせずにサンプルのコールグラフを試せます。
+
+**Reader のビルド。** Go 1.26.4 と Python 3.12 以降を用意します。プロジェクトのルートで、macOS と Linux では `python3 portable/release_test.py`、Windows では `python portable/release_test.py` を実行します。`build/portable/` にできた ZIP を新しいフォルダーに展開し、`./ReverseMaxxing` または `ReverseMaxxing.exe` を起動します。[x64 と ARM64 の検証状況](docs/PLATFORMS.md) をご確認ください。ソースコードにビルド済みのデスクトップアプリは含まれていません。
+
+**プライバシー。** Reader のセッション URL は共有しないでください。Studio は初期設定ではローカルで動作します。モデルに送信する前に内容と送信先を確認してください。書き出したプロジェクトには元のファイルが含まれる場合があります。 [↗](PRIVACY.md)
+
+<details>
+<summary><strong>ブラウザーで試せる追加の例 · Pixel Lab</strong></summary>
+
+[**Pixel Lab を試す →**](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html)
 
 [![Pixel Lab でグレーの値 158 を確認し、カラーとグレースケールの画像を比較して LLVM IR で緑の成分の計算をたどる様子](assets/pixel-lab.gif)](https://imranqsl212.github.io/ReverseMaxxing/#challenge)
 
@@ -21,16 +40,7 @@
 ## オフラインで使う
 
 ソースコードの ZIP を展開し、ブラウザーで `docs/demo/index.html` を開きます。デモにサーバーの起動、アカウント登録、API キー、ファイルのアップロードは不要です。画面の表示言語は英語とロシア語です。
-
-| ReverseMaxxing | できること |
-| --- | --- |
-| **Pixel Lab** | 2 種類のフィルターを試し、レシートの例で関数の呼び出し関係を確認できます。 |
-| **Reader** | ローカルのブラウザーで 6 レッスン、計 18 問の演習に取り組めます。進捗の保存、ファイルの閲覧、メモの作成もできます。 |
-| **Studio** | C のソースコードと比較できます。必要に応じて AI に解説を依頼できます。評価版には Apple シリコン搭載の Mac、macOS 14 以降、[追加のビルド用ファイル](docs/BUILD.md) が必要です。 |
-
-**Reader のビルド。** Go 1.26.4 と Python 3.12 以降を用意します。プロジェクトのルートで、macOS と Linux では `python3 portable/release_test.py`、Windows では `python portable/release_test.py` を実行します。`build/portable/` にできた ZIP を新しいフォルダーに展開し、`./ReverseMaxxing` または `ReverseMaxxing.exe` を起動します。[x64 と ARM64 の検証状況](docs/PLATFORMS.md) をご確認ください。ソースコードにビルド済みのデスクトップアプリは含まれていません。
-
-**プライバシー。** Reader のセッション URL は共有しないでください。Studio は初期設定ではローカルで動作します。モデルに送信する前に内容と送信先を確認してください。書き出したプロジェクトには元のファイルが含まれる場合があります。 [↗](PRIVACY.md)
+</details>
 
 <details>
 <summary>呼び出しグラフの処理時間</summary>
