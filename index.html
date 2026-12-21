@@ -7,7 +7,7 @@
   <meta name="referrer" content="no-referrer">
   <meta name="theme-color" content="#090b0a">
   <title>ReverseMaxxing · A local reverse engineering workbench</title>
-  <meta name="description" content="Inspect PE, ELF and Mach-O files locally. Download ReverseMaxxing Reader for macOS, Windows or Linux. Compare disassembly with Ghidra pseudocode in Studio.">
+  <meta name="description" content="Inspect PE, ELF and Mach-O files locally. Download Studio Next and Reader for macOS, Windows or Linux. Compare disassembly with Ghidra pseudocode in Studio.">
   <link rel="canonical" href="https://imranqsl212.github.io/ReverseMaxxing/">
   <meta property="og:title" content="ReverseMaxxing · A local reverse engineering workbench">
   <meta property="og:type" content="website">
@@ -31,7 +31,7 @@
       <a class="brand" href="#top"><img width="31" height="24" alt="" src="media/mark.svg">ReverseMaxxing</a>
       <nav id="navigation" class="nav__links" aria-label="Main" data-label-ru="Навигация">
         <a href="#editions" data-ru="Версии">Editions</a>
-        <a href="#downloads" data-ru="Скачать">Downloads</a>
+        <a href="#studio-setup" data-ru="Скачать">Downloads</a>
         <a href="#map" data-ru="Карта вызовов">Call map</a>
         <a href="#pixel-lab">Pixel Lab</a>
         <a href="#privacy" data-ru="Вопросы">FAQ</a>
@@ -53,17 +53,23 @@
       <div class="wrap">
         <div class="hero-text">
           <h1 id="hero-title"><span data-ru="Реверс-инжиниринг">Reverse engineering</span> <span data-ru="на вашем компьютере.">on your machine.</span></h1>
-          <p class="hero__lead" data-ru="Анализируйте файлы PE, ELF и Mach-O локально. В Studio переходите между функциями по карте вызовов и сравнивайте дизассемблированный код с псевдокодом Ghidra.">Inspect PE, ELF and Mach-O binaries locally. In Studio, follow calls between functions and compare disassembly with Ghidra pseudocode.</p>
+          <p class="hero__lead" data-ru="Открывайте PE, ELF и Mach-O в Studio Next. Сопоставляйте инструкции с псевдокодом Ghidra и сравнивайте две сборки на своём компьютере.">Inspect PE, ELF and Mach-O files in Studio Next. Match instructions to Ghidra pseudocode and compare two builds on your machine.</p>
           <div class="btn-row">
-            <a class="btn btn--primary" href="demo/index.html#en" data-lesson="map"><span data-ru="Демо карты">Try the map demo</span>
-              <svg class="m-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></svg>
+            <a class="btn btn--primary" href="#studio-setup">
+              <span data-ru="Скачать Studio Next">Download Studio Next</span>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
             </a>
             <a class="btn btn--secondary" href="#downloads">
               <span data-ru="Скачать Reader">Download Reader</span>
               <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
             </a>
           </div>
-          <p class="hero__note" data-ru="В браузере доступны только карта и Pixel Lab. Установка не нужна.">The browser demo includes only the map and Pixel Lab. No installation required.</p>
+          <p class="hero__note">
+            <a class="link" href="demo/index.html#en" data-lesson="map"><span data-ru="Демо карты">Try the map demo</span>
+              <svg class="m-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></svg>
+            </a>
+            <span data-ru="Без установки доступны только карта и Pixel Lab.">The browser demo includes only the map and Pixel Lab.</span>
+          </p>
         </div>
         <figure class="studio">
           <a href="media/studio.png">
@@ -80,14 +86,14 @@
       <div class="wrap">
         <div class="section-head">
           <h2 id="editions-title" data-ru="Выберите версию">Choose an edition</h2>
-          <p data-ru="Выберите Studio для разбора функций на Mac или Reader для просмотра структуры файлов в Windows, Linux и macOS. Карту вызовов можно попробовать в браузере.">Choose Studio to inspect functions on a Mac or Reader to explore file structure on Windows, Linux and macOS. Try the call map in your browser.</p>
+          <p data-ru="Studio Next разбирает функции и сравнивает сборки. В Reader можно быстро проверить формат файла, секции и символы. Обе программы работают локально.">Use Studio Next to inspect functions and compare builds. Choose Reader for a quick look at file headers, sections and symbols. Both run locally.</p>
         </div>
         <div class="editions">
           <article>
-            <h3><svg aria-hidden="true" viewBox="0 0 28 28"><rect x="2" y="4" width="24" height="17" rx="3"/><path d="M8 25h12m-6-4v4M10 9l-4 3 4 3m8-6 4 3-4 3m-5 1 2-8"/></svg>Studio</h3>
-            <p class="platform">macOS 14+ · Apple Silicon</p>
-            <div><p data-ru="Открывайте дизассемблированный код, псевдокод, P-code и графы потока управления. Сохраняйте заметки и закладки в локальной библиотеке проектов. ИИ подключается по желанию.">Inspect functions in disassembly, pseudocode, P-code and control flow graphs. Keep notes and bookmarks in a local project library. AI assistance is optional.</p>
-              <a class="link" href="#studio-setup" data-ru="Скачать Studio для Mac">Download Studio for Mac</a></div>
+            <h3><svg aria-hidden="true" viewBox="0 0 28 28"><rect x="2" y="4" width="24" height="17" rx="3"/><path d="M8 25h12m-6-4v4M10 9l-4 3 4 3m8-6 4 3-4 3m-5 1 2-8"/></svg>Studio Next</h3>
+            <p class="platform">macOS · Windows · Linux</p>
+            <div><p data-ru="Переходите от блока на графе к инструкции в ASM, изучайте поля структур и собирайте отчёты о различиях двух файлов. Помощник с ИИ подключается по желанию.">Jump from a control flow graph to the matching instruction. Inspect structure fields and create reports on changes between two files. AI assistance is optional.</p>
+              <a class="link" href="#studio-setup" data-ru="Скачать Studio Next">Download Studio Next</a></div>
           </article>
           <article>
             <h3><svg aria-hidden="true" viewBox="0 0 28 28"><path d="M14 7c-4-2-7-2-12-2v17c5 0 8 0 12 2 4-2 7-2 12-2V5c-5 0-8 0-12 2Zm0 0v17M6 10l4 .5m-4 4 4 .5M18 11l4-.5m-4 4 4-.5"/></svg>Reader</h3>
@@ -104,6 +110,36 @@
               <a class="link" href="demo/index.html" download="ReverseMaxxing-demo.html" data-ru="Скачать демо одним файлом HTML">Download the offline demo (HTML)</a></div>
           </article>
         </div>
+        <section id="studio-setup" class="downloads" aria-labelledby="setup-title" tabindex="-1">
+          <div class="downloads__about">
+            <h3 id="setup-title" data-ru="Скачать Studio Next">Download Studio Next</h3>
+            <p class="downloads__version" data-ru="2.0.0 Next · Сборка 20">2.0.0 Next · Build 20</p>
+            <p data-ru="Сверьте SHA-256, распакуйте архив и откройте ReverseMaxxing Studio. При первом запуске потребуется интернет для загрузки компонентов объёмом до 900 МБ и 5 ГиБ свободного места.">Check the SHA-256 checksum, extract the archive and open ReverseMaxxing Studio. The first launch needs an internet connection for up to 900 MB of downloads and 5 GiB of free disk space.</p>
+            <p data-ru="На Mac откроется окно приложения, в Windows и Linux — локальная вкладка браузера. После установки файлы можно анализировать без сети.">Studio opens a native window on Mac and a local browser tab on Windows and Linux. After setup you can analyze files offline.</p>
+          </div>
+          <div class="downloads__files">
+            <div class="downloads__platform">
+              <strong>macOS 14+</strong>
+              <a class="btn btn--secondary studio-installer" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-Studio-Next-macos-arm64.zip" aria-label="Download Studio Next for macOS 14+, Apple Silicon (ARM64), ZIP" data-label-ru="Скачать Studio Next для macOS 14+, Apple Silicon (ARM64), ZIP" aria-describedby="setup-mac">Apple Silicon · ZIP<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></a>
+              <p id="setup-mac" data-ru="Локальная подпись без нотариального заверения Apple.">Ad hoc signature. Apple has not notarized this build.</p>
+            </div>
+            <div class="downloads__platform">
+              <strong>Windows</strong>
+              <a class="btn btn--secondary studio-installer" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-Studio-Next-windows-x86_64.zip" aria-label="Download Studio Next for Windows, x64, ZIP" data-label-ru="Скачать Studio Next для Windows, x64, ZIP" aria-describedby="setup-windows">x64 · ZIP<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></a>
+              <p id="setup-windows" data-ru="Экспериментальная сборка. Запуск в Windows не проверен.">Experimental. This build has not been run on Windows.</p>
+            </div>
+            <div class="downloads__platform">
+              <strong>Linux</strong>
+              <a class="btn btn--secondary studio-installer" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-Studio-Next-linux-x86_64.tar.gz" aria-label="Download Studio Next for Linux, x64, TAR.GZ" data-label-ru="Скачать Studio Next для Linux, x64, TAR.GZ" aria-describedby="setup-linux">x64 · TAR.GZ<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></a>
+              <p id="setup-linux" data-ru="Проверено в Debian 12 под эмуляцией x86-64.">Tested in Debian 12 under x86-64 emulation.</p>
+            </div>
+            <div class="downloads__links">
+              <a class="link" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/SHA256SUMS.txt" data-ru="Контрольные суммы SHA-256">SHA-256 checksums</a>
+              <a class="link" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-next.20" data-ru="Описание выпуска">Release notes</a>
+              <a class="link" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-source.zip" data-ru="Исходники (ZIP)">Source code (ZIP)</a>
+            </div>
+          </div>
+        </section>
         <section id="downloads" class="downloads" aria-labelledby="downloads-title" tabindex="-1">
           <div class="downloads__about">
             <h3 id="downloads-title" data-ru="Скачать Reader">Download Reader</h3>
@@ -130,23 +166,6 @@
             <div class="downloads__links">
               <a class="link" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/SHA256SUMS" data-ru="Контрольные суммы SHA-256">SHA-256 checksums</a>
               <a class="link" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/v2.0.0-rc.1" data-ru="Описание выпуска">Release notes</a>
-            </div>
-          </div>
-        </section>
-        <section id="studio-setup" class="downloads" aria-labelledby="setup-title" tabindex="-1">
-          <div class="downloads__about">
-            <h3 id="setup-title" data-ru="Скачать Studio">Download Studio</h3>
-            <p class="downloads__version">2.0.0 RC 1 · macOS 14+ · Apple Silicon</p>
-            <p data-ru="Сначала установите Apple Command Line Tools. Установщик один раз скачает зависимости напрямую у поставщиков и соберёт Studio на вашем Mac.">Install Apple Command Line Tools first. During one-time setup, your Mac downloads dependencies directly from their providers and builds Studio locally.</p>
-            <p data-ru="Нотариального заверения Apple нет. Перед установкой проверьте контрольную сумму ZIP.">Apple has not notarized this release. Verify the ZIP checksum before installing.</p>
-          </div>
-          <div class="downloads__files">
-            <div class="downloads__platform">
-              <strong>macOS</strong>
-              <a class="btn btn--secondary studio-installer" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-rc.1/ReverseMaxxing-Studio-macOS-arm64-Setup.zip" aria-label="Download Studio setup (ZIP) for macOS, Apple Silicon (ARM64)" data-label-ru="Скачать установщик Studio (ZIP) для macOS, Apple Silicon (ARM64)"><span data-ru="Установщик Studio (ZIP)">Studio setup (ZIP)</span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></a>
-            </div>
-            <div class="downloads__links">
-              <a class="link" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-rc.1" data-ru="Установка и контрольные суммы">Setup instructions and checksums</a>
             </div>
           </div>
         </section>
@@ -288,7 +307,7 @@
           </details>
           <details>
             <summary data-ru="В какой версии можно открыть свой файл?">Which edition opens my binaries?</summary>
-            <p data-ru="Структуру файла и символы можно изучить в Reader. Для дизассемблирования, графов функций и псевдокода нужна Studio на Mac с Apple Silicon. Браузерное демо принимает только карты в JSON.">Use Reader to inspect file structure and symbols. For disassembly, function graphs and decompiled pseudocode, use Studio on an Apple Silicon Mac. The browser demo accepts exported JSON maps only.</p>
+            <p data-ru="Reader показывает структуру файла и символы. Studio Next открывает дизассемблированный код, графы и псевдокод. В Windows и Linux Studio работает в локальной вкладке браузера. Демо на сайте принимает только карты в JSON.">Use Reader to inspect file structure and symbols. Studio Next adds disassembly, graphs and pseudocode. On Windows and Linux, Studio opens a local browser tab. The website demo accepts exported JSON maps only.</p>
           </details>
           <details>
             <summary data-ru="Всегда ли доступен исходный код на C?">Is the original C always available?</summary>

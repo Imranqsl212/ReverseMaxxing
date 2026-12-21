@@ -1,8 +1,8 @@
 # ReverseMaxxing · Local reverse engineering workbench
 
-Inspect PE, ELF and Mach-O files locally. [Studio](media/studio.png) for Apple Silicon Macs provides disassembly, function graphs and Ghidra pseudocode. AI assistance is optional. Reader lets you inspect sections and available symbols, bookmark addresses and exchange project notes on Windows, Linux and macOS.
+Inspect PE, ELF and Mach-O files locally. [Studio Next](media/studio.png) provides disassembly, control flow graphs, data types, Ghidra pseudocode and build comparisons. AI assistance is optional. Reader lets you inspect sections and available symbols, bookmark addresses and exchange project notes on Windows, Linux and macOS.
 
-[Download Studio setup](index.html#studio-setup) for macOS 14 or later on Apple Silicon. Install Apple Command Line Tools first. During one-time setup, your Mac downloads dependencies directly from their providers and builds Studio locally. Apple has not notarized this release.
+[Download Studio Next, build 20](index.html#studio-setup) for macOS 14+ on Apple Silicon, Windows x64 or Linux x64. Verify SHA-256, extract the archive and open the launcher. Allow 5 GiB of disk space and up to 900 MB of downloads on first use. The Mac build has an ad hoc signature without Apple notarization. Linux was tested under x86-64 emulation. The experimental Windows build has not been run on Windows.
 
 [Download Reader](index.html#downloads) for macOS, Windows or Linux. Choose the ZIP that matches your processor and check the SHA-256 checksum before opening it. Downloads link to GitHub Releases and require an internet connection. This release candidate has no verified publisher signature.
 
@@ -48,9 +48,9 @@ Then open http://127.0.0.1:8080/ in a modern browser with JavaScript enabled. St
 
 ## По-русски
 
-ReverseMaxxing — локальная среда для реверс-инжиниринга. Reader показывает секции и символы в файлах PE, ELF и Mach-O. Дизассемблирование и псевдокод доступны в Studio на Mac с Apple Silicon.
+ReverseMaxxing — локальная среда для реверс-инжиниринга. Reader показывает секции и символы в файлах PE, ELF и Mach-O. В Studio Next можно изучать графы, типы, дизассемблированный код и псевдокод Ghidra, а также сравнивать сборки.
 
-[Скачайте установщик Studio](index.html?lang=ru#studio-setup) для macOS 14 или новее на Mac с Apple Silicon. Сначала установите Apple Command Line Tools. Установщик один раз скачает зависимости напрямую у поставщиков и соберёт Studio на вашем Mac. Нотариального заверения Apple нет.
+[Скачайте Studio Next, сборка 20](index.html?lang=ru#studio-setup) для macOS 14+ на Apple Silicon, Windows x64 или Linux x64. Сверьте SHA-256, распакуйте архив и откройте приложение. Для первого запуска потребуется 5 ГиБ свободного места и до 900 МБ загрузок. У версии для Mac локальная подпись без нотариального заверения Apple. Сборка для Linux проверена под эмуляцией x86-64. Экспериментальную сборку для Windows на этой системе ещё не запускали.
 
 [Скачайте Reader](index.html?lang=ru#downloads) для своей системы и процессора. Для загрузки с GitHub нужен интернет. У предварительной версии нет подтверждённой подписи издателя. Перед запуском сверьте контрольную сумму SHA-256.
 
