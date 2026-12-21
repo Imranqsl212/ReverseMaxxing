@@ -36,7 +36,7 @@ For Studio, use `LC_ALL=C shasum -a 256 -c ReverseMaxxing-macOS-arm64.zip.sha256
 
 ### Open and quit
 
-- **Reader** — launch `ReverseMaxxing.exe` on Windows or `./ReverseMaxxing` in a terminal in the extracted folder on Mac or Linux. If an extractor lost the executable bit, use `chmod u+x ReverseMaxxing`. Choose **Predict a result**. Save edited projects explicitly. See [Reader sessions, progress and recovery](PLATFORMS.md) for details.
+- **Reader** — launch `ReverseMaxxing.exe` on Windows or `./ReverseMaxxing` in a terminal in the extracted folder on Mac or Linux. If an extractor lost the executable bit, use `chmod u+x ReverseMaxxing`. Select **Choose file** to inspect a binary or **Explore the map** to open the sample. Save edited projects explicitly. See [Reader sessions, progress and recovery](PLATFORMS.md) for details.
 - **Studio** — open `ReverseMaxxing.app`. Start with a new library or [copy an earlier one](MIGRATION.md). Choose **Museum tickets → admission → Compare C**. Save any edited documents, then use ⌘Q.
 - **Contributors** — unpack `ReverseMaxxing-source.zip` for the full project or `ReverseMaxxing-Reader-source.zip` for the standalone Reader. See [building](BUILD.md), [tests](TESTING.md) and [release scope](RELEASE.md). The two Studio build kits are separate local inputs.
 

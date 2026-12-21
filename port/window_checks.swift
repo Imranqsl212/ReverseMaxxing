@@ -19,7 +19,7 @@ enum WindowChecks {
         ("transfer-saved", "q('[data-pg=save][data-state=saved]')", "")
     ]
     static let onboarding: [Step] = [
-        ("home","q('[data-action=pixel]') && q('[data-action=restore]') && q('[data-policy=offline]') && q('html').lang==='en' && !q('.rm-start') && q('.rm-home').scrollWidth<=q('.rm-home').clientWidth","q('[data-action=pixel]').click()"),
+        ("home","q('.rm-ctas > button.vg-open.primary:first-child')?.textContent.includes('Choose file') && !q('.rm-ctas > button.primary:not(.vg-open)') && q('[data-action=pixel]')?.textContent.includes('Pixel Lab') && q('[data-action=playground]') && q('[data-action=restore]') && q('[data-policy=offline]') && q('html').lang==='en' && !q('.rm-start') && q('.rm-home').scrollWidth<=q('.rm-home').clientWidth","q('[data-action=pixel]').click()"),
         ("learn","q('[data-lab=red-value]')?.value==='240' && q('[data-lab=root]').scrollWidth<=q('[data-lab=root]').clientWidth","const f=q('[data-lab=answer]');f.value='157';f.dispatchEvent(new Event('input',{bubbles:true}));q('[data-lab=check]').click()"),
         ("evidence","q('[data-lab=output]')?.textContent==='157' && q('[data-observed=true]') && q('[data-lab=reference]')?.textContent.includes('pixel.c:4')","q('[data-lab=save]').click()"),
         ("report","q('[data-lab=status]')?.textContent.includes('ReverseMaxxing-pixel.md')","q('[data-lab=next]').click()"),
@@ -38,7 +38,7 @@ enum WindowChecks {
         ("home-return","document.activeElement===q('[data-action=pixel]')",""),
         ("language","q('[data-language]')?.value==='en'","const f=q('[data-language]');f.value='ru';f.dispatchEvent(new Event('change',{bubbles:true}))"),
         ("language-ru","q('html').lang==='ru' && q('.rm-nav[data-lang=ru]') && window.rmPreferences.status()==='saved'","q('dialog[open] button.primary').click()"),
-        ("home-ru","!q('dialog[open]') && q('[data-action=pixel]')?.textContent.includes('Предсказать')",""),
+        ("home-ru","!q('dialog[open]') && q('.rm-ctas > button.vg-open.primary:first-child')?.textContent.includes('Выбрать файл') && q('[data-action=pixel]')?.textContent.includes('Лаборатория цвета')",""),
         ("learn-ru","q('[data-lab=reveal]')?.textContent.includes('Ответ')",""),
         ("learn-zoom","q('[data-lab=reveal]') && q('[data-lab=root]').scrollWidth<=q('[data-lab=root]').clientWidth && q('.rm-nav').scrollWidth<=innerWidth+1 && Array.from(document.querySelectorAll('.rm-tabs>.rm-tab, .rm-tabs summary')).every(b=>Array.from(b.children).some(el=>el.getBoundingClientRect().width>12))","q('.rm-tools summary').click()"),
         ("menu-zoom","q('.rm-tools[open]') && (()=>{const panel=q('.rm-popup'),r=panel.getBoundingClientRect();return r.width>200 && r.height>100 && r.left>=0 && r.top>=0 && r.right<=innerWidth && r.bottom<=innerHeight && getComputedStyle(panel).opacity==='1' && panel.contains(document.elementFromPoint(r.left+20,r.top+20))})()","q('.rm-tools summary').click();q('[data-lab=close]').click()")

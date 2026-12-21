@@ -4,7 +4,7 @@
 
 ## Predict the color of a pixel
 
-Open the [offline demo](demo/index.html) from an extracted folder. On the home screen of Studio choose **Predict the shade**. In Reader choose **Predict a result**. Both editions also offer **Pixel Lab** from Playground. The exercise works without an account, a model, a compiler or a file to upload. The artwork is an original indexed pixel drawing. All pixels using the selected color change together.
+Open the [offline demo](demo/index.html) from an extracted folder. On the Studio home screen choose **Pixel Lab**. In Reader choose **Predict a result**. Both editions also offer **Pixel Lab** from Playground. The exercise works without an account, a model, a compiler or a file to upload. The artwork is an original indexed pixel drawing. All pixels using the selected color change together.
 
 1. Choose **Sky** in **Grayscale**. The red, green and blue values are 240, 130 and 75. Try entering **158** and pressing **Enter**. The output is **157**. To skip the prediction, choose **Reveal**.
 2. Select step **4**. In this simple classroom filter, red contributes three parts, green six and blue one. The total is 1,575. The C function divides unsigned integers, so 157.5 becomes 157.
@@ -73,7 +73,7 @@ After editing a shared lesson, regenerate the demo with `node tools/build-demo.m
 
 ### Лаборатория пикселей
 
-Откройте [демо](demo/index.html) из распакованной папки. На главном экране Studio нажмите **Предсказать цвет**, в Reader — **Предсказать результат**. Из курса в обеих версиях доступна кнопка **Pixel Lab**. В Studio курс открывается через **Практика**, в Reader — через **Playground**. Кнопка **RU** в демо переключит язык. Урок работает без аккаунта, модели и компилятора.
+Откройте [демо](demo/index.html) из распакованной папки. На главном экране Studio нажмите **Лаборатория цвета**, в Reader — **Предсказать результат**. Из курса в обеих версиях доступна кнопка **Pixel Lab**. В Studio курс открывается через **Практика**, в Reader — через **Playground**. Кнопка **RU** в демо переключит язык. Урок работает без аккаунта, модели и компилятора.
 
 1. Выберите **Небо**. Для каналов 240, 130 и 75 введите прогноз **158**. Нажмите **Проверить**. Настоящий результат равен 157. Кнопка **Ответ** покажет его без прогноза.
 2. Нажмите **4**. Три части красного, шесть зелёного и одна синего дают 1 575. Деление целых в C отбрасывает дробную часть, поэтому 157,5 превращается в 157.

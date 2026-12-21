@@ -219,7 +219,16 @@ async function run(){
   }
   async function localeCases(){
     const choice=join(profile,'..','language-v1.txt')
+    const checkIntro=async language=>{
+      const ru=language==='ru'
+      assert.equal(await page.locator('#welcome h1').innerText(),ru?'Анализ\nфайла.':'Inspect\na binary.')
+      assert.equal(await page.locator('#welcome .primary').getAttribute('id'),'choose')
+      assert.equal(await by('choose').innerText(),ru?'Выбрать файл':'Choose file')
+      assert.deepEqual(await page.locator('#welcome .row button:visible').evaluateAll(buttons=>buttons.map(el=>el.id)),['choose','try'])
+      assert.deepEqual(await page.locator('#welcome .more-start button:visible').evaluateAll(buttons=>buttons.map(el=>el.id)),['predict','lessons-start'])
+    }
     assert.equal(await page.locator('html').getAttribute('lang'),'en')
+    await checkIntro('en')
     assert.equal(await by('library').textContent(),'Files')
     assert.ok(!existsSync(choice)&&!existsSync(profile))
     await shot('00-first-run')
@@ -235,6 +244,8 @@ async function run(){
     assert.equal(existsSync(profile),false)
     await start()
     assert.equal(await page.locator('html').getAttribute('lang'),'ru')
+    await checkIntro('ru')
+    await shot('00-first-run-ru')
     await opened('lessons-start')
     await pg('answer').fill('389')
     await changeLanguage('en')

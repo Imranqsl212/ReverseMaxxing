@@ -2,7 +2,7 @@
 
 **Inspect PE, ELF and single-architecture Mach-O files locally.** Browse sections and symbols, add address notes, open saved maps and exchange projects with ReverseMaxxing Studio. Reader runs in your browser through a local Go process.
 
-[Offline demo](docs/demo/index.html) · [Platform guide](docs/PLATFORMS.md) · [Учебный пример](docs/PLATFORMS.md#русская-инструкция) · [Playground](docs/PLAYGROUND.md) · [Tests](.github/workflows/portable.yml)
+[Offline demo](docs/demo/index.html) · [Platform guide](docs/PLATFORMS.md) · [Русская инструкция](docs/PLATFORMS.md#русская-инструкция) · [Playground](docs/PLAYGROUND.md) · [Tests](.github/workflows/portable.yml)
 
 ## Open Reader
 
@@ -16,9 +16,11 @@ Choose a ZIP for your computer from the accompanying local test packages, or [bu
 
 Use a supported desktop OS with a current browser that supports JavaScript, workers, downloads and loopback. The Go runtime floors are Windows 10 or Server 2016, Linux kernel 3.2 and macOS 12. A browser may require a newer system. These packages have no verified publisher. The Mac ARM64 executable has an ad hoc signature. The other Reader programs are unsigned. There is no Apple notarization. If blocked, use the HTML demo and leave platform protections enabled. [Exact package names, checksums and limits](docs/PLATFORMS.md).
 
-Choose **EN → Русский** to switch languages, **Predict a result** for Pixel Lab or **Start a lesson** for the museum course. If no window opens on Linux or macOS, run `./ReverseMaxxing --headless` and open the printed address locally. Keep the address private. A [package check](docs/PLATFORMS.md#test-a-packaged-reader) is available for testing a ZIP without a Go installation.
+Select **Choose file** to inspect a binary or reopen a saved project. **Explore the map** opens a sample call map without a file. Switch languages with **EN → Русский**.
 
-![Reader on its first launch, with the exercise and file choices](docs/media/reader.png)
+![Reader on first launch with Choose file, Explore the map and a file drop area](docs/media/reader.png)
+
+If no window opens on Linux or macOS, run `./ReverseMaxxing --headless` and open the printed address locally. Keep the address private. A [package check](docs/PLATFORMS.md#test-a-packaged-reader) is available for testing a ZIP without a Go installation.
 
 ## Keep useful work
 

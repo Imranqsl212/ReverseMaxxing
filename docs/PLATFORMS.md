@@ -2,9 +2,9 @@
 
 [Русская инструкция](#русская-инструкция) · [Check a download](#check-a-download) · [Exchange notes with Studio](#exchange-notes-with-studio) · [Build from source](#build-from-source)
 
-**Start without a file.** Open Reader, choose **Predict a result**, enter **157** and press Enter. Select step 4 to see why the weighted color sum of 1,575 becomes 157. **Compare** raises the green channel by one. Check **158**, then choose **First change** to see which part of the calculation changed. **Save .md** keeps both results and the teaching references.
+**Inspect a binary locally.** Select **Choose file** to browse sections and symbols in a PE, ELF or single-architecture Mach-O file. Add notes at specific addresses and export a project to resume later. **Explore the map** opens a sample call map without a file.
 
-Reader runs locally in an installed browser. It includes English and Russian, Pixel Lab, the museum course, file structure, maps, address notes and project exchange. It needs no account, cloud service, model, Java, Python or compiler. Studio is a separate macOS application with a persistent project library, decompilation and optional AI providers. Reader does not include those services.
+Reader runs in an installed browser and supports English and Russian. It needs no account, cloud service, model, Java, Python or compiler. Studio is a separate macOS application with a persistent project library, decompilation and optional AI providers. Reader does not include those services.
 
 ## Choose a package
 
@@ -61,6 +61,7 @@ Reader matches size and SHA-256, using the file name to distinguish duplicates. 
 
 ## Learn and resume
 
+- **Predict a result** opens Pixel Lab from the welcome screen. Enter **157** and press Enter. Select step 4 to see why the weighted color sum of 1,575 becomes 157. **Compare** raises the green channel by one. Check **158**, then choose **First change** to see which part of the calculation changed. **Save .md** keeps both results and the teaching references.
 - **Start a lesson** opens Playground. The first task uses three tickets at 120 plus a fee of 20. Enter **380**. Select a line to see the calculation. **Custom inputs** is for practice.
 - After a correct answer or in practice mode, choose Java or Rust and open the example in the editor. Run it, change `subtotal + fee` to `subtotal - fee` and run again. With the original inputs, the output changes from 380 to 340. The browser worker supports a teaching subset of each language. It checks the current output only. Runs stop after three seconds or when you choose **Stop**.
 - **Drafts** reopens edits for that exercise and language. Personal drafts and project drafts stay separate in memory. Copy any code you need before replacing a project, refreshing or closing. Profiles, projects and lesson exports omit edited examples.
@@ -145,11 +146,13 @@ The workflow in `.github/workflows/portable.yml` requests all six host types. A 
 
 1. Выберите ZIP для своей ОС и процессора по таблице выше. Сверьте SHA-256 с доверенным значением. У этих сборок нет подтверждённой подписи издателя. Если ОС блокирует запуск, сохраните настройки защиты и откройте автономный HTML-пример из архива исходников.
 2. Распакуйте ZIP в отдельную папку. В Windows запустите **ReverseMaxxing.exe**, в Linux и macOS выполните `./ReverseMaxxing` из этой папки. Откроется локальное окно браузера. Нажмите **EN → Русский**. Не пересылайте адрес сеанса.
-3. Нажмите **Предсказать результат**, введите **157**, выберите **Сравнить** и проверьте **158**. Первое отличие появится на втором шаге. Сохраните оба расчёта в отчёт Markdown. В **Начать урок** за три билета по 120 и сбор 20 получится **380**.
-4. Для работы с файлом нажмите **Выбрать файл**. Выберите секцию или символ, напишите заметку и поставьте закладку. F2 меняет имя в проекте. **История** отменяет правки заметок и названия проекта. В **Карте** можно вернуться к адресу из списка имён. Связи загружаются из карты JSON.
+3. Нажмите **Выбрать файл** и откройте копию программы. Выберите секцию или символ, напишите заметку и поставьте закладку. F2 меняет имя в проекте. **История** позволяет отменить правки заметок и названия проекта.
+4. В **Карте** можно вернуться к адресу из списка имён. Связи загружаются из карты JSON. Чтобы посмотреть пример без своего файла, на начальном экране нажмите **Открыть карту**.
 5. **Экспорт проекта** содержит копии всех исходных файлов. Проверьте JSON в загрузках и нажмите **Файл сохранён**. Для отправки без файлов выберите **Сохранить манифест**. В нём останутся имена файлов, размеры, SHA-256 и заметки. Для передачи части записей откройте **Отчёт по заметкам** и проверьте предпросмотр.
 6. В Reader получателя откройте нужный файл и выберите **Сверить заметки…**. Подойдёт манифест или переносимый проект v1 либо v2. Во втором случае браузер проверит SHA-256 всех приложенных файлов без передачи их местной службе. Сравните версии, отметьте до 50 записей и нажмите **Применить выбранные**. Отмена доступна в **Истории**. В Studio откройте **Library → Review notes** в нужном проекте. Выберите записи и подтвердите перенос. Отменить его можно, пока диалог открыт.
 7. Для переноса из 1.5 сохраните исходный JSON отдельно. Кнопка **Манифест 1.5** сохраняет дополнительные поля старого документа. **Добавить оригиналы** сверяет размер и SHA-256. После добавления всех файлов можно экспортировать полный проект v2.
-8. Уроки проекта и личный курс ведутся отдельно. **Запомнить прогресс** сохраняет на устройстве номера упражнений, зачёты, попытки и введённые числа. **Удалить с устройства** удаляет эту запись. Учебные черновики Java и Rust остаются в памяти окна. Скопируйте нужный код перед закрытием.
+8. На начальном экране доступны дополнительные примеры. Нажмите **Предсказать результат**, введите **157**, выберите **Сравнить** и проверьте **158**. Первое отличие появится на втором шаге. Сохраните оба расчёта в отчёт Markdown. В разделе **Начать урок** за три билета по 120 и сбор 20 получится **380**.
+
+   Уроки проекта и личный курс ведутся отдельно. **Запомнить прогресс** сохраняет на устройстве номера упражнений, зачёты, попытки и введённые числа. **Удалить с устройства** удаляет эту запись. Учебные черновики Java и Rust остаются в памяти окна. Скопируйте нужный код перед закрытием.
 9. **Объединить уроки…** позволяет добавить прогресс из небольшого учебного JSON к текущему курсу. Можно продолжить с задания и чисел из файла. Если личный курс перестал сохраняться, выберите **Оставить в окне**, экспортируйте уроки и объедините их с личными результатами после перезапуска.
 10. Перед обновлением страницы или выходом сохраните изменения. **Завершить сеанс** в настройках остановит локальную службу для всех вкладок этого сеанса. Если служба остановлена из другой вкладки, остаются доступны история и экспорт. Проверьте загрузку перед **Очистить вкладку**. Для продолжения запустите Reader и откройте сохранённый JSON.

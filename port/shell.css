@@ -42,7 +42,6 @@
 .rm-open h2{color:var(--text);font-size:clamp(29px,3.2cqw,54px);line-height:1.13;letter-spacing:-.035em;font-weight:670;margin:0}
 .rm-open p{font-size:clamp(14px,1.17cqw,18px);line-height:1.5;color:var(--muted);margin:9px 0 0;letter-spacing:-.014em}
 .rm-ctas{gap:24px;margin-top:clamp(18px,3.1vh,32px)}
-.rm-ctas button.vg-open{font-size:15px;min-height:47px;font-weight:560;padding:0 24px;border-radius:7px;gap:10px;letter-spacing:-.012em}
 .rm-ctas small{display:flex;align-items:center;gap:11px;color:var(--muted);font:12px var(--font-mono)}
 .rm-ctas small i{display:block;width:3px;height:3px;border-radius:50%;background:#636c60}
 .rm-desk section{min-width:0}
@@ -127,8 +126,8 @@
 .rm-headline p{margin:0;color:var(--dim);font-size:clamp(14px,1.15cqw,19px);letter-spacing:-.01em}
 .rm-headline p strong{color:var(--secondary);font-weight:520}
 .rm-ctas{gap:20px;margin-block:0 clamp(4px,1vh,18px);flex-wrap:wrap}
-.rm-ctas button.rm-pixel:not(:disabled){font-size:14px;min-height:44px;font-weight:590;padding:0 18px;gap:9px;border:0;color:var(--on-accent);background:var(--lime);border-radius:7px;box-shadow:inset 0 1px #ffffff38}
-.rm-ctas button.rm-pixel:not(:disabled):hover{background:#dcff94}
+.rm-ctas button.vg-open:not(:disabled){font-size:14px;min-height:44px;font-weight:590;padding:0 18px;gap:9px;border:0;color:var(--on-accent);background:var(--lime);border-radius:7px;box-shadow:inset 0 1px #ffffff38}
+.rm-ctas button.vg-open:not(:disabled):hover{background:#dcff94}
 .rm-ctas small{color:var(--dim);font:clamp(12px,1.1cqw,16px) var(--font-body)}
 .rm-empty{min-height:clamp(60px,8.5vh,92px)}
 .rm-recents{max-height:clamp(105px,19vh,255px)}
@@ -240,22 +239,22 @@ dialog.rmx-atlas::backdrop{background:#090b09}
   .rm-home .rm-recents{max-height:100px}
 }
 
-/* Keep the first action and the two routes for existing users together. */
+/* Keep file selection prominent and both optional tools within reach. */
 .rm-home .rm-desk{gap:clamp(20px,3.9vh,52px)}
 .rm-home .rm-ctas{gap:10px;margin:0}
 .rm-headline p{line-height:1.45;max-width:53ch}
-.rm-home .rm-ctas button:is(.vg-open,.rm-practice){
+.rm-home .rm-ctas button:is(.rm-pixel,.rm-practice){
   font:550 14px var(--font-body);min-height:44px;gap:8px;border:1px solid var(--line);
   border-radius:7px;background:var(--paper);color:var(--text);padding-inline:14px
 }
-.rm-home .rm-ctas button:is(.vg-open,.rm-practice):hover{background:var(--selected);border-color:#636c60}
+.rm-home .rm-ctas button:is(.rm-pixel,.rm-practice):hover{background:var(--selected);border-color:#636c60}
 .rm-recent header{gap:14px;flex-wrap:wrap}
 .rm-recent header h3{margin-right:auto}
 .rm-recent header button[data-action=restore]{color:var(--secondary)}
 @container home (width < 1160px) {
   .rm-home .rm-ctas button:is(.rm-pixel,.vg-open,.rm-practice){min-height:38px;font-size:13px;gap:6px;padding-inline:10px}
   .rm-home .rm-ctas{gap:7px}
-  .rm-ctas button.rm-practice>svg,.rm-ctas button.vg-open>svg{display:none}
+  .rm-ctas button.rm-practice>svg,.rm-ctas button.rm-pixel>svg{display:none}
   .rm-recent header{gap:10px}
 }
 @media(max-height:675px){

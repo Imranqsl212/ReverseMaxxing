@@ -43,16 +43,16 @@
  <section id="welcome">
   <div class="intro">
    <div class="caption"><span class="dot"></span>Local to this computer</div>
-   <h1>What’s inside<br>a program<span>?</span></h1>
-   <p>Change a pixel, predict the result and see how a C function gets there. Or open a file and keep notes by address.</p>
+   <h1>Inspect<br>a binary<span>.</span></h1>
+   <p>Explore sections and symbols in PE, ELF and Mach-O files. Bookmark addresses and keep notes in your project.</p>
    <p id="project-info" hidden></p>
    <div class="row">
-    <button class="primary" id="predict" aria-haspopup="dialog">Predict a result</button>
-    <button id="choose">Choose file</button>
+    <button class="primary" id="choose">Choose file</button>
+    <button id="try">Explore the map <span aria-hidden="true">↗</span></button>
     <button id="legacy-empty" hidden>1.5 manifest</button>
     <button id="close-empty" hidden>Close project</button>
    </div>
-   <div class="more-start"><button id="lessons-start">Start a lesson</button><button id="try">Explore the map <span aria-hidden="true">↗</span></button></div>
+   <div class="more-start"><button id="predict" aria-haspopup="dialog">Predict a result</button><button id="lessons-start">Start a lesson</button></div>
   </div>
   <button id="drop" aria-label="Choose file or project">
    <span class="stack" aria-hidden="true"><b></b><b></b><b></b><i>+</i></span>
