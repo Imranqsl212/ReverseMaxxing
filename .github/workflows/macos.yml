@@ -1,0 +1,87 @@
+name: macOS build verification
+
+"on":
+  pull_request:
+  push:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Optional tag with already-cleared build inputs. Keep private kits local.
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  packaging:
+    name: ZIP, build inputs, example import and signing plan
+    runs-on: macos-15
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - run: |
+          for script in port/compile.sh port/package.sh port/rebuild.sh; do
+            bash -n "$script"
+          done
+          python3 -B -m unittest discover -s tools/mac -p 'test_*.py' -v
+          node --test tools/mac/example_test.cjs
+      - name: Save, cancel and restore local documents using temporary files
+        shell: bash
+        run: |
+          mkdir -p build
+          flags=()
+          if [[ "$(uname -m)" == arm64 ]]; then
+            flags=(-target arm64-apple-macosx14.0)
+          fi
+          xcrun swiftc -swift-version 5 "${flags[@]}" port/documents.swift tools/mac/document_tests.swift -o build/document-tests
+          build/document-tests
+
+  reproducibility:
+    name: Two clean Apple Silicon builds
+    needs: packaging
+    if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: Prepare the build tools
+        run: |
+          test "$(uname -m)" = arm64
+          if ! command -v lld-link || ! command -v ld.lld; then
+            brew install lld
+            echo "$(brew --prefix lld)/bin" >> "$GITHUB_PATH"
+          fi
+          xcrun swiftc --version
+          xcrun clang --version
+          xcrun --show-sdk-version
+          node --version
+          python3 --version
+      - name: Fetch the two pinned dependency archives from this repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          [[ "$RELEASE_TAG" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]]
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern ReverseMaxxing-macOS-inputs.zip --pattern ReverseMaxxing-editor-inputs.zip
+      - name: Verify the two input inventories, compare two local ad hoc builds
+        run: |
+          python3 -B tools/mac/inputs.py verify ReverseMaxxing-macOS-inputs.zip
+          python3 -B tools/mac/editor_inputs.py verify ReverseMaxxing-editor-inputs.zip
+          python3 -B tools/mac/repeat.py --compact --inputs ReverseMaxxing-macOS-inputs.zip

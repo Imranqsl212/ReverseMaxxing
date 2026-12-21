@@ -1,0 +1,26 @@
+/* Program and function assistants share the workspace's bounded content slot.
+   Let the index and the transcript scroll separately from their controls. */
+.vg-host,.vg-page{position:absolute;inset:0;display:flex;min-width:0;min-height:0}
+.vg-work,.vg-single{position:relative;min-width:0;min-height:0;flex:1}
+.vg-page,.vg,.vg-column,.vg-side-index,.vg-map{display:flex;flex-direction:column;min-width:0;min-height:0}
+.vg-layout{display:flex;min-height:0;height:100%}
+.vg-wide,.vg-column,.vg-map{flex:1}
+.vg-side,.vg-side-index{flex:none}
+.vg-column{overflow:hidden}
+.vg-chat,.vg-list{overflow:auto;min-height:0;flex:1}
+.vg-chat,.vg-list,.vg-links,.vg-function-meta,.vg-function-task{overscroll-behavior:contain;scrollbar-width:thin}
+.vg :is(.vg-title>div,.vg-title small,.vg-current span,.vg-chip,.vg-list span,.vg-symbol strong){
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0
+}
+.vg-body,.vg-transcript pre{white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
+.vg svg,.vg-tabs svg{flex:none}
+.app-shell .vg select.vg-program-mode{
+  min-width:0;max-width:100%;padding:6px 9px;border:1px solid var(--vg-line);
+  border-radius:6px;color:var(--vg-fg);background:var(--vg-pane);font-size:12px
+}
+.app-shell .vg .vg-controls{flex-wrap:wrap}
+.app-shell .vg .vg-message[data-copilot=program-answer] header strong{color:var(--vg-teal)}
+.vg-drop{position:fixed;inset:0;z-index:5000;display:grid;grid-template-columns:1fr 1.15fr;grid-template-rows:auto 1fr 1fr auto}
+.vg-drop-head,.vg-drop-hint{grid-column:1/-1}
+.vg-drop>[data-intake=index]{grid-row:2/4}
+.vg-drop>[data-intake] *{pointer-events:none}

@@ -1,0 +1,99 @@
+"""Local macOS host. The pipe to the app is the only bootstrap channel."""
+import asyncio
+import os
+import secrets
+import socket
+import sys
+from pathlib import Path
+
+RES = Path(__file__).resolve().parent
+sys.path[:0] = [str(RES), str(RES / 'packages')]
+
+
+def configure(root):
+    root = Path(root).resolve()
+    os.environ.setdefault("RMX_USER_HOME",str(Path.home()))
+    os.umask(0o077)
+    root.mkdir(exist_ok=True, parents=True, mode=0o700)
+    for name in ('settings', 'cache', 'tmp'):
+        (root / name).mkdir(exist_ok=True, mode=0o700)
+    os.chdir(root)
+    java = str(RES / 'jre')
+    os.environ.update(HOME=str(root), TMPDIR=str(root/'tmp'), RMX_DATA_DIR=str(root),
+                      JAVA_HOME=java, JAVA_HOME_OVERRIDE=java,
+                      GHIDRA_INSTALL_DIR=str(RES/'engines/ghidra'), PATH=java+'/bin:/usr/bin:/bin',
+                      XDG_CONFIG_HOME=str(root/'settings'), XDG_CACHE_HOME=str(root/'cache'))
+    return root
+
+
+async def serve():
+    import uvicorn
+    from starlette.staticfiles import StaticFiles
+    from reversemaxxing import app as api
+    from reversemaxxing.config import TOKEN
+
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.bind(('127.0.0.1', 0))
+    port = sock.getsockname()[1]
+    origin = f'http://127.0.0.1:{port}'
+    api.ORIGINS.append(origin)
+    # Only a --self-check session asks for route templates. Keep identifiers,
+    # request bodies, credentials and query strings out of the evidence.
+    audit = os.environ.pop("RMX_CHECK_ROUTES", "") == "1"
+    observed = set()
+
+    @api.app.middleware('http')
+    async def local_ui(request, call_next):
+        if request.headers.get('host') != '127.0.0.1:'+str(port):
+            return api.Response(status_code=403)
+        response = await call_next(request)
+        if audit and 200 <= response.status_code < 300:
+            template = getattr(request.scope.get("route"), "path", "")
+            key = request.method + " " + template
+            if template.startswith("/api/") and key not in observed:
+                observed.add(key)
+                print("UI ROUTE", key, file=sys.stderr, flush=True)
+        response.headers['Content-Security-Policy'] = (
+            "default-src 'none'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; "
+            "img-src 'self' data: blob:; font-src 'self' data:; worker-src 'self' blob:; "
+            f"connect-src 'self' ws://127.0.0.1:{port}; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+        )
+        if request.url.path == '/runtime-worker.js':
+            response.headers['Content-Security-Policy'] = (
+                "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; "
+                "connect-src 'self'; worker-src 'none'; base-uri 'none'")
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+        response.headers['Referrer-Policy'] = 'no-referrer'
+        response.headers['Cache-Control'] = 'no-store'
+        return response
+
+    api.app.mount('/', StaticFiles(directory=RES/'web', html=True),name='web')
+    server = uvicorn.Server(uvicorn.Config(api.app, host='127.0.0.1', port=port,
+                            log_level='warning', access_log=False, ws_max_size=4096, ws_max_queue=4, timeout_graceful_shutdown=3))
+    def stop():
+        server.should_exit = True
+    api.app.state.request_shutdown = stop
+    loop = asyncio.get_running_loop()
+    def closed():
+        if not os.read(0,128):
+            loop.remove_reader(0)
+            stop()
+    loop.add_reader(0,closed)
+    task = asyncio.create_task(server.serve(sockets=[sock]))
+    while not server.started and not task.done():
+        await asyncio.sleep(.035)
+    if server.started:
+        print(f'{port} {TOKEN}',flush=True)
+    await task
+
+
+def main():
+    if len(sys.argv) != 2 or sys.stdout.isatty():
+        raise SystemExit('Open ReverseMaxxing.app')
+    os.environ['RMX_TOKEN'] = secrets.token_hex(32)
+    root = configure(sys.argv[1])
+    asyncio.run(serve())
+
+
+if __name__ == '__main__':
+    main()

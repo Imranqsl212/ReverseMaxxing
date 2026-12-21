@@ -1,0 +1,72 @@
+# ReverseMaxxing Reader 2.0.0 RC 1
+
+**Predict how a C function changes one pixel. Trace the result to a compiler excerpt. Save two experiments in one report.** Reader also opens local files and program maps, keeps address notes and exchanges projects with ReverseMaxxing Studio.
+
+[Offline demo](docs/demo/index.html) · [Platform guide](docs/PLATFORMS.md) · [Учебный пример](docs/PLATFORMS.md#русская-инструкция) · [Playground](docs/PLAYGROUND.md) · [Tests](.github/workflows/portable.yml)
+
+## Try it with no installation
+
+Open `docs/demo/index.html` from the extracted source folder in a current browser. On GitHub, save the HTML file itself first. Pixel Lab works offline. No account, model, compiler or private runtime is required.
+
+1. Enter **157**, press Enter and select step 4. The C function divides 1,575 by 10 using integer arithmetic.
+2. Choose **Compare**. Green increases by one. Enter **158** and press Enter again. Choose **First change** to see the first calculation that differs.
+3. Choose **Compiler** for the recorded LLVM excerpt and **Save .md** to keep both results. Try another value. The lesson tells you when it has a matching C run and when it only has a local calculation.
+
+**Receipt map** opens the second example, an order for four items. In Reader this button is **Explore the map**. Lower **Quantity** to three items, then restore four to see the discount return.
+
+[![Changing the receipt in the interactive program map](docs/media/trace.gif)](docs/demo/index.html#en)
+
+## Open Reader
+
+Choose a ZIP for your computer from the accompanying local test packages, or [build it from this source](#build-and-check). Verify the checksum, extract to a new folder and launch as a standard user. Reader opens an installed browser on this computer. Java, Rust and Python are unnecessary for using the app.
+
+| Host | Launch | Coverage |
+| --- | --- | --- |
+| Windows x64 or ARM64 | Run **ReverseMaxxing.exe** | Experimental cross-builds, native launch pending |
+| Linux x64 or ARM64 | Run `./ReverseMaxxing` | Experimental. Service tested in an ARM64 Linux guest with x64 translation, desktop pending |
+| macOS 12+ on Apple Silicon or Intel | Run `./ReverseMaxxing` | Native on Apple Silicon. Experimental Intel executable tested via Rosetta |
+
+Use a supported desktop OS with a current browser that supports JavaScript, workers, downloads and loopback. The Go runtime floors are Windows 10 or Server 2016, Linux kernel 3.2 and macOS 12. A browser may require a newer system. These packages have no verified publisher. The Mac ARM64 executable has an ad hoc signature. The other Reader programs are unsigned. There is no Apple notarization. If blocked, use the HTML demo and leave platform protections enabled. [Exact package names, checksums and limits](docs/PLATFORMS.md).
+
+Choose **EN → Русский** to switch languages, **Predict a result** for Pixel Lab or **Start a lesson** for the museum course. If no window opens on Linux or macOS, run `./ReverseMaxxing --headless` and open the printed address locally. Keep the address private. A [package check](docs/PLATFORMS.md#test-a-packaged-reader) is available for testing a ZIP without a Go installation.
+
+![Reader on its first launch, with the exercise and file choices](docs/media/reader.png)
+
+## Keep useful work
+
+- **Files.** Open a copy of Reader itself to inspect PE, ELF or single-architecture Mach-O metadata. Pick a section, enter a note and mark a bookmark. F2 assigns a name at that address. Ctrl+Shift+F searches the project. History holds up to 80 title changes, note edits and file additions to an existing file list. Undoing an addition restores the previous selection. The 64 MiB combined file limit and 108 MiB UTF-8 JSON limit apply separately.
+- **Map.** A file provides symbols and your labels. Select **Open address** to return to the file. A saved `rmx-map-v1` can also supply call relationships. Studio on macOS is the separate edition for decompilation and optional AI.
+- **Export project.** A full v2 JSON contains **all original files**, notes, layout, course progress and any saved Studio pipeline. Reader accepts v1 and v2. Check the download before confirming **I saved the file**. Reopen the JSON to continue. Some browsers also support **Save project as…** with a linked copy.
+- **Share notes.** Use **Preview notes report** to select plain text fields. **Save manifest** carries names, sizes, file digests and notes without original files. Use **1.5 manifest** to preserve extensions from an older nested manifest.
+- **Review notes.** In Reader, select the receiving file, choose **Review notes…** and open a manifest or a full project. Select the changes to apply. Your files and settings stay in place. Use **History** to undo the batch. In Studio, choose **Library → Review notes**, select the changes and confirm.
+- **Playground.** Six lessons include 18 exercises and editable examples in Java and Rust teaching subsets. Enter **380** for the first receipt, select a language, then choose **Open editor**. Run with Ctrl+Enter. Replace `subtotal + fee` with `subtotal - fee` to see **340**. The worker checks only the selected inputs. Copy code drafts before closing.
+- **Merge lessons…** combines an exported course with the personal or project course you have open. Compare completion totals and choose whether to use the exercise and numbers from the file. The project and its notes stay in place.
+
+Reader transfers selected file bytes to its own local process over `127.0.0.1`. Selected programs are never launched. There is no telemetry or AI provider in Reader. Language selection and opt-in **Remember progress** use the system configuration folder. **Export lessons** creates a portable file without programs, notes or edited code. Save projects before a refresh, then use **Settings → End session** to stop the local service. Browser history, extensions and downloads follow your browser settings.
+
+## Build and check
+
+From this extracted directory, use Go 1.26.4 and Python 3.12+. Substitute `python` for `python3` on Windows. The shortest build and local smoke test is
+
+    python3 portable/release_test.py
+
+It builds the matching native ZIP twice, compares bytes, extracts one copy into a temporary folder and checks its local session. Unzip the resulting archive in `build/portable/` to use Reader. For all six targets run `python3 portable/build.py --target all`. No external Go modules, Studio installation or signing credentials are needed.
+
+For development, use Node.js 22+ and npm. If a Chromium-based browser is not detected automatically, set `RMX_BROWSER` to its executable path. Run the following after the smoke test.
+
+    node tools/build-demo.mjs --check
+    node --test tools/map.test.mjs tools/playground.test.mjs tools/worksheet.test.mjs tools/lesson-proof.test.mjs portable/project.test.mjs portable/reader.test.mjs
+    cd portable
+    go vet ./...
+    go test -count=1 ./...
+    cd ..
+    npm ci --prefix tools/browser --ignore-scripts --no-audit --no-fund
+    python3 portable/release_test.py --check-only --ui
+
+The [browser test](tools/reader-ui.cjs) uses a temporary profile and the extracted program. It covers all 36 lesson variants, language switching, file notes, history, exports, interrupted reads and shutdown. The [workflow](.github/workflows/portable.yml) requests matching hosts for the six targets. Remote results require a run on the exact revision. It publishes no release. See the [benchmark methods](docs/BENCHMARKS.md) for scope.
+
+## Contribute
+
+Include your OS, CPU, browser version and a small reproducible example in a report. Use teaching data. Omit session addresses and private files. For a change to the lesson or map, regenerate the single HTML demo with `node tools/build-demo.mjs`, then run the checks above. Include a regression test and state which native hosts you exercised.
+
+Reader, Playground and the original map code by Imransql212 use the [MIT License](LICENSE). The [Inter](shared/fonts/Inter-OFL.txt) and [JetBrains Mono](shared/fonts/JetBrainsMono-OFL.txt) subsets carry their own notices. Binary ZIPs include the Go license.

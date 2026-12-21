@@ -1,0 +1,249 @@
+{
+  "format": "rmx-pixel-v1",
+  "compiler": "Apple clang version 16.0.0 (clang-1600.0.26.6)",
+  "flags": [
+    "-O1",
+    "-gline-tables-only",
+    "-fno-discard-value-names",
+    "-S",
+    "-emit-llvm"
+  ],
+  "examples": {
+    "pixel": {
+      "file": "pixel.c",
+      "source": "// SPDX-License-Identifier: MIT\n// A classroom filter for RGB channels in the range 0 to 255.\nunsigned grayscale(unsigned red, unsigned green, unsigned blue) {\n    unsigned red_part = red * 3;\n    unsigned green_part = green * 6;\n    unsigned weighted = red_part + green_part + blue;\n    return weighted / 10;\n}\n",
+      "sha256": "15d273099abfa5fcb393bb41c0236d8ae7f44bedeb78aaa49c26b2d653751292",
+      "target": "arm64-apple-macosx15.0.0",
+      "instructions": [
+        {
+          "text": "%mul = mul i32 %red, 3",
+          "line": 4
+        },
+        {
+          "text": "%mul1 = mul i32 %green, 6",
+          "line": 5
+        },
+        {
+          "text": "%add = add i32 %mul1, %mul",
+          "line": 6
+        },
+        {
+          "text": "%add2 = add i32 %add, %blue",
+          "line": 6
+        },
+        {
+          "text": "%div = udiv i32 %add2, 10",
+          "line": 7
+        },
+        {
+          "text": "ret i32 %div",
+          "line": 7
+        }
+      ],
+      "observations": [
+        {
+          "inputs": [
+            240,
+            130,
+            75
+          ],
+          "output": 157
+        },
+        {
+          "inputs": [
+            255,
+            207,
+            104
+          ],
+          "output": 211
+        },
+        {
+          "inputs": [
+            49,
+            142,
+            155
+          ],
+          "output": 115
+        },
+        {
+          "inputs": [
+            30,
+            50,
+            70
+          ],
+          "output": 46
+        },
+        {
+          "inputs": [
+            0,
+            0,
+            0
+          ],
+          "output": 0
+        },
+        {
+          "inputs": [
+            255,
+            255,
+            255
+          ],
+          "output": 255
+        },
+        {
+          "inputs": [
+            255,
+            0,
+            0
+          ],
+          "output": 76
+        },
+        {
+          "inputs": [
+            0,
+            255,
+            0
+          ],
+          "output": 153
+        },
+        {
+          "inputs": [
+            0,
+            0,
+            255
+          ],
+          "output": 25
+        },
+        {
+          "inputs": [
+            240,
+            131,
+            75
+          ],
+          "output": 158
+        },
+        {
+          "inputs": [
+            240,
+            150,
+            75
+          ],
+          "output": 169
+        },
+        {
+          "inputs": [
+            240,
+            180,
+            75
+          ],
+          "output": 187
+        }
+      ]
+    },
+    "poster": {
+      "file": "poster.c",
+      "source": "// SPDX-License-Identifier: MIT\n// Print one of two shades. Both input values are in the range 0 to 255.\nunsigned poster(unsigned gray, unsigned cutoff) {\n    if (gray >= cutoff) {\n        return 255;\n    }\n    return 0;\n}\n",
+      "sha256": "7ca107059154d2a382d2df9b14544dd17d4f2a3d225152118abae4b60ba8529a",
+      "target": "arm64-apple-macosx15.0.0",
+      "instructions": [
+        {
+          "text": "%cmp.not = icmp ult i32 %gray, %cutoff",
+          "line": 4
+        },
+        {
+          "text": "%. = select i1 %cmp.not, i32 0, i32 255",
+          "line": null
+        },
+        {
+          "text": "ret i32 %.",
+          "line": 8
+        }
+      ],
+      "observations": [
+        {
+          "inputs": [
+            157,
+            157
+          ],
+          "output": 255
+        },
+        {
+          "inputs": [
+            157,
+            158
+          ],
+          "output": 0
+        },
+        {
+          "inputs": [
+            157,
+            156
+          ],
+          "output": 255
+        },
+        {
+          "inputs": [
+            157,
+            128
+          ],
+          "output": 255
+        },
+        {
+          "inputs": [
+            157,
+            200
+          ],
+          "output": 0
+        },
+        {
+          "inputs": [
+            211,
+            157
+          ],
+          "output": 255
+        },
+        {
+          "inputs": [
+            115,
+            157
+          ],
+          "output": 0
+        },
+        {
+          "inputs": [
+            46,
+            157
+          ],
+          "output": 0
+        },
+        {
+          "inputs": [
+            0,
+            0
+          ],
+          "output": 255
+        },
+        {
+          "inputs": [
+            0,
+            1
+          ],
+          "output": 0
+        },
+        {
+          "inputs": [
+            254,
+            255
+          ],
+          "output": 0
+        },
+        {
+          "inputs": [
+            255,
+            255
+          ],
+          "output": 255
+        }
+      ]
+    }
+  }
+}

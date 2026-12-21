@@ -1,0 +1,106 @@
+/* SPDX-License-Identifier: MIT */
+#tracking{flex-wrap:wrap}
+#course-status{flex:1 1 22rem;min-width:0}
+.course-actions{display:flex;align-items:center;flex:0 0 auto;flex-wrap:wrap;gap:8px;max-width:100%}
+.course-actions:not(:has(> :not([hidden]))){display:none}
+#lab-drafts{width:146px;max-width:100%;min-height:32px;padding:4px 8px;border:1px solid #47553b;border-radius:6px;color:var(--lime);background:var(--surface);font:inherit}
+#lab-dialog{
+  width:min(1120px,100vw - 48px);max-width:none;max-height:calc(100dvh - 38px);
+  padding:0;color:var(--bright);background:var(--surface);border:1px solid #434d3d;
+  border-radius:15px;box-shadow:0 25px 90px #0009;overscroll-behavior:contain
+}
+#lab-dialog::backdrop{background:#030502c9}
+#lab-dialog :is(h2,h3,pre,p){margin:0;min-width:0;overflow-wrap:anywhere}
+#lab-dialog button{display:inline-flex;justify-content:center;align-items:center;gap:8px;min-height:36px;padding:7px 13px}
+#lab-dialog button:disabled{opacity:.55}
+#lab-dialog kbd{color:inherit;opacity:.8;font:11px var(--mono)}
+#lab-dialog .caption{gap:8px;font-size:12px}
+.lab-top,.lab-bar,.lab-actions,.lab-foot,#lab-scope{display:flex;align-items:center;gap:12px}
+.lab-top{padding:21px 24px;gap:22px}
+.lab-heading{margin-right:auto}
+#lab-title{font-size:clamp(20px,2vw,25px);font-weight:610;letter-spacing:-.035em;line-height:1.25;padding-top:5px}
+#lab-languages{display:flex;gap:3px;padding:3px;border-radius:9px;border:1px solid var(--line);background:var(--bg)}
+#lab-languages button{min-width:78px;gap:6px;min-height:32px;padding:5px 11px}
+#lab-languages button[aria-pressed=true]{background:#28371c}
+#lab-languages button[data-edited=true]::after{width:5px;height:5px;border-radius:50%;background:var(--lime);content:''}
+#lab-close kbd{border:1px solid var(--line);border-radius:4px;padding:2px 4px}
+.lab-panels{display:grid;grid-template-columns:minmax(0,1fr) clamp(340px,34vw,398px);height:clamp(435px,62dvh,600px);border-block:1px solid var(--line)}
+.lab-program{min-width:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto;background:var(--bg);border-right:1px solid var(--line)}
+.lab-bar,.lab-foot,#lab-scope{justify-content:space-between}
+.lab-program>.lab-bar{padding:9px 18px;min-height:50px;border-bottom:1px solid var(--line)}
+#lab-name{font:13px var(--mono);overflow-wrap:anywhere}
+#lab-edit{font-size:11px;color:var(--lime)}
+#lab-dialog .lab-text{min-height:30px;padding:3px 6px;background:transparent;color:var(--lime);font-size:12px}
+#lab-dialog .lab-text:not(:hover){border-color:transparent}
+#lab-dialog .lab-text:disabled{border-color:transparent;color:var(--dim)}
+#lab-reset{margin-left:auto}
+.lab-code{display:grid;grid-template-columns:48px minmax(0,1fr);min-height:0;overflow:hidden}
+#lab-source,#lab-lines{
+  padding:16px 14px 20px;font:13px/1.67 var(--mono);font-variant-ligatures:none;
+  border:0;border-radius:0;white-space:pre;min-height:0;min-width:0;margin:0
+}
+#lab-lines{color:#829078;text-align:right;user-select:none;overflow:hidden;background:#0d100c;border-right:1px solid #222a20}
+#lab-source{height:100%;width:100%;background:transparent;resize:none;tab-size:4;caret-color:var(--lime);outline-offset:-2px}
+#lab-source:focus-visible{outline:1px solid #8da96a}
+.lab-foot,#lab-time{font:11px/1.5 var(--mono);color:var(--dim)}
+.lab-foot{border-top:1px solid var(--line);padding:9px 17px;flex-wrap:wrap;gap:5px 14px}
+.lab-controls{display:flex;flex-direction:column;gap:15px;overflow:auto;padding:19px 24px 20px}
+#lab-dialog h3{font-size:14px;font-weight:610}
+#lab-inputs{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px}
+#lab-inputs label{display:grid;gap:5px;color:#d8dfd2;font-size:12px;overflow-wrap:anywhere}
+#lab-inputs span{color:var(--dim);font:11px var(--mono)}
+#lab-inputs input{width:100%;min-width:0;padding:8px 10px;border-color:#414a3b;background:var(--bg);font:15px var(--mono)}
+#lab-inputs input[aria-invalid=true]{border-color:#f7a88b;color:#ffc2a6}
+.lab-actions{gap:9px}
+#lab-run{flex:1}
+#lab-dialog .lab-actions button{min-height:42px}
+#lab-run kbd{margin-left:7px}
+#lab-stop:enabled{color:#ffc3a5;border-color:#815a48}
+#lab-report{flex:1;display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--line);padding-top:17px}
+#lab-output{
+  padding:10px 13px;min-height:56px;max-height:105px;overflow:auto;white-space:pre-wrap;
+  font:20px/1.45 var(--mono);border:1px solid var(--line);background:var(--bg);border-radius:6px
+}
+#lab-output:focus-visible{outline-offset:1px}
+#lab-feedback,.lab-rule,#lab-scope{font-size:12px;line-height:1.6;color:var(--dim)}
+#lab-feedback{font-size:13px;color:#d7dfd0}
+#lab-report[data-state=match] :is(#lab-output,#lab-feedback){color:var(--lime)}
+#lab-report[data-state=match] #lab-output{border-color:#455c32;background:#10180d}
+#lab-report:is([data-state=different],[data-state=error],[data-state=input],[data-state=timeout]) #lab-feedback{color:#ffc09f}
+#lab-report:is([data-state=waiting],[data-state=running],[data-state=stopped]) #lab-output{color:#8d9788}
+#lab-goto{align-self:flex-start}
+#lab-scope{padding:15px 24px;flex-wrap:wrap;gap:5px 18px}
+@media(max-width:900px){
+  #lab-dialog{width:calc(100vw - 24px);max-height:calc(100dvh - 24px)}
+  .lab-controls{padding:16px;gap:13px}
+  .lab-top{gap:12px;padding:16px}
+  #lab-source,#lab-lines{font-size:12px;padding-inline:11px}
+  .lab-code{grid-template-columns:40px minmax(0,1fr)}
+  #lab-scope{padding:12px 16px}
+}
+@media(max-width:730px){
+  .lab-top{flex-wrap:wrap;padding:14px;gap:10px}
+  .lab-heading{width:100%}
+  #lab-close{margin-left:auto}
+  .lab-panels{display:block;height:auto}
+  .lab-program{border-right:none;border-bottom:1px solid var(--line);height:clamp(260px,46dvh,430px)}
+  .lab-program>.lab-bar{padding:5px 10px;min-height:42px;gap:6px}
+  .lab-foot{padding:7px 10px;font-size:10px}
+  .lab-controls{overflow:visible}
+  #lab-languages button{min-width:64px}
+  #lab-source,#lab-lines{padding:11px 8px}
+  .lab-code{grid-template-columns:35px minmax(0,1fr)}
+  #lab-report{scroll-margin-block:15px}
+}
+@media(max-width:730px) and (min-height:540px){
+  #lab-dialog{scroll-padding-top:125px}
+  .lab-top{position:sticky;top:0;z-index:1;background:var(--surface);border-bottom:1px solid var(--line)}
+}
+@media(max-width:480px){
+  #lab-dialog{width:calc(100vw - 12px);max-height:calc(100dvh - 12px);border-radius:10px}
+  #lab-dialog kbd{display:none}
+  #lab-dialog button{padding-inline:10px}
+  #lab-inputs input{padding:8px 6px}
+  .lab-controls{padding:13px}
+  #lab-edit{font-size:10px}
+}

@@ -1,0 +1,548 @@
+# SPDX-License-Identifier: MIT
+"""Isolated assistant checks. No live provider, key or user library."""
+import asyncio
+import hashlib
+import importlib
+import json
+import os
+from pathlib import Path
+import runpy
+import socket
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import httpx
+from isolated_service import stage, approve_batch, approve_card
+
+
+PACKAGE = "_rmx_policy"
+ROOT = Path(__file__).resolve().parents[1]
+OFFLINE = {"provider":"offline", "model":"guide", "endpoint":"На этом Mac"}
+CLOUD = {"provider":"codex", "model":"auto", "endpoint":"Codex CLI · ChatGPT"}
+LOCK = {"local_only":True, "revision":0}
+ADDRESS = "0x1000"
+OTHER = "0x2000"
+
+
+def setUpModule():
+    workspace = Path(unittest.enterModuleContext(tempfile.TemporaryDirectory()))
+    stage(workspace)
+    (workspace / "reversemaxxing").rename(workspace / PACKAGE)
+    sys.path.insert(0,str(workspace))
+    unittest.addModuleCleanup(sys.path.remove,str(workspace))
+
+
+def unload():
+    for name in list(sys.modules):
+        if name == PACKAGE or name.startswith(PACKAGE + "."):
+            del sys.modules[name]
+
+
+def example_card():
+    return {
+        "address":ADDRESS, "name":"fare", "size":16,
+        "pseudocode":"\nint fare(int count)\n{\n  return count + 0x23;\n}\n",
+        "parameters":[{"name":"count","type":"int","symbol_id":"local-only-id"}],
+        "instructions":[
+            {"address":ADDRESS, "text":"PUSH RBP", "bytes":"55"},
+            {"address":"0x1004", "text":"ADD EAX,0x23", "bytes":"83 c0 23"},
+            {"address":"0x1007", "text":"RET", "bytes":"c3"},
+        ],
+        "line_map":[
+            {"line":4, "text":"return", "column":3, "end_column":9, "address":"0x1007"},
+            {"line":4, "text":"+", "column":16, "end_column":17, "address":"0x1004"},
+        ],
+        "operations":[], "calls":[], "imports":[],
+    }
+
+
+def graph():
+    return {"nodes":[{"address":ADDRESS,"name":"fare","size":16,"calls":[],"imports":[]},
+                     {"address":OTHER,"name":"main","size":24,"calls":[ADDRESS],"imports":[]}],
+            "entrypoint":OTHER,"format":"ELF","arch":"x64","links":1,"warning":0,"imports":[],
+            "unexpected_future_field":"not-approved"}
+
+
+class Policy(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        asyncio.get_running_loop().slow_callback_duration = 5
+        home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.dict(os.environ, {
+            "HOME":str(home), "RMX_USER_HOME":str(home),
+            "RMX_DATA_DIR":str(home/"library"), "RMX_TOKEN":"policy-test"
+        }))
+        self.addCleanup(unload)
+        self.api = api = importlib.import_module(PACKAGE+".app")
+        self.program = importlib.import_module(PACKAGE+".program")
+        self.addAsyncCleanup(api.guide.close)
+        self.deny = []
+        for obj, method in ((api.mac_ai, "executable"), (api.copilot,"vault"),
+                            (socket.socket, "connect"), (asyncio,"create_subprocess_exec"),
+                            (httpx.AsyncHTTPTransport,"handle_async_request"), (api.pool,"session")):
+            self.deny.append(self.enterContext(
+                patch.object(obj,method,side_effect=AssertionError("Unexpected "+method))))
+        self.client = await self.enterAsyncContext(httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=api.app), trust_env=False,
+            base_url="http://unit.test/api/copilot/",
+            headers={"Authorization":"Bearer policy-test"}))
+        pid = api.store.create_project("Museum")["id"]
+        item = api.store.import_binary(pid,"tickets",b"synthetic sample only")
+        self.bid,self.digest = item["id"],item["sha256"]
+        self.assertEqual(api.store.root, (home/"library").resolve())
+        api.store.update_binary(self.bid,"ready",{"format":"ELF"})
+        api.store.cache(self.digest,self.program.MAP_KEY,graph())
+        for key,text in ((ADDRESS,"return count + 0x23;"),(OTHER,"return fare(4);")):
+            api.store.cache(self.digest,self.program.SRC_KEY+key,{"address":key,"code":text})
+        self.card_key = f"function:{api.FUNCTION_SCHEMA_VERSION}:{ADDRESS}"
+        api.store.cache(self.digest,self.card_key,example_card())
+        self.path = "program/"+self.bid
+
+    async def asyncTearDown(self):
+        for guard in self.deny:
+            guard.assert_not_called()
+
+    def body(self, recipient=OFFLINE, **kwargs):
+        return {"binary_id":self.bid,"address":ADDRESS,"message":"Как читать эту функцию?",
+                "recipient":recipient,"consent":True,**kwargs}
+
+    async def change(self, revision, local):
+        response = await self.client.put("privacy",json={
+            "local_only":local, "consent":not local, "revision":revision})
+        self.assertEqual(response.json(),{"local_only":local,"revision":revision+1},response.text)
+
+    async def program_turn(self, **fields):
+        body = {"kind":"ask", "message":"main", "recipient":"offline", "consent":True, **fields}
+        response = await self.client.post(self.path,json=body)
+        self.assertEqual(response.status_code,200,response.text)
+        if body["recipient"] == "codex":
+            await approve_batch(self)
+        task = self.api.guide.jobs.get(self.bid)
+        if task:
+            await asyncio.wait_for(task,3)
+        status = self.api.guide.status(self.bid)
+        self.assertEqual(status["progress"],{"stage":"Готово"})
+        return self.api.guide.history(self.bid)["turns"][-1]
+
+    async def test_fresh_workspace_and_all_model_actions_are_closed(self):
+        self.assertEqual((await self.client.get("privacy")).json(),LOCK)
+        self.assertEqual((await self.client.get("config")).json(),OFFLINE)
+        self.assertEqual((await self.client.get("../engines")).status_code,200)
+        self.assertFalse((await self.client.get(self.path)).json()["installed"])
+        self.assertEqual((await self.client.get(f"context/{self.bid}/{ADDRESS}")).status_code,200)
+        self.assertEqual((await self.client.get("history/"+self.bid)).json(),[])
+        with patch.object(self.api.mac_ai,"ask",side_effect=AssertionError) as send:
+            for name in ("codex","ollama","gpt","openai","anthropic"):
+                config = dict(provider=name,model="example",endpoint="http://127.0.0.1:2")
+                self.api.store.save_setting("copilot",config)
+                for action in ({},{"api_key":"never-use"},{"remove_key":True}):
+                    result = await self.client.put("config",json={**config,**action})
+                    self.assertEqual(result.status_code,422, (name,action))
+                    self.assertNotIn("never-use",result.text)
+                self.assertEqual((await self.client.get("config")).json(),OFFLINE)
+                denied = await self.client.post("chat",json=self.body(config))
+                self.assertEqual(denied.status_code,422)
+                self.assertEqual(self.api.store.setting("copilot"),config)
+            send.assert_not_awaited()
+        for kind in ("overview","ask","full"):
+            spec = {"kind":kind,"message":"test","recipient":"codex","consent":True}
+            denied = await self.client.post(self.path,json=spec)
+            self.assertEqual(denied.status_code,422)
+        self.assertFalse(self.api.guide.jobs)
+        self.assertEqual((await self.client.get("history/"+self.bid)).json(),[])
+        self.assertIsNone(self.api.store.setting(self.api.mac_ai.POLICY))
+
+    async def test_lock_is_authenticated_strict_persistent_and_separate_from_settings(self):
+        permit = {"local_only":False, "consent":True, "revision":0}
+        wrong = {"Authorization":"Bearer wrong"}
+        self.assertEqual((await self.client.put("privacy",json=permit,headers=wrong)).status_code,401)
+        self.assertEqual((await self.client.get("privacy",headers=wrong)).status_code,401)
+        for patch_fields in ({"consent":False},{"consent":1},{"local_only":"false"},
+                             {"revision":False},{"ignore":True}):
+            response = await self.client.put("privacy",json={**permit,**patch_fields})
+            self.assertEqual(response.status_code,422,response.text)
+        self.assertEqual((await self.client.get("privacy")).json(),LOCK)
+        self.api.store.save_setting("copilot",CLOUD)
+        await self.change(0,False)
+        self.assertEqual((await self.client.get("config")).json(),CLOUD)
+        await self.change(1,True)
+        self.assertEqual((await self.client.put("privacy",json=permit)).status_code,409)
+        self.assertEqual((await self.client.put("config",json=OFFLINE)).json(),OFFLINE)
+        self.assertEqual(self.api.store.setting("copilot"),CLOUD)
+        self.assertEqual((await self.client.get("config")).json(),OFFLINE)
+        current = (await self.client.get("privacy?selection=true")).json()
+        self.assertEqual(current,{"local_only":True,"revision":2,"saved_provider":"codex"})
+        reopened = self.api.store.__class__(self.api.store.root)
+        self.assertEqual(self.api.mac_ai.config(reopened),OFFLINE)
+        await self.change(2,False)
+        self.assertEqual(self.api.mac_ai.config(reopened),CLOUD)
+        old = await self.client.post("chat",json=self.body(CLOUD,privacy_revision=1))
+        self.assertEqual(old.status_code,422)
+        denied = await self.client.post(self.path,json=dict(
+            kind="full",recipient="codex",consent=True,privacy_revision=1))
+        self.assertEqual(denied.status_code,422)
+
+    async def test_corrupt_or_ambiguous_policy_fails_closed(self):
+        self.api.store.save_setting("copilot",CLOUD)
+        for raw in ('false','null','bad-json','{}','{"local_only":0,"revision":1}',
+                    '{"local_only":false,"revision":0}','{"local_only":false,"revision":true}'):
+            with self.api.store.db() as db:
+                db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)",
+                           (self.api.mac_ai.POLICY,raw))
+            self.assertEqual((await self.client.get("privacy")).json(),LOCK)
+            self.assertEqual((await self.client.get("config")).json(),OFFLINE)
+            self.assertEqual((await self.client.post("chat",json=self.body(CLOUD))).status_code,422)
+
+    async def test_direct_transport_calls_require_a_current_grant(self):
+        api = self.api
+        with self.assertRaises(ValueError):
+            await api.mac_ai.local_answer("fixture:small","","")
+        with self.assertRaises(ValueError):
+            await api.mac_ai.codex_answer("auto","","")
+        with self.assertRaises(ValueError):
+            await api.mac_ai.gpt_answer("sample","","","")
+        request = api.copilot.ChatRequest(**self.body(CLOUD))
+        with self.assertRaises(ValueError):
+            await api.mac_ai.ask(CLOUD,request,example_card(),None)
+        with self.assertRaises(ValueError):
+            await api.copilot.ask(dict(CLOUD,provider="openai"),"",request,example_card())
+        await self.change(0,False)
+        with api.mac_ai.provider_request(api.store,"codex",1):
+            with self.assertRaises(ValueError):
+                await api.mac_ai.local_answer("fixture:small","","")
+            await self.change(1,True)
+            with self.assertRaises(ValueError):
+                await api.mac_ai.codex_answer("auto","","")
+
+    async def test_function_review_is_exact_private_and_single_use(self):
+        self.api.store.save_setting("copilot", CLOUD)
+        body = self.body(CLOUD, consent=False, message="Look at " + "/".join(("", "Users", "classroom", "Documents", "private.txt")),
+                         locale="en", privacy_revision=1)
+        self.assertEqual((await self.client.post("preview",json=body)).status_code,422)
+        await self.change(0,False)
+        with patch.object(self.api.mac_ai,"codex_answer",return_value="See [L4]") as send:
+            result = await self.client.post("preview", json=body)
+            self.assertEqual(result.status_code,200,result.text)
+            pending = result.json()
+            self.assertTrue(pending["redacted"])
+            self.assertNotIn("classroom", pending["prompt"])
+            self.assertEqual(set(json.loads(pending["prompt"])["function"]),{"address","name","pseudocode"})
+            self.assertFalse(self.api.guide.history(self.bid)["turns"])
+            refused = await self.client.post("chat",json=dict(body, consent=True))
+            self.assertEqual(refused.status_code,422)
+            send.assert_not_awaited()
+            approved = dict(body, approval_id=pending["approval_id"], consent=True)
+            reply = await self.client.post("chat",json=approved)
+            self.assertEqual(reply.status_code,200,reply.text)
+            self.assertEqual(reply.json()["evidence"]["file"], self.digest)
+            send.assert_awaited_once_with("auto",pending["instructions"],pending["prompt"])
+            self.assertEqual((await self.client.post("chat",json=approved)).status_code,409)
+            pending = await approve_card(self,**body)
+            self.assertEqual((await self.client.post("chat",json=dict(pending, message="edited"))).status_code,409)
+            pending = await approve_card(self,**body)
+            self.api.store.cache(self.digest,self.card_key,dict(example_card(),pseudocode="return 2;"))
+            self.assertEqual((await self.client.post("chat",json=pending)).status_code,409)
+            pending = await approve_card(self,**body)
+            self.assertEqual((await self.client.post("cancel",json={"approval_id":pending["approval_id"]})).status_code,200)
+            self.assertEqual((await self.client.post("chat",json=pending)).status_code,409)
+            await self.change(1,True)
+            self.assertFalse(self.api.guide.reviews.tickets)
+            send.assert_awaited_once()
+        turns = self.api.guide.history(self.bid)["turns"]
+        self.assertEqual(len(turns),2)
+        self.assertEqual(turns[0]["content"],body["message"])
+
+    async def test_review_cancel_wrong_ticket_and_relock_never_start_a_provider(self):
+        await self.change(0,False)
+        with patch.object(self.api.mac_ai,"executable",return_value="unused"), \
+                patch.object(self.api.mac_ai,"codex_answer",side_effect=AssertionError) as send:
+            for lock in (False, True):
+                result = await self.client.post(self.path,json=dict(kind="overview",recipient="codex",consent=True))
+                self.assertEqual(result.status_code,200,result.text)
+                for _ in range(250):
+                    review = await self.client.get(self.path+"/review")
+                    if review.status_code == 200:
+                        break
+                    await asyncio.sleep(.01)
+                self.assertEqual(review.status_code,200)
+                self.assertEqual(json.loads(review.json()["prompt"])["conversation"],{})
+                for approval, confirmed in (("a"*32,True),(review.json()["approval_id"],False)):
+                    denied = await self.client.post(self.path+"/review",json=dict(approval_id=approval,confirm=confirmed))
+                    self.assertEqual(denied.status_code,409)
+                if lock:
+                    await self.change(1,True)
+                else:
+                    await self.client.post(self.path+"/stop")
+                self.assertFalse(self.api.guide.reviews.batches)
+                self.assertFalse(self.api.guide.jobs)
+                self.assertFalse(self.api.guide.history(self.bid)["turns"])
+            send.assert_not_awaited()
+
+    async def test_relocking_cancels_both_tabs_and_leaves_local_index_available(self):
+        self.api.store.save_setting("copilot",CLOUD)
+        await self.change(0,False)
+        waiting = set()
+        started = asyncio.Event()
+        stopped = set()
+        async def pause(model,instructions,prompt,schema=None):
+            kind = "program" if schema else "function"
+            waiting.add(kind)
+            if len(waiting)==2:
+                started.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                stopped.add(kind)
+        with patch.object(self.api.mac_ai,"executable",return_value="unused"), \
+                patch.object(self.api.mac_ai,"codex_answer",side_effect=pause):
+            chat = asyncio.create_task(self.client.post("chat",json=await approve_card(self,**self.body(CLOUD))))
+            reply = await self.client.post(self.path,json=dict(
+                kind="overview",recipient="codex",consent=True))
+            self.assertEqual(reply.status_code,200)
+            await approve_batch(self)
+            await asyncio.wait_for(started.wait(),3)
+            await self.change(1,True)
+            self.assertEqual((await asyncio.wait_for(chat,3)).status_code,422)
+        self.assertEqual(stopped,{"program","function"})
+        self.assertFalse(self.api.guide.jobs)
+        self.assertFalse(self.api.guide.provider_jobs)
+        self.assertEqual(self.api.guide.history(self.bid)["turns"],[])
+        self.assertEqual((await self.program_turn())["kind"],"offline_ask")
+
+    async def test_migration_retains_settings_and_history_but_never_authorizes_automatically(self):
+        previous = self.api.store
+        previous.save_setting("copilot", CLOUD)
+        with previous.db() as db:
+            for role,text in (("user","prior question"),("assistant","prior answer"),
+                              ("user","private lookup"),("assistant","Локальная справка · без ИИ\nprivate result")):
+                db.execute("INSERT INTO conversations(binary_id,role,content,created) VALUES(?,?,?,?)",
+                           (self.bid,role,text,1))
+            db.execute("""INSERT INTO guide_report(binary_id,total,links,warning,overview)
+                          VALUES(?,?,?,?,?)""",(self.bid,2,1,0,"prior overview"))
+        migration = runpy.run_path(str(ROOT/"port/migrate.py"))["copy_library"]
+        original = previous.root/"library.sqlite3"
+        checksum = hashlib.sha256(original.read_bytes()).digest()
+        folder = previous.root.parent/"copy"
+        self.assertEqual(migration(previous.root,folder),1)
+        copy = previous.__class__(folder)
+        self.assertEqual(copy.setting("copilot"),CLOUD)
+        self.api.store = self.api.guide.store = copy
+        self.assertEqual((await self.client.get("privacy")).json(),LOCK)
+        self.assertEqual((await self.client.get("config")).json(),OFFLINE)
+        history = (await self.client.get("history/"+self.bid)).json()
+        self.assertEqual([m["content"] for m in history[:2]],["prior question","prior answer"])
+        self.assertEqual((await self.client.post("chat",json=self.body(CLOUD))).status_code,422)
+        self.assertEqual((await self.client.post("chat",json=self.body())).status_code,200)
+        await self.program_turn(message="offline-query")
+        await self.change(0,False)
+        self.assertEqual((await self.client.get("config")).json(),CLOUD)
+        captured = []
+        async def simulate(model, instructions, prompt, schema=None):
+            captured.append(json.loads(prompt))
+            return json.dumps({"answer":"model reply","sources":[],"memory":"note from model"})
+        with patch.object(self.api.mac_ai,"executable",return_value="unused"), \
+                patch.object(self.api.mac_ai,"codex_answer",side_effect=simulate):
+            await self.program_turn(recipient="codex")
+            await self.program_turn(recipient="codex",include_history=True)
+            await self.program_turn(recipient="codex")
+        for pos in (0,2):
+            self.assertEqual(captured[pos]["conversation"],{})
+            self.assertEqual(captured[pos]["prior_file_overview"],"")
+            self.assertNotIn("prior ",json.dumps(captured[pos]))
+        with_history = captured[1]
+        self.assertEqual(with_history["prior_file_overview"],"prior overview")
+        self.assertIn(["assistant","prior answer"],with_history["conversation"]["recent"])
+        all_prompts = json.dumps(captured,ensure_ascii=False)
+        for phrase in ("private lookup","private result","offline-query","Локальная справка",
+                       "local-only-id","not-approved"):
+            self.assertNotIn(phrase,all_prompts)
+        await self.change(1,True)
+        self.assertEqual(copy.setting("copilot"),CLOUD)
+        self.assertEqual((await self.client.get("history/"+self.bid)).json()[:4],history)
+        self.assertEqual(hashlib.sha256(original.read_bytes()).digest(),checksum)
+
+    async def test_operating_locally_does_not_schedule_a_cloud_action(self):
+        await self.change(0,False)
+        self.assertEqual((await self.client.get("config")).json(),OFFLINE)
+        spec = dict(kind="ask",message="fare",recipient="offline",consent=True,include_history=True)
+        self.assertEqual((await self.client.post(self.path,json=spec)).status_code,422)
+        await self.change(1,True)
+        self.assertEqual((await self.client.post("chat",json=self.body())).status_code,200)
+        await self.program_turn(kind="full")
+        await self.change(2,False)
+        self.assertFalse(self.api.guide.provider_jobs)
+
+    async def test_local_explanation_matches_actual_line_and_instruction(self):
+        reply = (await self.client.post("chat",json=self.body())).json()
+        self.assertIn("Строка 4",reply["answer"])
+        self.assertIn("35 (0x23)",reply["answer"])
+        card, source, asm = reply["evidence"]["items"]
+        self.assertEqual(card["address"],ADDRESS)
+        self.assertEqual(source,{"kind":"source","line":4,"text":"  return count + 0x23;","address":ADDRESS})
+        self.assertEqual(asm,{"kind":"asm","source_line":4,"instruction":"0x1004",
+                              "text":"ADD EAX,0x23","address":ADDRESS})
+        history = self.api.guide.history(self.bid)["turns"]
+        self.assertEqual(history[-1]["coverage"]["evidence"],reply["evidence"])
+        self.assertNotIn("83 c0 23",json.dumps(reply))
+        self.assertNotIn("local-only-id",json.dumps(reply))
+        # A stale token, unrecognised address, or comment gives no line attribution.
+        for fields in ({"column":2},{"kind":"comment"},{"text":"returns"},{"address":"0x9090"}):
+            detail = example_card()
+            detail["line_map"][0].update(fields)
+            self.api.store.cache(self.digest,self.card_key,detail)
+            reply = (await self.client.post("chat",json=self.body())).json()
+            self.assertNotIn("Строка 4",reply["answer"])
+            self.assertEqual(reply["evidence"]["items"],[card])
+        detail = example_card()
+        detail["address"] = "0x9000"
+        self.api.store.cache(self.digest,self.card_key,detail)
+        self.assertEqual((await self.client.post("chat",json=self.body())).status_code,422)
+
+    async def test_verify_current_bytes_and_rows_without_running_analyzer(self):
+        reply = (await self.client.post("chat",json=self.body(locale="en"))).json()
+        url = "check/"+self.bid
+        items = reply["evidence"]["items"]
+        bound = dict(file=self.digest,items=items)
+        good = (await self.client.post(url,json=bound)).json()
+        self.assertEqual(good,{"bound":True,"file_matches":True,"matches":[True,True,True]})
+        sheet = (await self.client.post(url,json=dict(bound,worksheet=True))).json()["worksheet"]
+        self.assertIn("Pseudocode line 4", sheet)
+        self.assertIn("0x1004",sheet)
+        for private in ["fare", "return count", "Museum", self.digest, self.bid, "ADD EAX", "Локальная"]:
+            self.assertNotIn(private, sheet)
+        self.assertNotIn("worksheet",(await self.client.post(url,json=dict(items=items,worksheet=True))).json())
+        self.assertFalse((await self.client.post(url,json=dict(items=items))).json()["bound"])
+        changed = dict(file=self.digest,items=[
+            dict(items[0],name="wrong"),dict(items[1],line=2),dict(items[2],source_line=1)])
+        self.assertEqual((await self.client.post(url,json=changed)).json()["matches"],[False]*3)
+        self.assertNotIn("worksheet",(await self.client.post(url,json=dict(changed,worksheet=True))).json())
+        wrong = (await self.client.post(url,json=dict(bound,file="a"*64))).json()
+        self.assertFalse(wrong["file_matches"])
+        self.assertEqual(wrong["matches"],[False]*3)
+        program = (await self.program_turn(kind="overview"))["coverage"]["evidence"]
+        program_items = dict(file=program["file"], items=program["items"])
+        match = (await self.client.post(url,json=program_items)).json()
+        self.assertTrue(all(match["matches"]))
+        edge = next(row for row in program["items"] if row["kind"]=="edge")
+        edge["target_name"]="old label"
+        self.assertIn(False,(await self.client.post(url,json=program_items)).json()["matches"])
+        self.assertEqual((await self.client.post(url,json={"items":items*5})).status_code,422)
+        self.api.store.cache(self.digest,self.card_key,dict(example_card(),pseudocode="return 2;"))
+        self.assertEqual((await self.client.post(url,json=bound)).json()["matches"],[True,False,False])
+        p=self.api.store.path(self.bid)
+        p.write_bytes(b"x"*p.stat().st_size)
+        self.assertEqual((await self.client.post(url,json=bound)).json(),
+                         {"bound":False, "file_matches":False, "matches":[False]*3})
+
+    async def test_english_card_examples_and_ambiguous_or_malformed_evidence(self):
+        card = example_card()
+        reply = (await self.client.post("chat", json=self.body(locale="en",message="Explain simply"))).json()
+        self.assertIn("Line 4. Add 35 (0x23) to count", reply["answer"])
+        self.assertIn("no code run", reply["answer"])
+        self.assertIn("10 + 35 = 45", reply["answer"])
+        self.assertNotRegex(reply["answer"], "[А-Яа-я]")
+        for topic, present, absent in (("What inputs does it take?", "Parameters", "Calls within"),
+                                        ("What functions does it call?", "Calls within", "Parameters")):
+            turn = (await self.client.post("chat", json=self.body(locale="en", message=topic))).json()
+            self.assertIn(present, turn["answer"])
+            self.assertNotIn(absent, turn["answer"])
+        card["instructions"].append({"address":"0X01004","text":"Different row"})
+        proof = self.api.mac_ai.result("0x1004 [0x1000#L95]", card, locale="en")["evidence"]
+        self.assertEqual(proof["items"], [])
+        self.assertEqual(proof["unmatched"], ["0x1004"])
+        card["line_map"].append(dict(card["line_map"][0],address=ADDRESS))
+        self.api.store.cache(self.digest,self.card_key,card)
+        fresh = (await self.client.post("chat",json=self.body(locale="en"))).json()
+        self.assertNotIn("Line 4.", fresh["answer"])
+        self.assertEqual([i["kind"] for i in fresh["evidence"]["items"]],["function"])
+        program = await self.program_turn(locale="en",kind="full")
+        self.assertIn("2 of 2", program["content"])
+        self.assertNotRegex(program["content"], "[А-Яа-я]")
+        with self.api.store.db() as db:
+            memory, _ = sys.modules[PACKAGE+".program"].memory_for(db,self.bid,"fare")
+        self.assertEqual(memory["messages_on_file"],0)
+
+    async def test_only_sent_rows_and_addresses_are_accepted_as_model_references(self):
+        detail = example_card()
+        detail["instructions"] += [{"address":hex(0x8000+n),"text":"NOP"} for n in range(180)]
+        detail["pseudocode"] += "z"*25000 + "\nreturn absent;"
+        model = self.api.mac_ai.result
+        result = model("0X00001000 [L4] 0x1004 0x80b3 0xdead [L7] [L8] [L1]", detail)
+        self.assertEqual(result["citations"],[
+            {"address":ADDRESS,"in_context":True}, {"address":"0x1004","in_context":True},
+            {"address":"0x80b3","in_context":False}, {"address":"0xdead","in_context":False}])
+        proof = result["evidence"]
+        self.assertEqual([x["kind"] for x in proof["items"]],["function","source","asm"])
+        self.assertEqual(proof["unmatched"],["0x80b3","0xdead","L7","L8","L1"])
+        short = model("[L4] 0x1004",detail,short=True)
+        self.assertEqual(short["citations"],[{"address":"0x1004","in_context":False}])
+        self.assertEqual([x["kind"] for x in short["evidence"]["items"]],["source"])
+        truncated = model("x"*65536 + " 0x1000 [L4]",detail)
+        self.assertEqual(truncated["citations"],[])
+        self.assertEqual(truncated["evidence"]["items"],[])
+        empty = model("No reference",detail)
+        self.assertEqual(empty["evidence"]["items"],[])
+        self.assertEqual(empty["citations"],[])
+        self.assertEqual(model("0x10000000000000000",detail)["citations"],[])
+        self.assertEqual(model("[L0]",detail)["evidence"]["items"],[])
+
+    async def test_partial_line_never_creates_a_clickable_quote(self):
+        detail = example_card()
+        for cutoff,short in ((6000,True),(24000,False)):
+            detail["pseudocode"] = " "* (cutoff-4)+"\nreturn unavailable;"
+            result = self.api.mac_ai.result("[L2]",detail,short=short)
+            self.assertEqual(result["evidence"]["items"],[])
+            self.assertEqual(result["evidence"]["unmatched"],["L2"])
+
+    async def test_program_notes_never_invent_a_source(self):
+        # A hexadecimal constant in prose and a previous note are not citations.
+        index = {"name":"main","address":OTHER,"size":8,"calls":[],"imports":[]}
+        deck = [[OTHER,"main",[]]]
+        supplied = [dict(index,code="return 45;",incomplete=False)]
+        sources, proof = self.api.copilot.program_evidence(
+            {"answer":"0x2000","sources":[ADDRESS,"0x20000000000000000",None]},deck,supplied,False)
+        self.assertEqual(sources,[])
+        self.assertEqual(proof["items"],[])
+        self.assertIn(ADDRESS,proof["unmatched"])
+        sources, proof = self.api.copilot.program_evidence(
+            {"answer":"Count","sources":["0X00002000",OTHER]},deck,[],False)
+        self.assertEqual(sources,[OTHER])
+        self.assertEqual(proof["items"],[{"kind":"index","address":OTHER,"name":"main"}])
+        cited = {"answer":"[0x2000#L1] [0x1000#L1] [0x2000#L3]", "sources":[OTHER]}
+        _, proof = self.api.copilot.program_evidence(cited,deck,supplied,False)
+        self.assertEqual(proof["items"][-1],{"kind":"source","address":OTHER,
+                                              "line":1,"text":"return 45;"})
+        self.assertEqual(proof["unmatched"],["0x1000#L1","0x2000#L3"])
+        _, proof = self.api.copilot.program_evidence(cited,deck,[dict(supplied[0],code_offset=200)],False)
+        self.assertEqual([item["kind"] for item in proof["items"]],["excerpt"])
+        await self.change(0,False)
+        replies = [
+            {"answer":"One","sources":[ADDRESS],"memory":"summary"},
+            {"answer":"Number 0x1000","sources":["0xffff"],"memory":"summary"},
+            {"answer":"Nothing cited","sources":[],"memory":""}]
+        with patch.object(self.api.mac_ai,"executable",return_value="unused"), \
+                patch.object(self.api.mac_ai,"codex_answer",side_effect=[json.dumps(r) for r in replies]):
+            valid = await self.program_turn(recipient="codex",kind="overview")
+            self.assertEqual(valid["refs"],[ADDRESS])
+            invalid = await self.program_turn(recipient="codex",kind="overview")
+            self.assertEqual(invalid["refs"],[])
+            self.assertEqual(self.api.guide.status(self.bid)["refs"],[])
+            missing = await self.program_turn(recipient="codex")
+            self.assertEqual(missing["refs"],[])
+            self.assertEqual(missing["coverage"]["evidence"]["items"],[])
+
+    async def test_graph_links_match_the_file_and_reject_unknown_focus(self):
+        local = await self.program_turn(message="fare")
+        proof = local["coverage"]["evidence"]
+        self.assertEqual(proof["items"][1],{"kind":"edge","address":OTHER,
+            "target":ADDRESS,"name":"main","target_name":"fare"})
+        history = self.api.guide.history(self.bid)
+        for stale in ("0xffff","0x1001"):
+            with self.assertRaises(ValueError):
+                await self.api.copilot.program_help(graph(),"ask","main",stale,lambda *_:None)
+        self.assertEqual(history,self.api.guide.history(self.bid))
+
+
+if __name__ == "__main__":
+    unittest.main()

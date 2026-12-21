@@ -1,0 +1,10 @@
+{
+  "files": 5360,
+  "locks": {
+    "package-lock.json": "a6a0cc7918de53820511e0eeb0db30b37ff436b25bddd5d2184bfbe6917ff90c",
+    "package.json": "4b619dabd151ebf73d1f6777577f8e4a5f255955981a6e773ea40d6e624a3c41",
+    "requirements.txt": "7d3939111c43b0ae7a8d42b487e2ac557ab0bf61637069f4098c40df6845ae0b"
+  },
+  "sha256": "4eaa303b324afe556806601c9181e3f3d772339a1651c28e9d60e18d3fcb0d33",
+  "tree_sha256": "ebc18c4148edc1a462c9d863bc0951b0a116a8a9ff768fdbf13b8a9f67bc455a"
+}

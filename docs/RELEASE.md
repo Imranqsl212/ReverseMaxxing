@@ -1,0 +1,52 @@
+# ReverseMaxxing 2.0.0 RC 1 · build 19
+
+**First public source edition** · [Installation](DOWNLOADS.md) · [Changes](../CHANGELOG.md) · [Русский отчёт](RELEASE_READINESS.ru.md)
+
+Start with the [interactive challenge](https://imranqsl212.github.io/ReverseMaxxing/#challenge) or the [standalone demo](demo/index.html). Increase green from 131 to 132. The answer remains 158. **First change** identifies the different intermediate values. The report keeps both inputs and distinguishes a recorded C run from a classroom calculation.
+
+## What changed
+
+- **Studio for Mac** combines the project storage core from 1.5 with the Studio shell. The library picker can copy a closed earlier library. Existing copies keep independent conversation histories. Open **Museum tickets → admission → Compare C** to check the original source, use the ticket calculator, then try a local explanation.
+- **Reader** provides an offline route for Windows, Linux, Apple Silicon and Intel Macs. Review a file, change an annotation, export, reopen and exchange notes with Studio. Reader uses an installed browser and local server. It has no decompiler or AI account.
+- **Browser demo** contains the same Pixel Lab and receipt map, including a keyboard path. No server is required to try the HTML from disk. The [site](site/README.md) includes a [short video](site/media/walkthrough.mp4).
+- **Privacy** starts with local help and no provider calls. Model actions require enablement and review. Each part of a file-wide review has its own confirmation. Use [a suitable export](../PRIVACY.md) to share only the work you intend to share.
+
+## Before switching
+
+Save documents and quit the older version. Keep both the earlier application and its data. Use the [migration procedure](MIGRATION.md) for chats. A standalone portable project includes file bytes. To go back, close RC 1 and select the original library in the earlier version. RC changes stay in their own copy.
+
+[Compatibility](COMPATIBILITY.md) describes the retained and changed behavior. RC 1 is not a complete replacement for 1.5. A matching reference confirms the evidence location. Reconstructed code, inferred call paths and explanations can be incomplete.
+
+## Distribution boundary
+
+| Item | Scope |
+| --- | --- |
+| `ReverseMaxxing-source.zip` | Complete reviewed source list, public tests, site, lessons, Studio and Reader source. No private runtime or user libraries. |
+| `ReverseMaxxing-Reader-source.zip` | Separate Reader tree, teaching material, tests, licenses and build instructions. |
+| `ReverseMaxxing-site.zip` | Standalone site, demo, media and notices. Extract the entire folder. |
+| Reader ZIPs | See [system requirements and observed test coverage](PLATFORMS.md). Experimental targets require a matching native session. |
+| `ReverseMaxxing-macOS-arm64.zip` | Local Studio evaluation. Ad hoc signature, no notarization. Runtime notices and corresponding source remain under review. |
+| `ReverseMaxxing-macOS-inputs.zip` and `ReverseMaxxing-editor-inputs.zip` | Separate offline build dependencies. Keep outside the public tree and end-user downloads. |
+
+This source edition includes no prebuilt desktop release or verified publisher signatures. Inspect [credits](../NOTICE.md) and [the component record](THIRD-PARTY.md) before considering redistribution.
+
+## Reproduce the source packages
+
+Use Node.js 22+ and Python 3.12+ at the extracted source root. Choose a fresh output folder for each attempt.
+
+```sh
+python3 -IB tools/package_source.py --check
+python3 -IB tools/package_source.py --output build/archives --tree build/github --reader-tree build/reader
+python3 -IB tools/public_check.py --tree build/github --archive build/archives/ReverseMaxxing-source.zip
+python3 -IB tools/public_check.py --reader --tree build/reader --archive build/archives/ReverseMaxxing-Reader-source.zip
+node tools/site.mjs --out build/site
+node tools/site.mjs --check build/site
+python3 -IB tools/mac/sbom.py generate build/archives build/site --scope sources --output build/bom
+python3 -IB tools/mac/sbom.py verify build/archives build/site --scope sources --output build/bom
+```
+
+1. Keep a copy of the source digest printed by `public_check.py`. Review [the explicit inventory](../tools/source-files.txt) and ensure there are no personal paths, archives, runtime kits or private evidence in the staged tree.
+2. Extract the source archive into two clean folders. Run the [documented builds](BUILD.md) and [tests](TESTING.md) with the same inputs. Compare the resulting archives and file manifests. Distinguish a new build host from a repeat on the same host.
+3. Verify checksums and signatures after extraction. Exercise the **exact** artifacts in fresh profiles. Include a save, cancel, external change, relaunch, failed write, recovery and rollback. Record skipped cases and host limitations.
+4. Rebuild the affected artifacts after a change. Recompute the checksums and use the [SBOM instructions](THIRD-PARTY.md) with the matching sources. Each inventory describes the specified artifact, including the indicated exclusions.
+5. Keep local logs, fixture data, provider mocks, experimental downloads and the Studio runtime review separate from source. Use the [five-minute walkthrough](LAUNCH.md) to check the public learning path.

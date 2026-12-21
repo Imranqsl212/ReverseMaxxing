@@ -1,0 +1,97 @@
+name: Portable Reader
+
+"on":
+  pull_request:
+  push:
+  workflow_dispatch:
+    inputs:
+      retain_bundles:
+        description: Retain the tested ZIP files and checksums as workflow artifacts
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  reader:
+    name: Reader on ${{ matrix.os }} · ${{ matrix.target }}
+    timeout-minutes: 25
+    env:
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+      GOPROXY: 'off'
+      GOTOOLCHAIN: local
+      GOWORK: 'off'
+      CGO_ENABLED: '0'
+      RMX_TARGET: ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            target: windows
+            label: ReverseMaxxing-Windows-x64
+          - os: ubuntu-24.04
+            target: linux
+            label: ReverseMaxxing-Linux-x64
+          - os: macos-15
+            target: macos-arm64
+            label: ReverseMaxxing-Reader-macOS-arm64
+          - os: macos-15-intel
+            target: macos-x64
+            label: ReverseMaxxing-Reader-macOS-x64
+          - os: windows-11-arm
+            target: windows-arm64
+            label: ReverseMaxxing-Windows-arm64
+          - os: ubuntu-24.04-arm
+            target: linux-arm64
+            label: ReverseMaxxing-Linux-arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.4'
+          cache-dependency-path: portable/go.mod
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: tools/browser/package-lock.json
+      - name: Check embedded lessons, project exchange and Reader history
+        run: |
+          node tools/build-demo.mjs --check
+          node --test tools/map.test.mjs tools/playground.test.mjs tools/worksheet.test.mjs tools/lesson-proof.test.mjs portable/project.test.mjs portable/reader.test.mjs
+      - name: Test host metadata worker and local session
+        working-directory: portable
+        run: |
+          go vet ./...
+          go test -count=1 -v ./...
+      - name: Install browser driver from the lockfile
+        run: npm ci --prefix tools/browser --ignore-scripts --no-audit --no-fund
+      - name: Prepare the matching headless Chromium on Linux ARM64
+        if: matrix.target == 'linux-arm64'
+        run: node tools/browser/node_modules/playwright-core/cli.js install --with-deps --only-shell chromium
+      - name: Compare repeat builds and test the extracted native program
+        env:
+          RMX_READER_PLAYWRIGHT_SHELL: ${{ matrix.target == 'linux-arm64' && '1' || '0' }}
+        run: python portable/release_test.py --ui
+      - name: Check the finished archive independently with isolated Python
+        run: python -IB portable/release_test.py --archive-dir build/portable --verify-only
+      - name: Retain test artifacts on explicit request
+        if: github.event_name == 'workflow_dispatch' && inputs.retain_bundles
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.label }}
+          path: |
+            build/portable/${{ matrix.label }}.zip
+            build/portable/${{ matrix.label }}.zip.sha256
+          if-no-files-found: error
+          retention-days: 7

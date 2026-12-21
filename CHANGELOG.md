@@ -1,0 +1,38 @@
+# Changes
+
+## First public source edition
+
+- Start with a [shareable Pixel Lab question](https://imranqsl212.github.io/ReverseMaxxing/#challenge) and a recording of the same example.
+- Follow the quick start in English, Russian, Simplified Chinese, Spanish, Portuguese or Japanese. The application interface supports English and Russian.
+- Verify the standalone site, source archives and component inventories using [the release checklist](docs/RELEASE.md).
+
+## 2.0.0 RC 1 · build 19 · Desktop evaluation
+
+### Reliability fixes
+
+- Reader keeps unsaved lessons editable when an oversized addition is refused. Undo and redo now distinguish adding a second file from clearing a title.
+- Reader and Studio share a 108 MiB UTF-8 JSON limit for v2 transfers. Studio preserves integer metadata during export and reviews inline as well as keyed legacy notes.
+- Map exports keep the complete import list. The Conditions lesson explains the branch that ran in both languages.
+
+### Learn
+
+- New offline Pixel Lab with two filters, recorded C results, a compiler snapshot, an editable input comparison and a Markdown report.
+- Studio can place the original classroom C next to recovered pseudocode for a matching sample. The museum example demonstrates the discount boundary with editable ticket counts.
+- Local explanations include checkable function and listing references. Verified locations can be saved as a separate study sheet.
+
+### Keep working
+
+- Studio uses the 1.5 project schema and extends it with a separate library, note review, export options and a bounded list of reading positions.
+- Search saved notes and bookmarks across a project. Undo and redo saved edits in the current window with checks for conflicting writes.
+- The desktop editor checks file identity and refuses unsafe replacement. Save As keeps the original intact. Existing libraries remain separate during a copy.
+- Reader supports local course progress, project exchange and note review. [Platform coverage](docs/PLATFORMS.md) distinguishes packaged builds from host checks.
+
+### Privacy and distribution
+
+- New and migrated libraries start in local-only mode. Provider requests require review. The guide runs without a model.
+- The source and Reader bundles have explicit inventories. Packaging includes component records, local checksums and offline checks. The Studio runtime is retained for separate review.
+- Review [differences from 1.5](docs/COMPATIBILITY.md), [migration and rollback](docs/MIGRATION.md) and [release notes](docs/RELEASE.md) before switching.
+
+## Earlier versions
+
+The migration path covers compatible 1.5 and 1.6 libraries and the earlier 2.0 preview. These are source formats and local build identifiers. This file makes no claim that historical binaries were publicly distributed.

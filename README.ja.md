@@ -1,0 +1,41 @@
+[![ReverseMaxxing](assets/banner.png)](https://imranqsl212.github.io/ReverseMaxxing/)
+
+**ReverseMaxxing は、C 言語のプログラムがコンパイルされる仕組みをオフラインで学べる実験環境です。** 1 ピクセルの色を変えて結果を予想し、C のソースコードから LLVM の中間表現まで計算の流れをたどってみましょう。
+
+[**Pixel Lab を試す →**](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html) · [ソースコードをダウンロード](https://github.com/Imranqsl212/ReverseMaxxing/archive/refs/heads/main.zip) · [英語のガイド](docs/README.md)
+
+[English](README.md) · [Русский](README.ru.md) · [简体中文](README.zh-CN.md) · [Español](README.es.md) · [Português](README.pt.md) · 日本語
+
+[![Pixel Lab でグレーの値 158 を確認し、カラーとグレースケールの画像を比較して LLVM IR で緑の成分の計算をたどる様子](assets/pixel-lab.gif)](https://imranqsl212.github.io/ReverseMaxxing/#challenge)
+
+## 違う色なのに、なぜ同じ濃さのグレーになるのでしょうか？
+
+1. 英語の画面で **Sky** を選び、**Green** を **131** に設定します。予想値に **158** と入力します。**Check** を押します。
+2. **Compare** を押すと緑の値が **132** になります。もう一度 **158** と入力します。**Check** を押します。
+3. **First change** を選ぶと、緑の成分に重みを掛けた値が 786 から 792 に増えたことがわかります。
+
+1581 と 1587 をそれぞれ 10 で割り、小数点以下を切り捨てると、どちらも 158 になります。どちらもブラウザーで計算した結果です。最初の入力だけ、C プログラムの実行記録と照合できます。
+
+[課題を共有](https://imranqsl212.github.io/ReverseMaxxing/#challenge) · [ほかの例](examples/README.md) · [C](shared/lessons/pixel.c) · [LLVM IR](docs/PLAYGROUND.md)
+
+## オフラインで使う
+
+ソースコードの ZIP を展開し、ブラウザーで `docs/demo/index.html` を開きます。デモにサーバーの起動、アカウント登録、API キー、ファイルのアップロードは不要です。画面の表示言語は英語とロシア語です。
+
+| ReverseMaxxing | できること |
+| --- | --- |
+| **Pixel Lab** | 2 種類のフィルターを試し、レシートの例で関数の呼び出し関係を確認できます。 |
+| **Reader** | ローカルのブラウザーで 6 レッスン、計 18 問の演習に取り組めます。進捗の保存、ファイルの閲覧、メモの作成もできます。 |
+| **Studio** | C のソースコードと比較できます。必要に応じて AI に解説を依頼できます。評価版には Apple シリコン搭載の Mac、macOS 14 以降、[追加のビルド用ファイル](docs/BUILD.md) が必要です。 |
+
+**Reader のビルド。** Go 1.26.4 と Python 3.12 以降を用意します。プロジェクトのルートで、macOS と Linux では `python3 portable/release_test.py`、Windows では `python portable/release_test.py` を実行します。`build/portable/` にできた ZIP を新しいフォルダーに展開し、`./ReverseMaxxing` または `ReverseMaxxing.exe` を起動します。[x64 と ARM64 の検証状況](docs/PLATFORMS.md) をご確認ください。ソースコードにビルド済みのデスクトップアプリは含まれていません。
+
+**プライバシー。** Reader のセッション URL は共有しないでください。Studio は初期設定ではローカルで動作します。モデルに送信する前に内容と送信先を確認してください。書き出したプロジェクトには元のファイルが含まれる場合があります。 [↗](PRIVACY.md)
+
+<details>
+<summary>呼び出しグラフの処理時間</summary>
+
+Apple M1 と Node.js 26.10.0 で 21 回計測したところ、1 万個の関数が連なるグラフの索引作成にかかった時間の中央値は 15.30 ミリ秒、経路全体の探索は 1.04 ミリ秒でした。計測対象はメモリ上の処理で、描画とファイルの解析は含みません。`node tools/benchmark.mjs` で再計測できます。 [↗](docs/BENCHMARKS.md#call-map)
+</details>
+
+[ロードマップ](ROADMAP.md) · [開発への参加](CONTRIBUTING.md) · [問題を報告](https://github.com/Imranqsl212/ReverseMaxxing/issues/new/choose) · [謝辞とライセンス](THIRD_PARTY_NOTICES.md) · [MIT](LICENSE)

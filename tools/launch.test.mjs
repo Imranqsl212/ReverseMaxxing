@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: MIT
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+
+const bytes = name => readFileSync(new URL('../' + name, import.meta.url))
+const text = name => bytes(name).toString('utf8')
+const home = 'https://imranqsl212.github.io/ReverseMaxxing/'
+const repo = 'https://github.com/Imranqsl212/ReverseMaxxing'
+const guides = ['README.md','README.ru.md','README.zh-CN.md','README.es.md','README.pt.md','README.ja.md']
+const reviewed = new Set(text('tools/source-files.txt').trim().split('\n'))
+
+for (const file of guides) test(file + ' has a complete language switcher, lesson and offline path', () => {
+  const guide = text(file)
+  for (const other of guides) if (other !== file) assert.ok(guide.includes('](' + other + ')'), other)
+  const ru = file === 'README.ru.md'
+  const labels = ru ? ['Небо','Зелёный','Сравнить','Первое отличие'] : ['Sky','Green','Compare','First change']
+  for (const item of [home + 'demo/index.html' + (ru ? '#lab-ru' : ''), home + (ru ? '?lang=ru' : '') + '#challenge' , repo + '/archive/refs/heads/main.zip',
+    'docs/demo/index.html','assets/pixel-lab.gif','assets/banner.png','Go 1.26.4','portable/release_test.py',
+    'docs/PLATFORMS.md','PRIVACY.md','LICENSE',...labels.map(label => '**' + label + '**'),'**131**','**132**','**158**',
+    'node tools/benchmark.mjs']) assert.ok(guide.includes(item), item)
+  assert.ok(guide.split(ru ? '**Проверить**' : '**Check**').length >= 3, 'Submit each prediction')
+  for (const match of guide.matchAll(/(?:\]\(|src="|href=")(assets\/[^")]+)/g)) {
+    assert.ok(reviewed.has(match[1]), match[1])
+    assert.ok(bytes(match[1]).length > 0, match[1])
+  }
+})
+
+test('shared visual identity and site destinations', () => {
+  assert.deepEqual(bytes('port/mark.svg'),bytes('docs/site/media/mark.svg'))
+  const site = text('docs/site/index.html')
+  for (const item of [home + 'media/social.png', 'id="challenge"', 'media/favicon.svg', repo]) assert.ok(site.includes(item), item)
+  for (const [image,w,h] of [['assets/banner.png',1600,424],['docs/site/media/social.png',1280,640]]) {
+    const data = bytes(image)
+    assert.equal(data.readUInt32BE(16),w)
+    assert.equal(data.readUInt32BE(20),h)
+  }
+  for (const time of ['15.30 ms','1.04 ms']) {
+    for (const file of ['README.md','docs/BENCHMARKS.md']) assert.ok(text(file).includes(time), file)
+  }
+})

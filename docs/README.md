@@ -1,0 +1,25 @@
+# ReverseMaxxing guides
+
+**First time here?** Open the [live demo](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html) or the [offline file](demo/index.html). Choose a sky pixel, predict its brightness and save your comparison. The [walkthrough](site/media/walkthrough.mp4) shows one complete run. [По-русски](README.ru.md)
+
+| I want to… | Read |
+| --- | --- |
+| Find the right version | [Installation, checksums and system requirements](DOWNLOADS.md) · [Reader guide](PLATFORMS.md) |
+| Follow a calculation | [Pixel Lab and Playground](PLAYGROUND.md) · [Call maps and keyboard navigation](MAP.md) |
+| Compare the museum program with the original C | [Studio walkthrough](../README.md#how-can-one-more-child-make-a-visit-cheaper) |
+| Keep old projects and conversations | [Library migration and rollback](MIGRATION.md) · [Compatibility](COMPATIBILITY.md) · [1.5 comparison](PARITY.md) |
+| Understand optional AI and exports | [Data handling](../PRIVACY.md) · [Private reporting](../SECURITY.md) |
+| Ask for help | [Support](../SUPPORT.md) · [Русское руководство](README.ru.md) |
+| Build or improve an edition | [Architecture](AI_CONTEXT.md) · [Build](BUILD.md) · [Tests](TESTING.md) · [Performance](BENCHMARKS.md) · [Contribute](../CONTRIBUTING.md) |
+| Review this release | [Changes](../CHANGELOG.md) · [Release notes](RELEASE.md) · [Отчёт на русском](RELEASE_READINESS.ru.md) · [Third-party materials](THIRD-PARTY.md) |
+| Preview the site | [Live site](https://imranqsl212.github.io/ReverseMaxxing/) · [Offline page](site/index.html) · [Local packaging](site/README.md) · [Five-minute classroom activity](LAUNCH.md) |
+
+## Inside Studio
+
+Screens from a Russian-language session with the bundled museum example. The [English startup screen](media/entry.png) has the same actions.
+
+| Find a function | Study a calculation | Save a result |
+| --- | --- | --- |
+| [Map](media/architecture.png) · [Search](media/studio-search.png) · [Listing](media/studio-asm.png) | [Practice](media/practice.png) · [Editor](media/editor.png) · [Worksheet](media/worksheet.png) | [Review notes from Reader](MIGRATION.md#move-one-project-or-review-notes) · [Save a sequence](media/pipeline.png) |
+
+[Back to ReverseMaxxing](../README.md)

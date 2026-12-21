@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleName</key><string>ReverseMaxxing</string>
+  <key>CFBundleDisplayName</key><string>ReverseMaxxing 2 RC 1</string>
+  <key>CFBundleIdentifier</key><string>local.imransql212.reversemaxxing.studio2.rc</string>
+  <key>CFBundleVersion</key><string>19</string>
+  <key>CFBundleShortVersionString</key><string>2.0.0</string>
+  <key>RMXChannel</key><string>RC 1</string>
+  <key>CFBundleDevelopmentRegion</key><string>ru</string>
+  <key>CFBundleLocalizations</key><array><string>ru</string><string>en</string></array>
+  <key>CFBundleExecutable</key><string>ReverseMaxxing</string>
+  <key>CFBundleIconFile</key><string>ReverseMaxxing.icns</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>NSHumanReadableCopyright</key><string>ReverseMaxxing · Imransql212</string>
+  <key>NSPrincipalClass</key><string>NSApplication</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
+</dict></plist>
