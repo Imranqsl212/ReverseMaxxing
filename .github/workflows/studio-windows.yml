@@ -4,26 +4,94 @@ name: Studio Windows x64 smoke
   workflow_dispatch:
     inputs:
       release_tag:
-        description: Existing Studio release to verify
+        description: Existing Studio release to verify or use as a checked seed
         type: string
         required: true
       archive_sha256:
         description: Independently verified SHA-256 of the Windows Studio Next ZIP
         type: string
         required: true
+      candidate:
+        description: Build and test the current checkout with the pinned Next 21 resources
+        type: boolean
+        default: false
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
+  kits:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: inputs.candidate
+        with:
+          go-version: '1.26.4'
+          cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: inputs.candidate
+        with:
+          python-version: '3.12'
+      - name: Download and verify the release before extraction
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          ARCHIVE_SHA256: ${{ inputs.archive_sha256 }}
+          CANDIDATE: ${{ inputs.candidate }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]]
+          [[ "$ARCHIVE_SHA256" =~ ^[a-fA-F0-9]{64}$ ]]
+          zip=ReverseMaxxing-Studio-Next-windows-x86_64.zip
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$zip"
+          echo "$ARCHIVE_SHA256  $zip" | sha256sum -c -
+          if [[ "$CANDIDATE" != true ]]; then
+            mkdir kits
+            mv "$zip" kits/
+            if [[ "$RELEASE_TAG" == studio-v2.0.0-next.21 ]]; then
+              linux=ReverseMaxxing-Studio-Next-linux-x86_64.tar.gz
+              gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$linux" -D kits
+              echo "f42205884995e92c1c6cc6a2facb529ea84e549f0fe3360bd4958bac6bcb284e  kits/$linux" | sha256sum -c -
+            fi
+          fi
+      - name: Build candidates from the checkout
+        if: inputs.candidate
+        run: python -IB tools/studio/ci-candidate.py ReverseMaxxing-Studio-Next-windows-x86_64.zip kits
+      - id: verified
+        run: |
+          cd kits
+          sha256sum ReverseMaxxing*.zip > SHA256SUMS
+          if compgen -G '*.tar.gz' > /dev/null; then sha256sum *.tar.gz >> SHA256SUMS; fi
+          cat SHA256SUMS
+          echo "manifest=$(sha256sum SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: studio-kits-${{ github.run_id }}
+          path: kits/
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+    outputs:
+      manifest: ${{ steps.verified.outputs.manifest }}
+
   smoke:
-    runs-on: windows-2025
+    needs: kits
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON((inputs.candidate || inputs.release_tag == 'studio-v2.0.0-next.21') && '["windows-2025","ubuntu-24.04"]' || '["windows-2025"]') }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.26.4'
           cache: false
@@ -35,30 +103,43 @@ jobs:
         run: go test -count=1 ./...
       - name: Install the browser driver
         run: npm ci --prefix tools/browser --ignore-scripts --no-audit --no-fund
-      - name: Verify an existing release archive before extraction
-        shell: pwsh
+      - name: Verify transferred kits before extraction
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
-          ARCHIVE_SHA256: ${{ inputs.archive_sha256 }}
+          MANIFEST: ${{ needs.kits.outputs.manifest }}
         run: |
-          if ($env:RELEASE_TAG -notmatch '^[a-zA-Z0-9][a-zA-Z0-9._-]*$') { throw 'Bad tag' }
-          if ($env:ARCHIVE_SHA256 -notmatch '^[a-fA-F0-9]{64}$') { throw 'Bad SHA-256' }
-          $zip = 'ReverseMaxxing-Studio-Next-windows-x86_64.zip'
-          gh release download $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --pattern $zip
-          if ($LASTEXITCODE -ne 0) { throw 'Release download failed' }
-          if ((Get-FileHash -Algorithm SHA256 $zip).Hash -ne $env:ARCHIVE_SHA256) { throw 'ZIP hash mismatch' }
-          Expand-Archive -LiteralPath $zip -DestinationPath 'Проверка Studio'
-      - name: Install the verified release, save a project and restart offline
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" --name "studio-kits-$GITHUB_RUN_ID" --dir kits
+          cd kits
+          echo "$MANIFEST  SHA256SUMS" | sha256sum -c -
+          sha256sum -c SHA256SUMS
+      - name: Windows clean installation, offline restart, cancellation and recovery
+        if: runner.os == 'Windows'
         shell: pwsh
-        run: |
-          $env:RMX_BROWSER = Join-Path $env:ProgramFiles 'Google\Chrome\Application\chrome.exe'
-          node tools/studio/windows-smoke.cjs 'Проверка Studio/ReverseMaxxing-Studio-Next-windows-x86_64/ReverseMaxxing-Studio.exe' --download
         env:
           STUDIO_REPORT: studio-events.jsonl
+          RUNS: ${{ inputs.candidate && '3' || '1' }}
+        run: |
+          Expand-Archive -LiteralPath 'kits/ReverseMaxxing-Studio-Next-windows-x86_64.zip' -DestinationPath 'Проверка Studio'
+          $env:RMX_BROWSER = Join-Path $env:ProgramFiles 'Google\Chrome\Application\chrome.exe'
+          foreach ($i in 1..([int]$env:RUNS)) {
+            Write-Output "Clean run $i"
+            node tools/studio/windows-smoke.cjs 'Проверка Studio/ReverseMaxxing-Studio-Next-windows-x86_64/ReverseMaxxing-Studio.exe' --download
+            if ($LASTEXITCODE -ne 0) { throw "Studio run $i failed" }
+          }
+      - name: Linux clean installation, offline restart, cancellation and recovery
+        if: runner.os == 'Linux'
+        env:
+          STUDIO_REPORT: studio-events.jsonl
+        run: |
+          mkdir 'Проверка Studio'
+          tar -xzf kits/ReverseMaxxing-Studio-Next-linux-x86_64.tar.gz -C 'Проверка Studio'
+          export RMX_BROWSER="$(command -v google-chrome)"
+          node tools/studio/windows-smoke.cjs 'Проверка Studio/ReverseMaxxing-Studio-Next-linux-x86_64/ReverseMaxxing-Studio' --download
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: studio-check-${{ github.run_attempt }}
+          name: studio-check-${{ matrix.os }}-${{ github.run_attempt }}
           path: studio-events.jsonl
           retention-days: 7

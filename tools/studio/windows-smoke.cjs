@@ -16,10 +16,22 @@ const {chromium} = require(require.resolve('playwright-core', {paths:[join(__dir
 const {freshPage} = require('../browser/profile.cjs')
 
 const {appendFileSync} = require('node:fs')
+const {verifyRecovery} = require('./recovery.cjs')
 const stamp = (...fields) => {
   const line = JSON.stringify([new Date().toISOString(), ...fields])
   if (process.env.STUDIO_REPORT) appendFileSync(process.env.STUDIO_REPORT, line + '\n')
   console.log(line)
+}
+function sampleMemory(pid) {
+  const monitor = spawn(process.env.STUDIO_PYTHON || (win ? 'python' : 'python3'),
+    ['-IB', join(__dirname,'measure.py'),String(pid)], {stdio:['ignore','pipe','ignore'],windowsHide:true})
+  let output = ''
+  monitor.stdout.on('data', chunk => { output += chunk })
+  return once(monitor,'close').then(([status]) => {
+    if (status !== 0) return null
+    const {peakMiB,samples} = JSON.parse(output)
+    return Number.isFinite(peakMiB) && peakMiB>0 && Number.isInteger(samples) && samples>0 ? {peakMiB,samples} : null
+  }).catch(() => null)
 }
 let resources
 function probe(dir,library) {
@@ -62,6 +74,7 @@ function prepare(dir, args) {
     ...(source ? ['--offline'] : [])], {
     stdio:['ignore','pipe','ignore'], encoding:'utf8', windowsHide:true, timeout:35*60*1000
   })
+  stamp('installer exit',installed.status,installed.signal)
   if (installed.error) throw installed.error
   assert.equal(installed.status, 0, 'First installation failed')
   resources = join(installed.stdout.trim(), 'Contents', 'Resources')
@@ -83,12 +96,16 @@ function reason(message) {
   return /^Could not read the selected program \(([A-Za-z_]{1,48})\)\.$/.exec(message)?.[1] || 'unknown'
 }
 
-async function launch(browser, command, dir, restart, library) {
+async function launch(browser, command, dir, restart, library, project) {
   const start = performance.now()
   const [exe,...args] = command
   const child = spawn(exe, [...args, '--headless', '--data-dir', join(dir, library)],
     {stdio:['ignore','pipe','ignore'], windowsHide:true})
+  const memory = sampleMemory(child.pid)
   const done = once(child, 'exit')
+  let stage = 'service startup'
+  let status = 'pending'
+  const step = name => { stage = name; stamp('stage',stage,elapsed(start)) }
   child.once('exit',(code,signal) => stamp('exit',code,signal))
   let page
   try {
@@ -101,7 +118,18 @@ async function launch(browser, command, dir, restart, library) {
     const origin = new URL(url).origin
     const readyMs = elapsed(start), errors = []
     page = await freshPage(browser, {locale:'en-US', viewport:{width:1240,height:780}})
+    step('browser')
     page.setDefaultTimeout(20000)
+    await page.addInitScript(() => {
+      const samples = window.studioTiming = {ticks:0, maxLagMs:0}
+      let last = performance.now()
+      setInterval(() => {
+        const now = performance.now()
+        samples.maxLagMs = Math.max(samples.maxLagMs, Math.round(now-last-50))
+        samples.ticks++
+        last = now
+      },50)
+    })
     page.on('pageerror', error => errors.push(error.name))
     page.on('request', request => {
       if (!request.url().startsWith(origin+'/') && !/^(blob:|data:)/.test(request.url())) errors.push('Off-host request')
@@ -116,7 +144,8 @@ async function launch(browser, command, dir, restart, library) {
       try { event = JSON.parse(String(payload)) } catch { return }
       if (event?.type !== 'job') return
       if (['running','done','interrupted','error'].includes(event.status)) {
-        trace('analysis', event.status, Number(event.progress))
+        status = event.status
+        trace('analysis', status, Number(event.progress))
         if (['interrupted','error'].includes(event.status)) {
           failed(Error('Analysis ' + event.status + ' / ' + reason(String(event.message))))
         }
@@ -127,6 +156,12 @@ async function launch(browser, command, dir, restart, library) {
       if (route.origin !== origin) return
       const label = ['/desktop/example/example','/api/projects/open','/desktop/open'].includes(route.pathname)
         ? route.pathname : route.pathname.endsWith('/functions') ? 'functions' : null
+      if (/^\/api\/binaries\/[^/]+\/annotations$/.test(route.pathname) && response.request().method()==='GET') {
+        response.json().then(records => {
+          trace('notes', 'same project', !restart || project.path === route.pathname,
+            'same stored note', records.some(n => n.comment === note && n.address === project.address))
+        }).catch(()=>trace('annotation read unavailable'))
+      }
       if (label || response.status() >= 400) trace(label || 'other', response.status())
     })
     await page.goto(url, {waitUntil:'domcontentloaded'})
@@ -135,8 +170,10 @@ async function launch(browser, command, dir, restart, library) {
     assert.ok(page.url() === origin+'/', 'Launch link must be removed')
     const homeMs = elapsed(start)
     trace('home and event stream ready')
+    step(restart ? 'reopen' : 'open example')
     if (restart) await page.locator('.rm-recents .rm-row').click()
     else await page.locator('[data-example=elf]').click()
+    step('wait for function')
     const fn = page.locator('.rms-function').filter({hasText:'admission'}).first()
     try {
       const failure = await Promise.race([fn.waitFor({timeout:restart ? 20000 : 240000}), serviceFailure])
@@ -145,10 +182,14 @@ async function launch(browser, command, dir, restart, library) {
       trace('function rows', await page.locator('.rms-function').count().catch(() => -1), 'page errors', errors.length)
       throw error
     }
+    step('select function')
     await fn.click()
     await page.locator('.rms-title').filter({hasText:'admission'}).waitFor()
     await page.locator('.rms-code').first().waitFor()
     const codeMs = elapsed(start)
+    const timing = await page.evaluate(() => window.studioTiming)
+    trace('first useful result',codeMs,timing)
+    step(restart ? 'read note' : 'write note')
     await page.getByRole('button',{name:/^(Note|Заметка)$/}).first().click()
     const field = page.locator('.rms-note textarea')
     if (!restart) {
@@ -156,16 +197,32 @@ async function launch(browser, command, dir, restart, library) {
       const saved = page.waitForResponse(r => r.request().method() === 'PUT' &&
         new URL(r.url()).pathname.endsWith('/annotations'))
       await page.locator('.rms-note button[type="submit"]').click()
-      assert.ok((await saved).ok(), 'Note write failed')
+      const response = await saved
+      assert.ok(response.ok(), 'Note write failed')
+      const item = await response.json()
+      project.path = new URL(response.url()).pathname
+      project.address = item.address
+      trace('note persisted',item.comment===note,'on admission',await page.locator('.rms-title').filter({hasText:'admission'}).isVisible())
+      assert.equal(item.comment,note,'Note write did not persist the requested text')
       await field.waitFor({state:'hidden'})
     } else {
-      assert.equal(await field.inputValue(), note, 'Note did not survive the service restart')
+      const restored = await field.inputValue()
+      trace('note matches',restored===note,'on admission',await page.locator('.rms-title').filter({hasText:'admission'}).isVisible())
+      assert.equal(restored, note, 'Note did not survive the service restart')
     }
+    step('clean shutdown')
     await page.waitForFunction(() => window.rmPreferences.status() === 'saved')
     await page.locator('[data-desktop=quit]').click()
     assert.equal((await limit(done, 25000, 'Waiting for clean exit'))[0], 0)
+    step('browser assertions')
     assert.deepEqual(errors, [])
-    stamp(restart ? 'Offline restart' : 'First launch', {readyMs, homeMs, codeMs, throughExitMs:elapsed(start)})
+    const throughExitMs = elapsed(start)
+    const rss = await limit(memory,8000,'Memory sampler')
+    assert.ok(rss,'Missing memory samples')
+    stamp(restart ? 'Offline restart' : 'First launch', {readyMs, homeMs, codeMs, throughExitMs,...timing,...rss})
+  } catch (error) {
+    stamp('failure stage',stage,status,error.name)
+    throw error
   } finally {
     if (page) await page.close().catch(()=>{})
     if (child.exitCode === null && !child.killed && child.pid) {
@@ -173,6 +230,7 @@ async function launch(browser, command, dir, restart, library) {
       else child.kill()
     }
     await limit(done, 10000, 'Process cleanup failed').catch(()=>{})
+    stamp('memory',await limit(memory,8000,'Memory sampler').catch(()=>null))
   }
 }
 
@@ -190,15 +248,17 @@ async function main() {
     for (const library of ['Библиотека № 1','Library 1']) {
       stamp('Studio check library', library === 'Library 1' ? 'ASCII' : 'Unicode')
       try {
-        for (const restart of [false,true]) await launch(browser,command,dir,restart,library)
+        const project = {}
+        for (const restart of [false,true]) await launch(browser,command,dir,restart,library,project)
         stamp('Studio check passed for this library')
       } catch (err) {
         firstFailure ??= err
         stamp('failure', /^Analysis (error|interrupted) \/ [\w-]+$/.test(err.message) ? err.message : err.name)
-        if (win && resources) probe(dir,library)
+        if (win && resources && /^Analysis error/.test(err.message)) probe(dir,library)
       }
     }
     if (firstFailure) throw firstFailure
+    await verifyRecovery({browser,command,dir,log:stamp})
     assert.equal(existsSync(join(dir, 'Пустой кэш')), false, 'Launcher touched the empty cache')
     console.log('Project saved and restored in a fresh tab profile. Both service runs exited cleanly.')
   } finally {
