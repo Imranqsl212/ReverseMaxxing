@@ -2,11 +2,17 @@
 
 **ReverseMaxxing 是一款在本地运行的逆向工程工具，支持 PE、ELF 和 Mach-O 二进制文件。** 查看函数的汇编代码和反编译伪代码，跟踪调用关系，在具体地址上添加注释。
 
-[**下载 Reader**](#下载-reader) · [**浏览函数调用图 →**](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html#en) · [下载源码](https://github.com/Imranqsl212/ReverseMaxxing/archive/refs/heads/main.zip) · [英文文档](docs/README.md)
+[**下载 Studio**](#下载-studio) · [**下载 Reader**](#下载-reader) · [**浏览函数调用图 →**](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html#en) · [下载源码](https://github.com/Imranqsl212/ReverseMaxxing/archive/refs/heads/main.zip) · [英文文档](docs/README.md)
 
 [English](README.md) · [Русский](README.ru.md) · 简体中文 · [Español](README.es.md) · [Português](README.pt.md) · [日本語](README.ja.md)
 
 [![Studio 中的函数列表、反编译伪代码、C 源码对照和反汇编视图](assets/studio.gif)](assets/studio.png)
+
+## 下载 Studio
+
+[![下载适用于 macOS 的 Studio 安装包（Apple Silicon，ZIP）](assets/studio-setup.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-rc.1/ReverseMaxxing-Studio-macOS-arm64-Setup.zip)
+
+**macOS 14 及以上版本 · Apple Silicon**。请先安装 Apple Command Line Tools。安装程序会一次性从各提供方下载所需的依赖项，在你的 Mac 上构建 Studio。此版本未经过 Apple 公证。 [安装步骤和校验值](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-rc.1)
 
 ## 下载 Reader
 
@@ -21,7 +27,7 @@ Reader 2.0.0 RC 1 没有经过验证的发布者签名。请选择与操作系�
 
 ## 选择版本
 
-**Studio** · 使用 Ghidra 和 LIEF 进行静态分析，支持反汇编、反编译和函数调用图，可按需接入 AI。构建时需要搭载 Apple 芯片的 Mac、macOS 14 或更高版本以及额外的组件。本次发布不包含 Studio 应用及其构建套件。 [↗](docs/BUILD.md)
+**Studio** · 使用 Ghidra 和 LIEF 进行静态分析，支持反汇编、反编译和函数调用图，可按需接入 AI。 [↗](docs/BUILD.md)
 
 **Reader** · 在 Windows、Linux 和 macOS 上查看文件头、节和符号，标记地址并交换注释。Reader 不含反编译器。 [↗](docs/PLATFORMS.md)
 

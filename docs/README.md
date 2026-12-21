@@ -1,6 +1,6 @@
 # ReverseMaxxing guides
 
-**Start with a local binary.** [Download Reader](DOWNLOADS.md#app-packages) or [build it from source](PLATFORMS.md#build-from-source) and inspect a copy of your executable. For assembly and decompiled functions, check the [Studio build requirements](BUILD.md). The [interactive map](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html#en) opens a sample directly in a browser. [По-русски](README.ru.md)
+**Start with a local binary.** [Download Reader](DOWNLOADS.md#app-packages) or [build it from source](PLATFORMS.md#build-from-source) and inspect a copy of your executable. For assembly and decompiled functions on an Apple Silicon Mac, [install Studio](DOWNLOADS.md#studio-setup) or [build it from source](BUILD.md). The [interactive map](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html#en) opens a sample directly in a browser. [По-русски](README.ru.md)
 
 | I want to… | Read |
 | --- | --- |

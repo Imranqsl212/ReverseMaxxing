@@ -2,11 +2,17 @@
 
 **ReverseMaxxing は PE、ELF、Mach-O 形式のバイナリをローカルで解析するリバースエンジニアリングツールです。** 関数の逆アセンブル結果と疑似コードを確認し、呼び出し関係をたどり、アドレスごとにメモを残せます。
 
-[**Reader をダウンロード**](#reader-をダウンロード) · [**コールグラフを試す →**](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html#en) · [ソースコードをダウンロード](https://github.com/Imranqsl212/ReverseMaxxing/archive/refs/heads/main.zip) · [英語のガイド](docs/README.md)
+[**Studio をダウンロード**](#studio-をダウンロード) · [**Reader をダウンロード**](#reader-をダウンロード) · [**コールグラフを試す →**](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html#en) · [ソースコードをダウンロード](https://github.com/Imranqsl212/ReverseMaxxing/archive/refs/heads/main.zip) · [英語のガイド](docs/README.md)
 
 [English](README.md) · [Русский](README.ru.md) · [简体中文](README.zh-CN.md) · [Español](README.es.md) · [Português](README.pt.md) · 日本語
 
 [![Studio の関数一覧、疑似コード、元の C コードとの比較、逆アセンブル表示](assets/studio.gif)](assets/studio.png)
+
+## Studio をダウンロード
+
+[![macOS 用の Studio インストーラをダウンロード（Apple Silicon、ZIP）](assets/studio-setup.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-rc.1/ReverseMaxxing-Studio-macOS-arm64-Setup.zip)
+
+**macOS 14 以降 · Apple Silicon**。先に Apple Command Line Tools をインストールしてください。セットアップ時に依存ファイルを各提供元から一度だけダウンロードし、Mac 上で Studio を構築します。このリリースは Apple の公証を受けていません。 [インストール手順とチェックサム](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-rc.1)
 
 ## Reader をダウンロード
 
@@ -21,7 +27,7 @@ ZIP を新しいフォルダーに展開します。Windows では `ReverseMaxxi
 
 ## エディションを選ぶ
 
-**Studio** · Ghidra と LIEF を使った静的解析、逆アセンブル、逆コンパイル、コールグラフに対応し、必要に応じて AI も利用できます。ビルドには Apple シリコン搭載の Mac、macOS 14 以降と追加コンポーネントが必要です。このリリースに Studio のアプリとビルド用キットは含まれません。 [↗](docs/BUILD.md)
+**Studio** · Ghidra と LIEF を使った静的解析、逆アセンブル、逆コンパイル、コールグラフに対応し、必要に応じて AI も利用できます。 [↗](docs/BUILD.md)
 
 **Reader** · Windows、Linux、macOS でヘッダー、セクション、シンボルを確認し、アドレスにブックマークを付けてメモを共有できます。逆コンパイラは含まれていません。 [↗](docs/PLATFORMS.md)
 

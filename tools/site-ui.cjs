@@ -17,6 +17,8 @@ const release = repo+'/releases/tag/v2.0.0-rc.1'
 const files = repo+'/releases/download/v2.0.0-rc.1/'
 const readerPackages = ['Reader-macOS','Windows','Linux'].flatMap(system=>
   ['arm64','x64'].map(arch=>files+'ReverseMaxxing-'+system+'-'+arch+'.zip'))
+const studioRelease = repo+'/releases/tag/studio-v2.0.0-rc.1'
+const studioSetup = repo+'/releases/download/studio-v2.0.0-rc.1/ReverseMaxxing-Studio-macOS-arm64-Setup.zip'
 const directory = process.env.RMX_SITE_DIR
 const local = pathToFileURL(resolve(directory || join(__dirname,'../docs/site'),'index.html')).href
 const shots = process.env.RMX_SHOTS
@@ -189,7 +191,7 @@ async function links(page, source) {
     document.querySelector('[property="og:image"]').content
   ])))
   const explicitLinks = new Set([publicPage, repo, ...docs.map(name=>repo+'/blob/main/'+name),
-    release,files+'SHA256SUMS',...readerPackages])
+    release,files+'SHA256SUMS',...readerPackages,studioRelease,studioSetup])
   for (const name of docs) assert.ok(statSync(join(__dirname,'..',name)).isFile())
   for (const link of explicitLinks) assert.ok(refs.includes(link), 'Expected project destination '+link)
   for (const ref of refs) {
@@ -277,7 +279,18 @@ async function faqAndDownloads(page) {
   await page.waitForFunction(()=>document.activeElement.id==='downloads')
   const packages=page.locator('#downloads .btn')
   assert.equal(await packages.count(),6)
+  await page.locator('.editions [href="#studio-setup"]').click()
+  await page.waitForURL(url=>url.hash==='#studio-setup')
+  const setup=page.locator('#studio-setup .btn')
+  assert.equal(await setup.count(),1)
+  assert.equal(await setup.getAttribute('href'),studioSetup)
+  assert.equal(await page.locator('#studio-setup .link').getAttribute('href'),studioRelease)
   for(const language of ['en','ru']){
+    const name=await setup.getAttribute('aria-label')
+    assert.equal(await setup.innerText(),language==='en'?'Studio setup (ZIP)':'Установщик Studio (ZIP)')
+    assert.ok(name.startsWith(language==='en'?'Download Studio setup':'Скачать установщик Studio'))
+    for(const item of ['macOS','Apple Silicon','ARM64','ZIP']) assert.ok(name.includes(item))
+    assert.ok((await setup.boundingBox()).height>=44)
     for(const item of await packages.all()){
       const name=await item.getAttribute('aria-label')
       const url=await item.getAttribute('href')
@@ -469,8 +482,9 @@ async function keyboardEntry(page,source) {
   await active('.hero [data-lesson]')
   await key('Tab')
   await active('.hero .btn--secondary')
-  const downloadLinks=await page.locator('#downloads a').evaluateAll(list=>list.map(a=>'#downloads [href="'+a.href+'"]'))
-  for(const selector of ['.studio a','.editions a',...downloadLinks,
+  const downloadLinks=await page.locator('#downloads a, #studio-setup a').evaluateAll(list=>list.map(a=>'#'+a.closest('section').id+' [href="'+a.href+'"]'))
+  for(const selector of ['.studio a','.editions [href="#studio-setup"]','.editions [href="#downloads"]',
+    '.editions a[href*="demo/index.html"]',...downloadLinks,
     '.install a','#map [data-lesson]','#pixel-lab [data-lesson]']){
     await key('Tab')
     await active(selector)
@@ -501,7 +515,7 @@ async function keyboardEntry(page,source) {
     await newDocument(page,source)
     await sample(page).locator('.pl-peek-split').waitFor()
     await page.evaluate(()=>document.fonts.ready)
-    for(let i=0;i<32+downloadLinks.length;i++){
+    for(let i=0;i<34+downloadLinks.length;i++){
       await key('Tab')
       if(await page.evaluate(()=>document.activeElement?.tagName==='VIDEO'))break
     }
@@ -614,7 +628,7 @@ async function exercise(browser,source,sizes) {
         await faqAndDownloads(page)
         await menuAndPlayback(page)
         await page.locator('.nav .brand').click()
-        for (const id of ['editions','downloads','build','map','pixel-lab','challenge','video','privacy']) {
+        for (const id of ['editions','downloads','studio-setup','build','map','pixel-lab','challenge','video','privacy']) {
           await page.evaluate(id=>document.getElementById(id).scrollIntoView(),id)
           await page.locator('img.receipt').evaluate(el=>el.decode())
           await shot(width+'-'+id)

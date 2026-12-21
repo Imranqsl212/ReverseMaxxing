@@ -1,6 +1,6 @@
 # ReverseMaxxing 2.0.0 RC 1 · сборка 19
 
-[Скачать Reader](DOWNLOADS.md#app-packages) · [Установка](DOWNLOADS.md) · [Практика](PLAYGROUND.md) · [Перенос данных](MIGRATION.md) · [Приватность](../PRIVACY.md) · [Что проверено](RELEASE_READINESS.ru.md)
+[Установить Studio](DOWNLOADS.md#studio-setup) · [Скачать Reader](DOWNLOADS.md#app-packages) · [Установка](DOWNLOADS.md) · [Практика](PLAYGROUND.md) · [Перенос данных](MIGRATION.md) · [Приватность](../PRIVACY.md) · [Что проверено](RELEASE_READINESS.ru.md)
 
 **Если переходите с 1.5 или 1.6**, закройте прежнюю версию и при первом запуске выберите создание копии её библиотеки. В копии сохраняются проекты и история разговоров. По умолчанию доступ к моделям в новой библиотеке выключен. К исходному приложению можно вернуться отдельно.
 

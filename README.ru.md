@@ -2,11 +2,17 @@
 
 **ReverseMaxxing — локальный инструмент для реверс-инжиниринга бинарных файлов PE, ELF и Mach-O.** Изучайте дизассемблированный код и псевдокод функций, отслеживайте вызовы и сохраняйте заметки по адресам.
 
-[**Скачать Reader**](#скачать-reader) · [**Открыть карту вызовов →**](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html#ru) · [Скачать исходники](https://github.com/Imranqsl212/ReverseMaxxing/archive/refs/heads/main.zip) · [Руководство](docs/README.ru.md)
+[**Скачать Studio**](#скачать-studio) · [**Скачать Reader**](#скачать-reader) · [**Открыть карту вызовов →**](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html#ru) · [Скачать исходники](https://github.com/Imranqsl212/ReverseMaxxing/archive/refs/heads/main.zip) · [Руководство](docs/README.ru.md)
 
 [English](README.md) · Русский · [简体中文](README.zh-CN.md) · [Español](README.es.md) · [Português](README.pt.md) · [日本語](README.ja.md)
 
 [![Studio показывает функции ELF, псевдокод, сравнение с исходным кодом на C и инструкции ассемблера](assets/studio.gif)](assets/studio.png)
+
+## Скачать Studio
+
+[![Скачать установщик Studio для macOS на Apple Silicon (ZIP)](assets/studio-setup.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-rc.1/ReverseMaxxing-Studio-macOS-arm64-Setup.zip)
+
+**macOS 14+ · Apple Silicon**. Сначала установите Apple Command Line Tools. Установщик один раз скачает зависимости напрямую у поставщиков и соберёт Studio на вашем Mac. Нотариального заверения Apple нет. [Инструкция по установке и контрольные суммы](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-rc.1)
 
 ## Скачать Reader
 
@@ -21,7 +27,7 @@
 
 ## С чего начать
 
-**Studio** · На Mac с Apple Silicon и macOS 14 или новее доступны статический анализ с Ghidra и LIEF, дизассемблирование, декомпиляция и граф вызовов. При желании можно подключить ИИ. Для сборки нужны дополнительные компоненты. Сборка Studio и её комплекты зависимостей не входят в этот выпуск. [↗](docs/BUILD.md)
+**Studio** · На Mac с Apple Silicon и macOS 14 или новее доступны статический анализ с Ghidra и LIEF, дизассемблирование, декомпиляция и граф вызовов. При желании можно подключить ИИ. [↗](docs/BUILD.md)
 
 **Reader** · На Windows, Linux и macOS можно просмотреть заголовки, секции и символы, поставить закладку, переименовать адрес в проекте и обменяться заметками. В Reader нет декомпилятора. [↗](docs/PLATFORMS.md)
 

@@ -55,6 +55,7 @@ function assetReferences(html) {
     .replace('<link rel="canonical" href="https://imranqsl212.github.io/ReverseMaxxing/">','')
     .replace(/<a\b[^>]*? href="https:\/\/github\.com\/Imranqsl212\/ReverseMaxxing(?:\/blob\/main\/(?:docs\/(?:README|BUILD)|CONTRIBUTING)\.md)?"[^>]*>/g,'')
     .replace(/<a\b[^>]*? href="https:\/\/github\.com\/Imranqsl212\/ReverseMaxxing\/releases\/(?:tag|download)\/v2\.0\.0-rc\.1[^"]*"[^>]*>/g,'')
+    .replace(/<a\b[^>]*? href="https:\/\/github\.com\/Imranqsl212\/ReverseMaxxing\/releases\/(?:tag\/studio-v2\.0\.0-rc\.1|download\/studio-v2\.0\.0-rc\.1\/ReverseMaxxing-Studio-macOS-arm64-Setup\.zip)"[^>]*>/g,'')
 }
 
 test('Sharing uses one fixed project URL. Only deliberate navigation may leave the page',()=>{
@@ -126,6 +127,21 @@ test('Reader offers one direct ZIP per system and processor, plus versioned chec
   assert.match(section,/no verified publisher signature/)
   assert.match(section,/без подтверждённой подписи издателя/)
   assert.doesNotMatch(section,/\sdownload[= ]/)
+})
+
+test('Studio links its own setup ZIP and describes the one-time install in both languages',()=>{
+  const html=readFileSync(join(root,'docs/site/index.html'),'utf8')
+  assert.match(html,/href="#studio-setup"/)
+  const setup=html.match(/<section id="studio-setup"[^>]*>([\s\S]*?)<\/section>/)[1]
+  const prefix='https://github.com/Imranqsl212/ReverseMaxxing/releases/'
+  assert.deepEqual([...setup.matchAll(/<a\b[^>]*href="([^"]+)"/g)].map(m=>m[1]),[
+    prefix+'download/studio-v2.0.0-rc.1/ReverseMaxxing-Studio-macOS-arm64-Setup.zip',
+    prefix+'tag/studio-v2.0.0-rc.1'
+  ])
+  for(const label of ['macOS 14+', 'Apple Silicon', 'dependencies directly from their providers',
+    'напрямую у поставщиков', 'notarized', 'Нотариального заверения Apple нет']) assert.ok(setup.includes(label),label)
+  assert.equal(setup.split('Apple Command Line Tools').length,3)
+  assert.doesNotMatch(setup,/\sdownload[= ]/)
 })
 
 test('The public page links live assets and the shared offline lesson',()=>{

@@ -2,11 +2,17 @@
 
 **ReverseMaxxing es una herramienta local de ingeniería inversa para archivos PE, ELF y Mach-O.** Examina funciones en ensamblador y pseudocódigo, sigue las llamadas y vincula tus notas a direcciones concretas.
 
-[**Descargar Reader**](#descargar-reader) · [**Explorar el grafo de llamadas →**](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html#en) · [Descargar el código fuente](https://github.com/Imranqsl212/ReverseMaxxing/archive/refs/heads/main.zip) · [Documentación en inglés](docs/README.md)
+[**Descargar Studio**](#descargar-studio) · [**Descargar Reader**](#descargar-reader) · [**Explorar el grafo de llamadas →**](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html#en) · [Descargar el código fuente](https://github.com/Imranqsl212/ReverseMaxxing/archive/refs/heads/main.zip) · [Documentación en inglés](docs/README.md)
 
 [English](README.md) · [Русский](README.ru.md) · [简体中文](README.zh-CN.md) · Español · [Português](README.pt.md) · [日本語](README.ja.md)
 
 [![Funciones, pseudocódigo, comparación con el código C original y desensamblado en Studio](assets/studio.gif)](assets/studio.png)
+
+## Descargar Studio
+
+[![Descargar el instalador de Studio para macOS con Apple Silicon (ZIP)](assets/studio-setup.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-rc.1/ReverseMaxxing-Studio-macOS-arm64-Setup.zip)
+
+**macOS 14+ · Apple Silicon**. Instala primero las Apple Command Line Tools. El instalador descarga las dependencias una sola vez desde los servidores de sus proveedores y prepara Studio en tu Mac. Apple no ha notarizado esta versión. [Instrucciones de instalación y sumas de comprobación](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-rc.1)
 
 ## Descargar Reader
 
@@ -21,7 +27,7 @@ Extrae el ZIP en una carpeta nueva. En Windows, abre `ReverseMaxxing.exe`. En ma
 
 ## Elige una edición
 
-**Studio** · Análisis estático con Ghidra y LIEF, desensamblado, descompilación, grafo de llamadas e IA opcional. Requiere un Mac con chip de Apple, macOS 14 o posterior y componentes adicionales para la compilación. Esta versión no incluye la aplicación Studio ni sus kits de compilación. [↗](docs/BUILD.md)
+**Studio** · Análisis estático con Ghidra y LIEF, desensamblado, descompilación, grafo de llamadas e IA opcional. [↗](docs/BUILD.md)
 
 **Reader** · En Windows, Linux y macOS puedes examinar cabeceras, secciones y símbolos, marcar direcciones e intercambiar notas. Reader no incluye un descompilador. [↗](docs/PLATFORMS.md)
 

@@ -40,6 +40,22 @@ for (const file of guides) test(file + ' maps each Reader download button to the
   assert.ok(guide.includes('](' + repo + '/releases/tag/v2.0.0-rc.1)'))
 })
 
+for (const file of guides) test(file + ' keeps Studio setup separate from the six Reader ZIPs', () => {
+  const guide = text(file)
+  const url = repo + '/releases/download/studio-v2.0.0-rc.1/ReverseMaxxing-Studio-macOS-arm64-Setup.zip'
+  const buttons = [...guide.matchAll(/\[!\[([^\]]+)\]\(assets\/studio-setup\.svg\)\]\(([^)]+)\)/g)]
+  assert.equal(buttons.length, 1)
+  const [, alt, href] = buttons[0]
+  assert.equal(href, url)
+  for (const label of ['Studio', 'macOS', 'Apple Silicon', 'ZIP']) assert.ok(alt.includes(label), alt)
+  const svg = text('assets/studio-setup.svg')
+  for (const label of ['Studio', 'Apple Silicon']) assert.ok(svg.includes('>' + label + '<'))
+  assert.doesNotMatch(svg, /<(?:script|image|foreignObject)\b|\bhref=|url\(/i)
+  assert.ok(guide.includes('](' + repo + '/releases/tag/studio-v2.0.0-rc.1)'))
+  assert.ok(guide.includes('Apple Command Line Tools'))
+  assert.ok(guide.includes('macOS 14'))
+})
+
 for (const file of guides) test(file + ' has a complete language switcher, lesson and offline path', () => {
   const guide = text(file)
   assert.ok(guide.indexOf('assets/studio.gif') < guide.indexOf('assets/pixel-lab.gif'))

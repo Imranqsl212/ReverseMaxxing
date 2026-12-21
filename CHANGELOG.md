@@ -1,5 +1,9 @@
 # Changes
 
+## [Studio 2.0.0 RC 1 · build 19](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-rc.1)
+
+- [Install Studio](docs/DOWNLOADS.md#studio-setup) on macOS 14+ with Apple Silicon and Apple Command Line Tools. The setup ZIP includes the native interface. The installer retrieves 55 pinned files directly from their providers, checks file sizes and SHA-256, and assembles a separate application on the Mac.
+
 ## [Reader 2.0.0 RC 1 · build 19](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/v2.0.0-rc.1)
 
 - Download the six Reader ZIPs for Windows, Linux and macOS on x64 and ARM64 from GitHub Releases. [Check the archive](docs/DOWNLOADS.md#verify-before-opening) before use.

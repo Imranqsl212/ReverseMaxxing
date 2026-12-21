@@ -84,6 +84,8 @@ function website() {
   const downloads = repository+'/releases/download/'+tag+'/'
   external.add(repository+'/releases/tag/'+tag)
   external.add(downloads+'SHA256SUMS')
+  external.add(repository+'/releases/tag/studio-v2.0.0-rc.1')
+  external.add(repository+'/releases/download/studio-v2.0.0-rc.1/ReverseMaxxing-Studio-macOS-arm64-Setup.zip')
   for (const system of ['Reader-macOS','Windows','Linux']) {
     for (const arch of ['x64','arm64']) external.add(downloads+'ReverseMaxxing-'+system+'-'+arch+'.zip')
   }

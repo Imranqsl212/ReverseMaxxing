@@ -2,7 +2,7 @@
 
 **ReverseMaxxing is a local reverse engineering workbench for PE, ELF and Mach-O binaries.** Inspect functions in disassembly and decompiled pseudocode, follow calls and keep your notes attached to the addresses that matter.
 
-[**Download Reader**](#download-reader) · [**Explore the call map →**](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html#en) · [Download source](https://github.com/Imranqsl212/ReverseMaxxing/archive/refs/heads/main.zip) · [Studio requirements](docs/BUILD.md) · [Documentation](docs/README.md)
+[**Download Studio**](#download-studio) · [**Download Reader**](#download-reader) · [**Explore the call map →**](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html#en) · [Download source](https://github.com/Imranqsl212/ReverseMaxxing/archive/refs/heads/main.zip) · [Documentation](docs/README.md)
 
 <a href="LICENSE"><img alt="License — MIT" src="assets/license.png" height="25"></a> <a href="docs/PLATFORMS.md"><img alt="Reader — Go 1.26.4" src="assets/edition.png" height="25"></a> <a href="https://github.com/Imranqsl212/ReverseMaxxing/actions/workflows/portable.yml"><img alt="Reader build and browser tests" src="https://github.com/Imranqsl212/ReverseMaxxing/actions/workflows/portable.yml/badge.svg?branch=main"></a>
 
@@ -11,6 +11,12 @@ English · [Русский](README.ru.md) · [简体中文](README.zh-CN.md) · 
 [![Studio on macOS showing the function list, pseudocode, comparison with known C and disassembly of a bundled ELF](assets/studio.gif)](assets/studio.png)
 
 **Studio for macOS** provides disassembly and decompilation. **Reader for Windows, Linux and macOS** inspects file structure and symbols, and lets you annotate addresses. The browser demo opens a sample map without uploading a binary.
+
+## Download Studio
+
+[![Studio setup for macOS on Apple Silicon (ZIP)](assets/studio-setup.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-rc.1/ReverseMaxxing-Studio-macOS-arm64-Setup.zip)
+
+**macOS 14+ · Apple Silicon**. Install Apple Command Line Tools first. During one-time setup, your Mac downloads dependencies directly from their providers and builds Studio locally. Apple has not notarized this release. [Setup instructions and checksums](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-rc.1)
 
 ## Download Reader
 
@@ -35,7 +41,7 @@ A function name, a selected address and the reasoning behind a note belong toget
 | Bookmark, rename and annotate addresses | Yes | Yes |
 | Exchange project copies or review selected notes | Yes | Yes |
 | Ask about selected code | Optional model after review | — |
-| Work offline | Yes | Yes |
+| Work offline | Yes, after setup | Yes |
 
 Studio uses Ghidra and LIEF. Generated pseudocode is an interpretation of machine code. Recovered names, types and calls may be incomplete. The original source comparison is available for matching bundled examples.
 
@@ -53,7 +59,7 @@ Studio uses Ghidra and LIEF. Generated pseudocode is an interpretation of machin
 
 Reader opens your installed browser on loopback. Keep its session URL private. The [release checks](https://github.com/Imranqsl212/ReverseMaxxing/actions/runs/50803924009/attempts/2) built and exercised the extracted program in a browser on all six targets. These hosted tests cover the example workflows on the listed runners. They do not cover every OS version or desktop configuration. Check [platform requirements](docs/PLATFORMS.md) and [package status](docs/DOWNLOADS.md) before installing.
 
-**Studio** runs on Apple Silicon with macOS 14 or later. The public [build guide](docs/BUILD.md) covers the additional inputs required. The Studio app and its runtime kits are outside this release.
+**Studio** runs on Apple Silicon with macOS 14 or later. See the [setup guide](docs/DOWNLOADS.md#studio-setup) or the [source build instructions](docs/BUILD.md).
 
 ### Inspect a local file
 

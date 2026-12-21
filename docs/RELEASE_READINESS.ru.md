@@ -1,6 +1,6 @@
 # Что проверено в ReverseMaxxing 2.0.0 RC 1
 
-[Скачать Reader](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/v2.0.0-rc.1) · [Установка](DOWNLOADS.md) · [Переход с 1.5](MIGRATION.md) · [Исходники](../README.ru.md)
+[Установить Studio](DOWNLOADS.md#studio-setup) · [Скачать Reader](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/v2.0.0-rc.1) · [Установка](DOWNLOADS.md) · [Переход с 1.5](MIGRATION.md) · [Исходники](../README.ru.md)
 
 В [GitHub Releases](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/v2.0.0-rc.1) доступны шесть ZIP-архивов Reader 2.0.0 RC 1, сборка 19. Для каждой из трёх систем есть версии x64 и ARM64. Сверьте [SHA-256](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/SHA256SUMS) перед запуском. У сборок нет подтверждённой подписи издателя. Для Studio опубликован исходный код. Само приложение и комплекты зависимостей остались локальными.
 

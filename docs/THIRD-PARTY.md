@@ -4,6 +4,12 @@
 
 The [MIT license](../LICENSE) covers the owner's contributions, including the authorized project-storage code adapted from 1.5. Third-party files keep their terms. Treat **Studio and its two input kits as local review artifacts**. The browser demo and Reader can be built without them. No model weights, provider keys or saved projects are required.
 
+## Studio setup for Apple Silicon
+
+The [public installer](../tools/studio/README.md) includes the native arm64 executable, the local service, the interface and the project examples. React, React DOM and Scheduler retain their MIT texts. The two WOFF2 subsets retain their OFL notices. The installer excludes the assembled Java, Python, Ghidra and WebAssembly trees, compiled Ghidra helper and both offline input kits. [Vendor URLs and SHA-256 values](../tools/studio/downloads.json) describe what is fetched separately during setup.
+
+The original editor lock labels the LLVM 8.0.1 license as `clang-LICENSE`. Setup retrieves those exact bytes from LLVM and adds the distinct Clang text under `licenses/clang-8.0.1-LICENSE`. The installer preserves the recorded runtime hashes. The assembled application is for local use. See the review items below before redistributing a full copy.
+
 ## Which files travel together?
 
 | Delivery | Actual external content | Where to check |

@@ -40,6 +40,7 @@ assets/playground.png
 assets/pseudocode.png
 assets/reader.png
 assets/receipt-map.png
+assets/studio-setup.svg
 assets/studio.gif
 assets/studio.png
 docs/AI_CONTEXT.md
@@ -283,6 +284,7 @@ tools/mac/sbom.py
 tools/mac/test_build.py
 tools/mac/test_dependencies.py
 tools/mac/test_sbom.py
+tools/mac/test_studio_setup.py
 tools/map.test.mjs
 tools/package_source.py
 tools/pipeline-ui.cjs
@@ -301,6 +303,12 @@ tools/site.test.mjs
 tools/source-files.txt
 tools/studio-layout.test.mjs
 tools/studio-ui.cjs
+tools/studio/Install.command
+tools/studio/README.md
+tools/studio/assemble.py
+tools/studio/downloads.json
+tools/studio/package.py
+tools/studio/setup.py
 tools/test_public_check.py
 tools/transfer-fixture.mjs
 tools/transfer_test.py

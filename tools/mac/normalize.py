@@ -22,7 +22,7 @@ def normalize_records(packages):
             record.write_text(output.getvalue(),encoding='utf-8')
 
 
-def normalize_python(runtime):
+def normalize_python(runtime, *, standalone=False):
     config = runtime/'lib/python3.12/_sysconfigdata__darwin_darwin.py'
     content = config.read_text()
     marker = '/opt/reversemaxxing/python'
@@ -30,7 +30,11 @@ def normalize_python(runtime):
         tree = ast.parse(content)
         values = ast.literal_eval(tree.body[0].value)
         prefix = values['prefix']
-        if not prefix.startswith('/') or 'cpython-3.12' not in prefix:
+        # The hash-pinned standalone archive has not been relocated by uv.
+        if standalone:
+            if prefix != '/install' or values['exec_prefix'] != prefix:
+                raise ValueError('Unexpected standalone Python prefix')
+        elif not prefix.startswith('/') or 'cpython-3.12' not in prefix:
             raise ValueError('Unexpected Python sysconfig prefix')
         config.write_text(content.replace(prefix,marker) + '''
 # The application may move after installation.

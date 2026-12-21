@@ -25,6 +25,7 @@ Save documents and quit the older version. Keep both the earlier application and
 | `ReverseMaxxing-Reader-source.zip` | Separate Reader tree, teaching material, tests, licenses and build instructions. |
 | `ReverseMaxxing-site.zip` | Standalone site, demo, media and notices. Extract the entire folder. |
 | Reader ZIPs | See [system requirements and observed test coverage](PLATFORMS.md). Experimental targets require a matching native session. |
+| [Studio setup for macOS arm64](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-rc.1) | Native Studio interface and [local assembly scripts](../tools/studio/README.md). Requires macOS 14+, Apple Silicon, Apple Command Line Tools and internet access for the initial downloads. |
 | `ReverseMaxxing-macOS-arm64.zip` | Local Studio evaluation. Ad hoc signature, no notarization. Runtime notices and corresponding source remain under review. |
 | `ReverseMaxxing-macOS-inputs.zip` and `ReverseMaxxing-editor-inputs.zip` | Separate offline build dependencies. Keep outside the public tree and end-user downloads. |
 
