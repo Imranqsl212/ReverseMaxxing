@@ -58,7 +58,19 @@ def _sqlite_cancel():
 def _identity(info):
     # Exclude atime, which can change on a normal read.
     return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns,
-            info.st_ctime_ns, info.st_mode)
+            info.st_mode, getattr(info, "st_birthtime_ns", None), info.st_ctime_ns)
+
+
+def _opened_identity(stream, expected):
+    opened = _identity(os.fstat(stream.fileno()))
+    if opened == expected:
+        return opened
+    # Windows CPython 3.12 may expose creation time as lstat's legacy
+    # ctime while fstat returns the actual change time. Require matching
+    # creation times and every other field, then track each clock separately.
+    if os.name == "nt" and expected[-1] == expected[-2] and opened[:-1] == expected[:-1]:
+        return opened
+    raise ValueError(CHANGED)
 
 
 def _stamp(path, directory=False, error=CHANGED):
@@ -126,8 +138,7 @@ def _copy_file(source, target, expected, stream=None):
     _checkpoint()
     digest = sha256()
     with nullcontext(stream) if stream is not None else _reader(source) as reader:
-        if _identity(os.fstat(reader.fileno())) != expected:
-            raise ValueError(CHANGED)
+        opened = _opened_identity(reader, expected)
         with target.open("xb") as output:
             target.chmod(0o600)
             left = expected[2]
@@ -140,7 +151,7 @@ def _copy_file(source, target, expected, stream=None):
                 if output.write(chunk) != len(chunk):
                     raise ValueError("Incomplete file copy")
                 left -= len(chunk)
-            if reader.read(1) or _identity(os.fstat(reader.fileno())) != expected:
+            if reader.read(1) or _identity(os.fstat(reader.fileno())) != opened:
                 raise ValueError(CHANGED)
             output.flush()
             os.fsync(output.fileno())
@@ -154,8 +165,7 @@ def _verify_file(path, size, digest):
         raise ValueError("Incomplete file copy")
     actual = sha256()
     with _reader(path) as stream:
-        if _identity(os.fstat(stream.fileno())) != stamp:
-            raise ValueError(CHANGED)
+        opened = _opened_identity(stream, stamp)
         left = size
         while left:
             _checkpoint()
@@ -164,7 +174,7 @@ def _verify_file(path, size, digest):
                 raise ValueError("Incomplete file copy")
             actual.update(chunk)
             left -= len(chunk)
-        if stream.read(1) or _identity(os.fstat(stream.fileno())) != stamp:
+        if stream.read(1) or _identity(os.fstat(stream.fileno())) != opened:
             raise ValueError(CHANGED)
     if _stamp(path) != stamp:
         raise ValueError(CHANGED)

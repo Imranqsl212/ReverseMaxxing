@@ -63,6 +63,35 @@ class Migration(unittest.TestCase):
     def cli(self):
         return [sys.executable, "-IBS", str(HELPER), str(self.source), str(self.target)]
 
+    def test_windows_path_and_handle_times_match_without_masking_changes(self):
+        # CPython 3.12 on Windows exposes creation time as path ctime but
+        # may report change time for the same file's open descriptor.
+        fields = dict(st_dev=1, st_ino=2, st_size=2, st_mtime_ns=40,
+                      st_birthtime_ns=10, st_ctime_ns=10, st_mode=0o100600)
+        def info(**changes):
+            return SimpleNamespace(**(fields | changes))
+
+        target = self.target / "copy"
+        self.target.mkdir()
+        real_fstat = os.fstat
+        for offset, change in enumerate(({}, {"st_ctime_ns": 31}, {"st_birthtime_ns": 11},
+                                         {"st_ino": 9}, {"st_mtime_ns": 41})):
+            with self.subTest(change=change):
+                with self.workspace.open("rb") as stream:
+                    initial = info(st_ctime_ns=30)
+                    final = info(**({"st_ctime_ns": 30} | change))
+                    stats = iter([initial, final])
+                    def handle_stat(fd):
+                        return next(stats) if fd == stream.fileno() else real_fstat(fd)
+                    with patch.object(os, "name", "nt"), patch.object(os, "fstat", handle_stat):
+                        expected = MIGRATION["_identity"](info())
+                        args = self.workspace, target.with_suffix(f".{offset}"), expected, stream
+                        if change:
+                            with self.assertRaisesRegex(ValueError, "changed"):
+                                MIGRATION["_copy_file"](*args)
+                        else:
+                            self.assertEqual(MIGRATION["_copy_file"](*args), sha256(b"{}").hexdigest())
+
     def test_preserve_history_cache_and_independent_files(self):
         original = self.db.read_bytes()
         self.assertEqual(copy_library(self.source, self.target), 1)

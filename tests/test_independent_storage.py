@@ -168,6 +168,36 @@ class Library(unittest.TestCase):
         self.assertIn(self.store.cached(FILE_HASH, "result")["id"], records)
         self.assertEqual(list((self.directory / "artifacts").iterdir()), [self.store.path(records[0])])
 
+    def test_cache_replace_retries_windows_contention_and_preserves_last_result(self):
+        self.store.cache(FILE_HASH, "result", {"id": "old"})
+        target = self.store.cache_path(FILE_HASH, "result")
+        replace = Path.replace
+        drafts = []
+
+        def contested(draft, destination):
+            drafts.append(draft)
+            self.assertEqual(destination, target)
+            self.assertEqual(self.store.cached(FILE_HASH, "result"), {"id": "old"})
+            if len(drafts) <= 2:
+                error = PermissionError("competing open handle")
+                error.winerror = (5, 32)[len(drafts) - 1]
+                raise error
+            return replace(draft, destination)
+
+        with patch.object(Path, "replace", contested):
+            self.store.cache(FILE_HASH, "result", {"id": "new"})
+        self.assertEqual(len(drafts), 3)
+        self.assertEqual(len(set(drafts)), 1)
+        for code in (5, None):
+            error = PermissionError("denied")
+            error.winerror = code
+            with self.subTest(code=code), patch.object(Path, "replace", side_effect=error) as attempt:
+                with self.assertRaises(PermissionError):
+                    self.store.cache(FILE_HASH, "result", {"id": "lost"})
+                self.assertEqual(attempt.call_count, 4 if code else 1)
+                self.assertEqual(self.store.cached(FILE_HASH, "result"), {"id": "new"})
+                self.assertEqual(list(target.parent.iterdir()), [target])
+
     def test_import_v1_defaults_and_private_export_boundary(self):
         item = file_entry()
         v1 = {**document(item), "format": "rmx-portable-project-v1"}

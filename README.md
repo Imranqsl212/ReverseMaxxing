@@ -32,7 +32,7 @@ Different intermediate values can produce the same answer. Open **Original C** t
 | Linux, x64 or ARM64 | `python3 portable/release_test.py` | `./ReverseMaxxing` |
 | Windows, x64 or ARM64 | `python portable/release_test.py` | `ReverseMaxxing.exe` |
 
-Reader opens your installed browser on loopback. Keep its session URL private. Apple Silicon has native UI coverage. Intel Mac testing used Rosetta. Linux service tests ran in a guest. Windows cross-builds need native confirmation. Check [platform requirements](docs/PLATFORMS.md) and [package status](docs/DOWNLOADS.md) before installing.
+Reader opens your installed browser on loopback. Keep its session URL private. The [first public Reader checks](https://github.com/Imranqsl212/ReverseMaxxing/actions/runs/50781393602) built and exercised the extracted program in a browser on all six targets. These hosted tests cover the example workflows on the listed runners. They do not cover every OS version or desktop configuration. Check [platform requirements](docs/PLATFORMS.md) and [package status](docs/DOWNLOADS.md) before installing.
 
 **Studio** is a separate macOS 14+ Apple Silicon evaluation app. Building it requires [additional inputs](docs/BUILD.md). This source release includes no prebuilt desktop apps, Apple notarization or Studio runtime kits.
 

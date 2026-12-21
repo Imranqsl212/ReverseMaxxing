@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
-"""Self-contained tests for the installed resource reader. No Mac tools or downloads."""
+"""Portable metadata tests and POSIX integration checks for the Studio resource tree."""
+import hashlib
 import importlib.util
 import os
 from pathlib import Path
@@ -13,6 +14,9 @@ SPEC = importlib.util.spec_from_file_location("installed_components", SOURCE)
 components = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(components)
 
+CAN_SCAN = os.name == "posix" and hasattr(os, "fwalk")
+requires_scan = unittest.skipUnless(CAN_SCAN, "Studio bundle scanning needs POSIX file descriptors and execute bits")
+
 
 class Kit(unittest.TestCase):
     def setUp(self):
@@ -23,8 +27,9 @@ class Kit(unittest.TestCase):
         for paths in components.REQUIRED.values():
             for name in paths:
                 self.write(name)
-        for name in components.EXECUTABLES:
-            (self.root/name).chmod(0o755)
+        if os.name == "posix":
+            for name in components.EXECUTABLES:
+                (self.root/name).chmod(0o755)
         self.write("packages/lief-0.16.6.dist-info/METADATA", "Name: lief\nVersion: 0.16.6\n")
         self.write("packages/pyghidra-3.1.0.dist-info/METADATA", "Name: PyGhidra\nVersion: 3.1.0\n")
         self.write(components.REQUIRED["ghidra"][0], "application.version=12.1.4\n")
@@ -45,7 +50,18 @@ class Kit(unittest.TestCase):
         return file
 
     def create(self):
-        files = components.scan(self.root)
+        if CAN_SCAN:
+            files = components.scan(self.root)
+        else:
+            # A catalog describing Mac files can still be parsed on Windows.
+            # Never use this fixture to replace the installed-tree scanner.
+            files = {}
+            for path in self.root.rglob("*"):
+                if path.is_file() and path != self.manifest:
+                    name = path.relative_to(self.root).as_posix()
+                    data = path.read_bytes()
+                    files[name] = dict(kind="executable" if name in components.EXECUTABLES else "file",
+                                       size=len(data), sha256=hashlib.sha256(data).hexdigest())
         locks = dict.fromkeys(("package-lock.json","package.json","inputs.lock.json","requirements.txt",
                                "snapshot","snapshot_tree"),"a"*64)
         locks["editor.lock.json"] = files["licenses/editor/editor.lock.json"]["sha256"]
@@ -54,6 +70,7 @@ class Kit(unittest.TestCase):
         catalog = dict(schema=components.SCHEMA, application=components.application(self.root),
                        files=files, locks=locks, dependencies=[row])
         self.seal(catalog)
+        components.validate(catalog)
         return catalog
 
     def seal(self, data):
@@ -74,7 +91,13 @@ class Kit(unittest.TestCase):
         self.assertEqual({r["id"]:r["version"] for r in report}, {
             "python":"3.12.15", "java":"21.0.12.1", "ghidra":"12.1.4", "studio":"2.0.0",
             "react":"19.2.4", "pyghidra":"3.1.0", "lief":"0.16.6", "wasi":"0.10.3"})
-        self.assertTrue(all(r["installed"] and r["capabilities"] and (self.root/r["path"]).is_file() for r in report))
+        for row in report:
+            # Windows cannot set the executable bits on the Mac launchers.
+            missing = [] if os.name == "posix" else [p for p in row["paths"] if p in components.EXECUTABLES]
+            self.assertEqual(row["missing"], missing)
+            self.assertEqual(row["installed"], not missing)
+            self.assertEqual(bool(row["capabilities"]), not missing)
+            self.assertTrue((self.root/row["path"]).is_file())
         self.assertNotIn(str(self.directory),str(report))
 
     def test_minified_react_requires_matching_renderer_and_export(self):
@@ -96,6 +119,7 @@ class Kit(unittest.TestCase):
         self.assertIsNone(report["react"]["version"])
         self.assertIn("jre/lib/server/libjvm.dylib",report["java"]["missing"])
 
+    @requires_scan
     def test_verify_every_file_and_recheck_after_mutation(self):
         self.write("more/module-extra.js")
         catalog = self.create()
@@ -117,6 +141,7 @@ class Kit(unittest.TestCase):
                 (self.root/name).write_bytes(value)
         self.check("verified")
 
+    @requires_scan
     def test_missing_permissions_extra_and_wrong_build(self):
         self.create()
         self.version("19")
@@ -130,7 +155,8 @@ class Kit(unittest.TestCase):
     def test_truncated_plist_is_not_an_internal_server_error(self):
         self.create()
         (self.root.parent/"Info.plist").write_bytes(b"<plist>")
-        self.assertEqual(self.check("mismatch")["issues"][0]["reason"],"version")
+        if CAN_SCAN:
+            self.assertEqual(self.check("mismatch")["issues"][0]["reason"],"version")
         self.assertFalse(next(x for x in components.report(self.root) if x["id"]=="studio")["available"])
 
     def test_no_empty_success_on_corrupt_or_unavailable_manifest(self):
@@ -157,6 +183,7 @@ class Kit(unittest.TestCase):
         self.seal(catalog)
         self.check("invalid_manifest")
 
+    @requires_scan
     def test_links_are_checked_as_links_without_opening_external_targets(self):
         alias = self.root/"web/terms"
         alias.symlink_to("../LICENSE")
@@ -174,6 +201,7 @@ class Kit(unittest.TestCase):
         self.manifest.symlink_to("../Info.plist")
         self.check("invalid_manifest")
 
+    @requires_scan
     def test_unexpected_device_is_not_read_and_issue_list_is_bounded(self):
         self.create()
         os.mkfifo(self.root/"pipe")
@@ -184,10 +212,11 @@ class Kit(unittest.TestCase):
         self.assertEqual(len(result["issues"]),components.MAX_ISSUES)
 
     def test_busy_without_concurrent_duplicate_pass(self):
-        self.create()
+        if CAN_SCAN:
+            self.create()
         with components._CHECK:
             self.check("busy")
-        self.check("verified")
+        self.check("verified" if CAN_SCAN else "missing_manifest")
 
     def test_failed_directory_read_never_reports_verification(self):
         self.create()

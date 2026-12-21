@@ -4,6 +4,8 @@
 
 Use the root of an extracted source ZIP. All stateful tests below require independent test folders and generated data. Use no personal projects, provider accounts or credentials. Keep screenshots and raw logs out of the public tree. A configured CI job is not evidence of a completed run.
 
+The service suite runs on macOS, Linux and Windows. Studio bundle traversal requires POSIX directory descriptors and executable bits. Windows validates the catalog with a synthetic fixture and exercises the portable metadata checks. The migration suite also compares file creation and change times while a handle is open. Reader has a separate six-target [CI workflow](../.github/workflows/portable.yml).
+
 ## Offline smoke checks
 
 Use Node.js 22+ for the first two checks. The full Node test suite also runs the site packager, which needs Python 3.11+ as `python3`. When a C compiler is installed, the tests additionally compare the classroom models with the original C programs. Check the skip count. The source inventory uses Python 3.12+.

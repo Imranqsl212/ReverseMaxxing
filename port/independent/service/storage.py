@@ -270,5 +270,15 @@ class Store(Library15):
         target = self.cache_path(digest, key, for_write=True)
         content = _encode(value).encode()
         with _staged_file(target.parent, content) as draft:
+            # A competing handle can briefly block replacement on Windows.
+            # Retry only publication, keeping the last complete result visible.
+            for delay in (0.01, 0.03, 0.09):
+                try:
+                    draft.replace(target)
+                    return
+                except PermissionError as error:
+                    if getattr(error, "winerror", None) not in (5, 32):
+                        raise
+                    time.sleep(delay)
             draft.replace(target)
 

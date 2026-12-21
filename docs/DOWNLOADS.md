@@ -16,11 +16,11 @@ Choose by the OS and processor that will **run the app**. Never mix files from d
 | --- | --- | --- |
 | Studio for Apple Silicon | `ReverseMaxxing-macOS-arm64.zip` | macOS 14+. Local evaluation only. Java, Python and Ghidra are bundled. [Distribution review](THIRD-PARTY.md) remains open. |
 | Reader for Apple Silicon | `ReverseMaxxing-Reader-macOS-arm64.zip` | macOS 12+. Tested on Apple Silicon. |
-| Reader for Intel Mac | `ReverseMaxxing-Reader-macOS-x64.zip` | macOS 12+. Experimental, tested under Rosetta. |
-| Reader for Windows | `ReverseMaxxing-Windows-x64.zip` or `ReverseMaxxing-Windows-arm64.zip` | Windows 10 / Server 2016 or later. Cross-built, native testing pending. |
-| Reader for Linux | `ReverseMaxxing-Linux-x64.zip` or `ReverseMaxxing-Linux-arm64.zip` | Kernel 3.2+ and a desktop with a browser. Experimental. A Linux guest covers the service, with translation on x64. |
+| Reader for Intel Mac | `ReverseMaxxing-Reader-macOS-x64.zip` | macOS 12+. Experimental. Tested via Rosetta and on a hosted Intel runner. |
+| Reader for Windows | `ReverseMaxxing-Windows-x64.zip` or `ReverseMaxxing-Windows-arm64.zip` | Windows 10 / Server 2016 or later. Experimental. Hosted tests on Windows Server 2025 x64 and Windows 11 ARM64. |
+| Reader for Linux | `ReverseMaxxing-Linux-x64.zip` or `ReverseMaxxing-Linux-arm64.zip` | Kernel 3.2+ and a desktop with a browser. Experimental. Hosted tests on Ubuntu 24.04 x64 and ARM64. |
 
-Reader needs a current JavaScript browser. Its required OS may be newer than the minimum for the Go host. It uses a private loopback address for a single local session. Read the [edition matrix](../README.md#choose-a-workspace) before choosing. Only Studio provides local decompilation, conversation history and optional AI providers.
+[Reader CI for the initial source revision](https://github.com/Imranqsl212/ReverseMaxxing/actions/runs/50781393602) covers repeat builds and browser automation on six runners. Consult the [latest runs](https://github.com/Imranqsl212/ReverseMaxxing/actions/workflows/portable.yml) when testing a different revision. Reader needs a current JavaScript browser. Its required OS may be newer than the minimum for the Go host. It uses a private loopback address for a single local session. Read the [edition matrix](../README.md#choose-a-workspace) before choosing. Only Studio provides local decompilation, conversation history and optional AI providers.
 
 ### Verify before opening
 
