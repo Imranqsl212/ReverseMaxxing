@@ -1,14 +1,26 @@
-# ReverseMaxxing in a browser
+# ReverseMaxxing · Local reverse engineering workbench
 
-Open [index.html](index.html) or jump straight to [Pixel Lab](demo/index.html).
+Inspect PE, ELF and Mach-O files locally. [Studio](media/studio.png) for Apple Silicon Macs provides disassembly, function graphs and Ghidra pseudocode. AI assistance is optional. Reader lets you inspect sections and available symbols, bookmark addresses and exchange project notes on Windows, Linux and macOS.
+
+[Compare the editions](index.html#editions) for build requirements and limitations. Reader can be built from source. Studio requires two separate runtime kits. This website package contains the map viewer and Pixel Lab only.
+
+## Open the browser demo
+
+Open [index.html](index.html) or go directly to the [map viewer](demo/index.html#en).
 The browser edition works from a local folder. Keep the extracted folders together.
 On the hosted page, use **Download demo** to keep the self-contained HTML file. If you already have the entire folder, choose **Open offline demo**. Its Pixel Lab and receipt map work without a server.
+
+## Explore the call map
+
+Open [the receipt map](demo/index.html#en). Start at four items costing 225 cents each and increase the quantity to five. Select **shipping**. The discounted net rises from 800 to 1,025 cents, so delivery drops from 45 cents to zero. Including packing, the total moves from 857 to 1,040 cents.
+
+Bring an existing ReverseMaxxing map with **Open map**. The viewer accepts an `rmx-map-v1` JSON file up to 16 MiB. It reads names, addresses and calls for display. The C teaching example stays separate from imported maps. This edition has no binary loader, decompiler or AI provider.
 
 ## Try the challenge
 
 [Will the sky get brighter?](index.html#challenge) Predict the result of increasing the green channel by one. Compare the two sums and try a second increase. Use **Copy challenge link** to invite someone else to start at the first question. The button copies the public Pages address even if you are using a local copy. If clipboard access is unavailable, select the link and copy it manually.
 
-## Try the filter
+## Try the [Pixel Lab filter](demo/index.html)
 
 1. Leave the sky selected. Set green to 131, keeping red at 240 and blue at 75.
 2. Predict the brightness and choose **Check**. The weighted sum is 1,581. Integer division by 10 keeps 158.
@@ -19,12 +31,6 @@ On the hosted page, use **Download demo** to keep the self-contained HTML file. 
 7. Try **Two-tone** with both numbers set to 128. The result is white (255) because equality passes the cutoff. One compiler operation has no source line. The lesson leaves that operation unmapped.
 
 The [silent video](media/walkthrough.mp4) covers the sky, prediction, comparison and integer division in 28 seconds. Its chapter controls on the [home page](index.html#video) double as text instructions.
-
-## Change an order
-
-Open [the receipt map](demo/index.html#en). Start at four items costing 225 cents each and increase the quantity to five. Select **shipping**. The discounted net rises from 800 to 1,025 cents, so delivery drops from 45 cents to zero. Including packing, the total moves from 857 to 1,040 cents.
-
-Bring an existing ReverseMaxxing map with **Open map**. The viewer accepts an `rmx-map-v1` JSON file up to 16 MiB. It reads names, addresses and calls for display. The C teaching example stays separate from imported maps. This edition has no binary loader, decompiler or AI provider.
 
 ## Run a static copy
 
@@ -38,7 +44,9 @@ Then open http://127.0.0.1:8080/ in a modern browser with JavaScript enabled. St
 
 ## По-русски
 
-Откройте [главную страницу](index.html?lang=ru), решите [задачу](index.html?lang=ru#challenge) или откройте [урок](demo/index.html#lab-ru) и [карту](demo/index.html#ru) по прямой ссылке. Для первого примера выберите небо, измените зелёный канал на 131, введите 158 и проверьте прогноз. Сравните шаг деления с исходным кодом и снимком компилятора. Для сохранения используйте **Отчёт .md**. На карте увеличьте количество товаров до пяти и выберите **shipping**. Из-за бесплатной доставки итог вырастет лишь на 183 цента.
+ReverseMaxxing — локальная среда для реверс-инжиниринга. Reader показывает секции и символы в файлах PE, ELF и Mach-O. Дизассемблирование и псевдокод доступны в Studio на Mac с Apple Silicon. Для Studio нужны отдельные наборы зависимостей.
+
+В браузере доступны [карта вызовов](demo/index.html#ru) и [Pixel Lab](demo/index.html#lab-ru). На [главной странице](index.html?lang=ru) можно сравнить версии и решить [задачу](index.html?lang=ru#challenge). Для первого примера выберите небо, измените зелёный канал на 131, введите 158 и проверьте прогноз. Сравните шаг деления с исходным кодом и снимком компилятора. Для сохранения используйте **Отчёт .md**. На карте увеличьте количество товаров до пяти и выберите **shipping**. Из-за бесплатной доставки итог вырастет лишь на 183 цента.
 
 ## Credits
 

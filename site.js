@@ -21,7 +21,7 @@
       label.dataset.ru = demo ? 'Открыть демо' : 'Открыть MP4'
       link.removeAttribute('download')
       link.dataset.local = ''
-      if (demo) link.dataset.lesson = 'lab'
+      if (demo) link.dataset.lesson = 'map'
     }
   }
   const copy = all('[data-ru]').map(el => [el, el.textContent])
@@ -53,7 +53,7 @@
   function setLanguage(lang) {
     const ru = lang === 'ru'
     html.lang = lang
-    document.title = ru ? 'ReverseMaxxing · Измени пиксель. Пройди по коду.' : initialTitle
+    document.title = ru ? 'ReverseMaxxing · Локальная среда для реверс-инжиниринга' : initialTitle
     locale.textContent = ru ? 'EN' : 'RU'
     locale.title = ru ? 'English' : 'Русский'
     locale.lang = ru ? 'en' : 'ru'

@@ -1,6 +1,6 @@
 # Browser demo privacy
 
-This page describes the ReverseMaxxing static site and its browser examples. Studio and Reader have separate storage and project features.
+This page describes the ReverseMaxxing static site and its browser examples. The browser demo contains the map viewer and Pixel Lab. Desktop files and projects stay separate from this site. Reader runs on your computer and uses a private local browser address. Studio can run locally. If you choose a remote AI provider in Studio, review what you send and the provider’s data policy.
 
 ## What leaves your computer
 
@@ -26,7 +26,7 @@ Saving takes a deliberate action. Files you download remain on disk until you re
 
 ## По-русски
 
-Страница и демо работают с локальными файлами. На сайте сервер получает обычные запросы браузера к странице, шрифтам и материалам, в том числе к видео при его запуске. В журнале сервера могут остаться IP-адрес, путь и выбранный язык. Пакет не содержит аналитики, рекламы и запросов к моделям ИИ.
+Демо включает карту и Pixel Lab. Сайт не получает проекты Reader или Studio. В Studio можно подключить удалённую модель по желанию. Перед отправкой проверяйте контекст и правила обработки данных провайдера. На сайте сервер получает обычные запросы браузера к странице, шрифтам и материалам, в том числе к видео при его запуске. В журнале сервера могут остаться IP-адрес, путь и выбранный язык. Пакет не содержит аналитики, рекламы и запросов к моделям ИИ.
 
 Ввод, прогнозы и выбранная карта JSON остаются в памяти вкладки. Демо не загружает эти данные на сервер, не запускает программы и не использует постоянное хранилище браузера. После перезагрузки урок начинается заново. Сам браузер может хранить историю, кеш страниц, снимки вкладок и загрузки.
 
