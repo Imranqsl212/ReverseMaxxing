@@ -188,9 +188,11 @@
   function currentSection() {
     pending = false
     const bottom = scrollY + innerHeight >= html.scrollHeight - 2
-    for (const [link, section] of sections) {
-      const {top,bottom:end} = section.getBoundingClientRect()
-      if (bottom ? section === sections.at(-1)[1] : top <= 16 && end > 16) link.setAttribute('aria-current','location')
+    // Build is inside Editions. The challenge and video belong to Pixel Lab.
+    const line = header.offsetHeight + 25
+    const current = bottom ? sections.at(-1) : sections.findLast(([,section]) => section.getBoundingClientRect().top <= line)
+    for (const [link] of sections) {
+      if (link === current?.[0]) link.setAttribute('aria-current','location')
       else link.removeAttribute('aria-current')
     }
   }
