@@ -188,7 +188,7 @@
   function currentSection() {
     pending = false
     const bottom = scrollY + innerHeight >= html.scrollHeight - 2
-    // Build is inside Editions. The challenge and video belong to Pixel Lab.
+    // Downloads sits inside Editions. The challenge and video belong to Pixel Lab.
     const line = header.offsetHeight + 25
     const current = bottom ? sections.at(-1) : sections.findLast(([,section]) => section.getBoundingClientRect().top <= line)
     for (const [link] of sections) {

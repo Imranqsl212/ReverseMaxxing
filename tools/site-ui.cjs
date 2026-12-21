@@ -13,6 +13,10 @@ const {chromium} = require(require.resolve('playwright-core',{paths:[join(__dirn
 const publicPage = 'https://imranqsl212.github.io/ReverseMaxxing/'
 const repo = 'https://github.com/Imranqsl212/ReverseMaxxing'
 const docs = ['docs/BUILD.md','docs/README.md','CONTRIBUTING.md']
+const release = repo+'/releases/tag/v2.0.0-rc.1'
+const files = repo+'/releases/download/v2.0.0-rc.1/'
+const readerPackages = ['Reader-macOS','Windows','Linux'].flatMap(system=>
+  ['arm64','x64'].map(arch=>files+'ReverseMaxxing-'+system+'-'+arch+'.zip'))
 const directory = process.env.RMX_SITE_DIR
 const local = pathToFileURL(resolve(directory || join(__dirname,'../docs/site'),'index.html')).href
 const shots = process.env.RMX_SHOTS
@@ -87,8 +91,10 @@ async function layout(page) {
   assert.deepEqual(await overflow(sample(page).locator('.pl-peek')),[])
   assert.equal(await page.evaluate(()=>document.fonts.check('16px RMXUI')&&document.fonts.check('16px RMXMono')),true)
   assert.equal(await page.locator('.nav__toggle').isVisible(), page.viewportSize().width<=760)
-  const action = await page.locator('.hero .btn--primary').boundingBox()
-  assert.ok(action.y + action.height <= page.viewportSize().height,'First action visible')
+  for (const action of await page.locator('.hero .btn').all()) {
+    const box = await action.boundingBox()
+    assert.ok(box.y + box.height <= page.viewportSize().height,'First actions visible')
+  }
 }
 async function previewLab(page) {
   const widget = sample(page)
@@ -182,7 +188,8 @@ async function links(page, source) {
     ...Array.from(document.querySelectorAll('[src],[href],[poster]')).flatMap(el=>['src','href','poster'].map(attr=>el.getAttribute(attr)).filter(Boolean)),
     document.querySelector('[property="og:image"]').content
   ])))
-  const explicitLinks = new Set([publicPage, repo, ...docs.map(name=>repo+'/blob/main/'+name)])
+  const explicitLinks = new Set([publicPage, repo, ...docs.map(name=>repo+'/blob/main/'+name),
+    release,files+'SHA256SUMS',...readerPackages])
   for (const name of docs) assert.ok(statSync(join(__dirname,'..',name)).isFile())
   for (const link of explicitLinks) assert.ok(refs.includes(link), 'Expected project destination '+link)
   for (const ref of refs) {
@@ -265,9 +272,30 @@ async function challenge(page,source,shot,width) {
 }
 
 async function faqAndDownloads(page) {
+  await page.locator('.hero [href="#downloads"]').click()
+  await page.waitForURL(url=>url.hash==='#downloads')
+  await page.waitForFunction(()=>document.activeElement.id==='downloads')
+  const packages=page.locator('#downloads .btn')
+  assert.equal(await packages.count(),6)
+  for(const language of ['en','ru']){
+    for(const item of await packages.all()){
+      const name=await item.getAttribute('aria-label')
+      const url=await item.getAttribute('href')
+      const [,system,arch]=url.match(/(macOS|Windows|Linux)-(arm64|x64)\.zip$/)
+      assert.ok(name.startsWith(language==='en'?'Download Reader':'Скачать Reader'))
+      assert.ok(name.includes(system)&&name.includes(await item.innerText())&&name.toLowerCase().includes(arch))
+      assert.ok((await item.boundingBox()).height>=44)
+    }
+    await page.locator('[data-locale]').click()
+  }
+  await page.locator('.nav .brand').click()
   // Exercise repository and document links as the user would, but stop at
   // click handling. No request reaches GitHub or a system document viewer.
   for (const link of await page.locator('a[href^="https://"],.legal a').all()) {
+    if(!await link.isVisible()){
+      assert.ok(await link.evaluate(el=>el.matches('.nav .actions a')))
+      continue
+    }
     const destination = await link.evaluate(el=>{
       window.clickedDestination = null
       el.addEventListener('click',event=>{
@@ -297,7 +325,7 @@ async function faqAndDownloads(page) {
   }
   if (page.url().startsWith('file:')) {
     const links=page.locator('a[data-local]')
-    assert.equal(await links.count(),3)
+    assert.equal(await links.count(),2)
     const home=page.url()
     for (const link of await links.all()) {
       if (!await link.isVisible()) continue
@@ -309,7 +337,7 @@ async function faqAndDownloads(page) {
     }
     return
   }
-  assert.equal(await page.locator('a[download]').count(),3)
+  assert.equal(await page.locator('a[download]').count(),2)
   for (const link of await page.locator('a[download]').all()) {
     if (!await link.isVisible()) continue
     const [download] = await Promise.all([page.waitForEvent('download'),link.click()])
@@ -340,7 +368,7 @@ async function menuAndPlayback(page) {
     })
     assert.ok(visible,'Header clears '+id+' title')
   }
-  for (const id of ['editions','build','map','pixel-lab','privacy']) {
+  for (const id of ['editions','downloads','map','pixel-lab','privacy']) {
     if (narrow) await toggle.click()
     const anchor = page.locator('#navigation [href="#'+id+'"]')
     await anchor.focus()
@@ -441,7 +469,9 @@ async function keyboardEntry(page,source) {
   await active('.hero [data-lesson]')
   await key('Tab')
   await active('.hero .btn--secondary')
-  for(const selector of ['.studio a','.editions a','.install a','#map [data-lesson]','#pixel-lab [data-lesson]']){
+  const downloadLinks=await page.locator('#downloads a').evaluateAll(list=>list.map(a=>'#downloads [href="'+a.href+'"]'))
+  for(const selector of ['.studio a','.editions a',...downloadLinks,
+    '.install a','#map [data-lesson]','#pixel-lab [data-lesson]']){
     await key('Tab')
     await active(selector)
   }
@@ -471,7 +501,7 @@ async function keyboardEntry(page,source) {
     await newDocument(page,source)
     await sample(page).locator('.pl-peek-split').waitFor()
     await page.evaluate(()=>document.fonts.ready)
-    for(let i=0;i<32;i++){
+    for(let i=0;i<32+downloadLinks.length;i++){
       await key('Tab')
       if(await page.evaluate(()=>document.activeElement?.tagName==='VIDEO'))break
     }
@@ -513,6 +543,12 @@ async function touchAndFallback(browser,source) {
       await page.evaluate(()=>document.fonts.ready)
       await page.screenshot({path:join(shots,'touch-375-ru.png'),scale:'css'})
     }
+    await touch('.nav__toggle')
+    await touch('#navigation [href="#downloads"]')
+    await page.waitForURL(url=>url.hash==='#downloads')
+    await page.waitForFunction(()=>Math.abs(document.getElementById('downloads').getBoundingClientRect().top-document.querySelector('.nav').offsetHeight-24)<2)
+    assert.equal(await page.locator('#downloads-title').innerText(),'Скачать Reader')
+    assert.equal(await page.locator('.nav__toggle').getAttribute('aria-expanded'),'false')
     await touch('.nav__toggle')
     await touch('#navigation [href="#pixel-lab"]')
     await page.waitForFunction(()=>Math.abs(document.getElementById('pixel-lab').getBoundingClientRect().top)<2)
@@ -578,7 +614,7 @@ async function exercise(browser,source,sizes) {
         await faqAndDownloads(page)
         await menuAndPlayback(page)
         await page.locator('.nav .brand').click()
-        for (const id of ['editions','build','map','pixel-lab','challenge','video','privacy']) {
+        for (const id of ['editions','downloads','build','map','pixel-lab','challenge','video','privacy']) {
           await page.evaluate(id=>document.getElementById(id).scrollIntoView(),id)
           await page.locator('img.receipt').evaluate(el=>el.decode())
           await shot(width+'-'+id)

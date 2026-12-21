@@ -7,7 +7,7 @@
   <meta name="referrer" content="no-referrer">
   <meta name="theme-color" content="#090b0a">
   <title>ReverseMaxxing · A local reverse engineering workbench</title>
-  <meta name="description" content="Inspect PE, ELF and Mach-O files locally with ReverseMaxxing. Follow function calls, compare disassembly with pseudocode in Studio, or build Reader from source.">
+  <meta name="description" content="Inspect PE, ELF and Mach-O files locally. Download ReverseMaxxing Reader for macOS, Windows or Linux. Compare disassembly with Ghidra pseudocode in Studio.">
   <link rel="canonical" href="https://imranqsl212.github.io/ReverseMaxxing/">
   <meta property="og:title" content="ReverseMaxxing · A local reverse engineering workbench">
   <meta property="og:type" content="website">
@@ -31,16 +31,16 @@
       <a class="brand" href="#top"><img width="31" height="24" alt="" src="media/mark.svg">ReverseMaxxing</a>
       <nav id="navigation" class="nav__links" aria-label="Main" data-label-ru="Навигация">
         <a href="#editions" data-ru="Версии">Editions</a>
-        <a href="#build" data-ru="Сборка Reader">Build Reader</a>
+        <a href="#downloads" data-ru="Скачать">Downloads</a>
         <a href="#map" data-ru="Карта вызовов">Call map</a>
         <a href="#pixel-lab">Pixel Lab</a>
         <a href="#privacy" data-ru="Вопросы">FAQ</a>
       </nav>
       <div class="actions">
         <button class="language" type="button" data-locale title="Русский" aria-label="Русский" hidden>RU</button>
-        <a class="btn btn--secondary" href="../demo/index.html" download="ReverseMaxxing-demo.html">
-          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
-          <span data-ru="Скачать демо">Download demo</span>
+        <a class="btn btn--secondary" href="https://github.com/Imranqsl212/ReverseMaxxing">
+          <span data-ru="Код на GitHub">View on GitHub</span>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m5 19 14-14M6 5h13v13"/></svg>
         </a>
         <button class="nav__toggle" type="button" aria-expanded="false" aria-controls="navigation" aria-label="Menu" data-label-ru="Меню" hidden>
           <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 8h18M3 16h18"/></svg>
@@ -58,9 +58,9 @@
             <a class="btn btn--primary" href="../demo/index.html#en" data-lesson="map"><span data-ru="Демо карты">Try the map demo</span>
               <svg class="m-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></svg>
             </a>
-            <a class="btn btn--secondary" href="https://github.com/Imranqsl212/ReverseMaxxing">
-              <span data-ru="Код на GitHub">View on GitHub</span>
-              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m5 19 14-14M6 5h13v13"/></svg>
+            <a class="btn btn--secondary" href="#downloads">
+              <span data-ru="Скачать Reader">Download Reader</span>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
             </a>
           </div>
           <p class="hero__note" data-ru="В браузере доступны только карта и Pixel Lab. Установка не нужна.">The browser demo includes only the map and Pixel Lab. No installation required.</p>
@@ -80,20 +80,20 @@
       <div class="wrap">
         <div class="section-head">
           <h2 id="editions-title" data-ru="Выберите версию">Choose an edition</h2>
-          <p data-ru="В репозитории доступны исходники. Соберите Reader локально или откройте демо в браузере. Для Studio нужны отдельные наборы зависимостей. Готовые приложения в репозиторий не входят.">The repository contains source code. Build Reader locally or use the browser demo. Studio requires separate runtime kits. No desktop binaries are included.</p>
+          <p data-ru="Скачайте Reader для работы с файлами на своём компьютере или откройте демо в браузере. Для Studio доступны исходники. Для сборки нужны два отдельных комплекта зависимостей.">Download Reader to inspect files on your computer or try the browser demo. Studio is available as source code and requires two separate runtime kits to build.</p>
         </div>
         <div class="editions">
           <article>
             <h3><svg aria-hidden="true" viewBox="0 0 28 28"><rect x="2" y="4" width="24" height="17" rx="3"/><path d="M8 25h12m-6-4v4M10 9l-4 3 4 3m8-6 4 3-4 3m-5 1 2-8"/></svg>Studio</h3>
             <p class="platform">macOS 14+ · Apple Silicon</p>
             <div><p data-ru="Открывайте дизассемблированный код, псевдокод, P-code и графы потока управления. Сохраняйте заметки и закладки в локальной библиотеке проектов. ИИ подключается по желанию.">Inspect functions in disassembly, pseudocode, P-code and control flow graphs. Keep notes and bookmarks in a local project library. AI assistance is optional.</p>
-              <p data-ru="Ознакомительная сборка использует Ghidra. Нужны два набора зависимостей. Нотариального заверения Apple нет.">The evaluation build uses Ghidra and requires two runtime kits. It has no Apple notarization.</p></div>
+              <p data-ru="Локальная сборка использует Ghidra. Нотариального заверения Apple нет.">The local build uses Ghidra and has no Apple notarization.</p></div>
           </article>
           <article>
             <h3><svg aria-hidden="true" viewBox="0 0 28 28"><path d="M14 7c-4-2-7-2-12-2v17c5 0 8 0 12 2 4-2 7-2 12-2V5c-5 0-8 0-12 2Zm0 0v17M6 10l4 .5m-4 4 4 .5M18 11l4-.5m-4 4 4-.5"/></svg>Reader</h3>
             <p class="platform">Windows · Linux · macOS</p>
             <div><p data-ru="Просматривайте секции и доступные символы в PE, ELF и Mach-O для одной архитектуры. Ставьте закладки по адресам и обменивайтесь заметками со Studio.">Inspect sections and available symbols in PE, ELF and single-architecture Mach-O files. Bookmark addresses and exchange project notes with Studio.</p>
-              <p data-ru="Сборки для проверки без подтверждённой подписи издателя. Версии для Windows, Linux и Intel Mac экспериментальные.">Evaluation builds have no verified publisher signature. Windows, Linux and Intel Mac builds are experimental.</p></div>
+              <p data-ru="Версии для Windows, Linux и Intel Mac экспериментальные.">Windows, Linux and Intel Mac builds are experimental.</p></div>
           </article>
           <article>
             <h3><svg aria-hidden="true" viewBox="0 0 28 28"><rect x="2" y="4" width="24" height="20" rx="3"/><path d="M2 10h24M6 7h.1m3 0h.1M7 15h8m-8 4h14"/></svg><span data-ru="Браузер">Browser</span></h3>
@@ -103,8 +103,37 @@
               <a class="link" href="../demo/index.html" download="ReverseMaxxing-demo.html" data-ru="Скачать демо одним файлом HTML">Download the offline demo (HTML)</a></div>
           </article>
         </div>
+        <section id="downloads" class="downloads" aria-labelledby="downloads-title" tabindex="-1">
+          <div class="downloads__about">
+            <h3 id="downloads-title" data-ru="Скачать Reader">Download Reader</h3>
+            <p class="downloads__version" data-ru="2.0.0 RC 1 · Сборка 19 · ZIP">2.0.0 RC 1 · Build 19 · ZIP</p>
+            <p data-ru="Выберите архив для своей системы и процессора. Распакуйте его в новую папку. Reader откроется в установленном браузере.">Choose your system and processor. Extract the ZIP to a new folder. Reader opens in your installed browser.</p>
+            <p data-ru="Это предварительная версия без подтверждённой подписи издателя. Перед запуском проверьте контрольную сумму.">This release candidate has no verified publisher signature. Check the SHA-256 checksum before opening it.</p>
+          </div>
+          <div class="downloads__files">
+            <div class="downloads__platform">
+              <strong>macOS</strong>
+              <a class="btn btn--secondary" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Reader-macOS-arm64.zip" aria-label="Download Reader for macOS, Apple Silicon (ARM64), ZIP" data-label-ru="Скачать Reader для macOS, Apple Silicon (ARM64), ZIP">Apple Silicon<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></a>
+              <a class="btn btn--secondary" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Reader-macOS-x64.zip" aria-label="Download Reader for macOS, Intel (x64), ZIP" data-label-ru="Скачать Reader для macOS, Intel (x64), ZIP">Intel<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></a>
+            </div>
+            <div class="downloads__platform">
+              <strong>Windows</strong>
+              <a class="btn btn--secondary" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Windows-x64.zip" aria-label="Download Reader for Windows, x64, ZIP" data-label-ru="Скачать Reader для Windows, x64, ZIP">x64<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></a>
+              <a class="btn btn--secondary" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Windows-arm64.zip" aria-label="Download Reader for Windows, ARM64, ZIP" data-label-ru="Скачать Reader для Windows, ARM64, ZIP">ARM64<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></a>
+            </div>
+            <div class="downloads__platform">
+              <strong>Linux</strong>
+              <a class="btn btn--secondary" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Linux-x64.zip" aria-label="Download Reader for Linux, x64, ZIP" data-label-ru="Скачать Reader для Linux, x64, ZIP">x64<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></a>
+              <a class="btn btn--secondary" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Linux-arm64.zip" aria-label="Download Reader for Linux, ARM64, ZIP" data-label-ru="Скачать Reader для Linux, ARM64, ZIP">ARM64<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></a>
+            </div>
+            <div class="downloads__links">
+              <a class="link" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/SHA256SUMS" data-ru="Контрольные суммы SHA-256">SHA-256 checksums</a>
+              <a class="link" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/v2.0.0-rc.1" data-ru="Описание выпуска">Release notes</a>
+            </div>
+          </div>
+        </section>
         <section id="build" class="install" aria-labelledby="build-title">
-          <h3 id="build-title" data-ru="Сборка Reader">Build Reader</h3>
+          <h3 id="build-title" data-ru="Сборка Reader из исходников">Build Reader from source</h3>
           <div>
             <p data-ru="Установите Go 1.26.4 и Python 3.12 или новее. В корне исходников выполните команду ниже. В Windows замените python3 на python.">Install Go 1.26.4 and Python 3.12 or later. Run this command from the source root. On Windows, use python in place of python3.</p>
             <code>python3 portable/release_test.py</code>

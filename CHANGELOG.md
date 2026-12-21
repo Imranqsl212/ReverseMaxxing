@@ -1,5 +1,10 @@
 # Changes
 
+## [Reader 2.0.0 RC 1 · build 19](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/v2.0.0-rc.1)
+
+- Download the six Reader ZIPs for Windows, Linux and macOS on x64 and ARM64 from GitHub Releases. [Check the archive](docs/DOWNLOADS.md#verify-before-opening) before use.
+- Open a file directly from the start screen in Reader and Studio. The call map is available alongside file selection in Reader.
+
 ## First public source edition
 
 - Keep the last complete cache entry on Windows while a competing handle briefly blocks replacement. Check open and path-based file timestamps separately during library copies.

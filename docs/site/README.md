@@ -2,13 +2,15 @@
 
 Inspect PE, ELF and Mach-O files locally. [Studio](media/studio.png) for Apple Silicon Macs provides disassembly, function graphs and Ghidra pseudocode. AI assistance is optional. Reader lets you inspect sections and available symbols, bookmark addresses and exchange project notes on Windows, Linux and macOS.
 
-[Compare the editions](index.html#editions) for build requirements and limitations. Reader can be built from source. Studio requires two separate runtime kits. This website package contains the map viewer and Pixel Lab only.
+[Download Reader](index.html#downloads) for macOS, Windows or Linux. Choose the ZIP that matches your processor and check the SHA-256 checksum before opening it. Downloads link to GitHub Releases and require an internet connection. This release candidate has no verified publisher signature.
+
+[Compare the editions](index.html#editions) for build requirements and limitations. Reader can also be [built from source](index.html#build). Studio requires two separate runtime kits. This website package contains the map viewer and Pixel Lab only.
 
 ## Open the browser demo
 
 Open [index.html](index.html) or go directly to the [map viewer](../demo/index.html#en).
 The browser edition works from a local folder. Keep the extracted folders together.
-On the hosted page, use **Download demo** to keep the self-contained HTML file. If you already have the entire folder, choose **Open offline demo**. Its Pixel Lab and receipt map work without a server.
+On the hosted page, choose **Download the offline demo (HTML)** under **Browser** to keep the self-contained HTML file. If you already have the entire folder, choose **Open offline demo**. Its Pixel Lab and receipt map work without a server.
 
 ## Explore the call map
 
@@ -45,6 +47,8 @@ Then open http://127.0.0.1:8080/ in a modern browser with JavaScript enabled. St
 ## По-русски
 
 ReverseMaxxing — локальная среда для реверс-инжиниринга. Reader показывает секции и символы в файлах PE, ELF и Mach-O. Дизассемблирование и псевдокод доступны в Studio на Mac с Apple Silicon. Для Studio нужны отдельные наборы зависимостей.
+
+[Скачайте Reader](index.html?lang=ru#downloads) для своей системы и процессора. Для загрузки с GitHub нужен интернет. У предварительной версии нет подтверждённой подписи издателя. Перед запуском сверьте контрольную сумму SHA-256.
 
 В браузере доступны [карта вызовов](../demo/index.html#ru) и [Pixel Lab](../demo/index.html#lab-ru). На [главной странице](index.html?lang=ru) можно сравнить версии и решить [задачу](index.html?lang=ru#challenge). Для первого примера выберите небо, измените зелёный канал на 131, введите 158 и проверьте прогноз. Сравните шаг деления с исходным кодом и снимком компилятора. Для сохранения используйте **Отчёт .md**. На карте увеличьте количество товаров до пяти и выберите **shipping**. Из-за бесплатной доставки итог вырастет лишь на 183 цента.
 

@@ -2,21 +2,32 @@
 
 **ReverseMaxxing 是一款在本地运行的逆向工程工具，支持 PE、ELF 和 Mach-O 二进制文件。** 查看函数的汇编代码和反编译伪代码，跟踪调用关系，在具体地址上添加注释。
 
-[**浏览函数调用图 →**](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html#en) · [下载源码](https://github.com/Imranqsl212/ReverseMaxxing/archive/refs/heads/main.zip) · [英文文档](docs/README.md)
+[**下载 Reader**](#下载-reader) · [**浏览函数调用图 →**](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html#en) · [下载源码](https://github.com/Imranqsl212/ReverseMaxxing/archive/refs/heads/main.zip) · [英文文档](docs/README.md)
 
 [English](README.md) · [Русский](README.ru.md) · 简体中文 · [Español](README.es.md) · [Português](README.pt.md) · [日本語](README.ja.md)
 
 [![Studio 中的函数列表、反编译伪代码、C 源码对照和反汇编视图](assets/studio.gif)](assets/studio.png)
 
+## 下载 Reader
+
+Reader 2.0.0 RC 1 没有经过验证的发布者签名。请选择与操作系统和处理器匹配的 ZIP 文件。
+
+[![下载适用于 Windows x64 的 Reader（ZIP）](assets/download-windows-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Windows-x64.zip) [![下载适用于 macOS Apple Silicon 的 Reader（ZIP）](assets/download-macos-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Reader-macOS-arm64.zip) [![下载适用于 Linux x64 的 Reader（ZIP）](assets/download-linux-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Linux-x64.zip)<br>
+[![下载适用于 Windows ARM64 的 Reader（ZIP）](assets/download-windows-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Windows-arm64.zip) [![下载适用于 macOS Intel 的 Reader（ZIP）](assets/download-macos-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Reader-macOS-x64.zip) [![下载适用于 Linux ARM64 的 Reader（ZIP）](assets/download-linux-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Linux-arm64.zip)
+
+[发行说明](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/v2.0.0-rc.1) · [SHA-256](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/SHA256SUMS) · [验证 ZIP 文件](docs/DOWNLOADS.md#verify-before-opening)
+
+将 ZIP 解压到新文件夹。在 Windows 上打开 `ReverseMaxxing.exe`，在 macOS 或 Linux 上进入该文件夹，运行 `./ReverseMaxxing`。Reader 在浏览器中打开，所有处理均在本机进行。
+
 ## 选择版本
 
-**Studio** · 使用 Ghidra 和 LIEF 进行静态分析，支持反汇编、反编译和函数调用图，可按需接入 AI。构建时需要搭载 Apple 芯片的 Mac、macOS 14 或更高版本以及额外的组件。 [↗](docs/BUILD.md)
+**Studio** · 使用 Ghidra 和 LIEF 进行静态分析，支持反汇编、反编译和函数调用图，可按需接入 AI。构建时需要搭载 Apple 芯片的 Mac、macOS 14 或更高版本以及额外的组件。本次发布不包含 Studio 应用及其构建套件。 [↗](docs/BUILD.md)
 
 **Reader** · 在 Windows、Linux 和 macOS 上查看文件头、节和符号，标记地址并交换注释。Reader 不含反编译器。 [↗](docs/PLATFORMS.md)
 
 用 Reader 打开其可执行文件的副本，选择一个节并添加注释。保存清单即可分享注释，无需附带原文件的内容。也可以直接在浏览器中查看示例调用图，无需安装。
 
-**构建 Reader。** 安装 Go 1.26.4 和 Python 3.12 或更高版本。在项目根目录下，macOS 和 Linux 用户运行 `python3 portable/release_test.py`，Windows 用户运行 `python portable/release_test.py`。将 `build/portable/` 下生成的 ZIP 包解压到新文件夹，运行 `./ReverseMaxxing` 或 `ReverseMaxxing.exe`。请查看 [x64 和 ARM64 的测试范围](docs/PLATFORMS.md)。源码包不含预编译的桌面应用。
+**构建 Reader。** 安装 Go 1.26.4 和 Python 3.12 或更高版本。在项目根目录下，macOS 和 Linux 用户运行 `python3 portable/release_test.py`，Windows 用户运行 `python portable/release_test.py`。ZIP 文件会生成在 `build/portable/` 目录中。请查看 [x64 和 ARM64 的测试范围](docs/PLATFORMS.md)。
 
 **隐私。** 请勿分享 Reader 的会话地址。Studio 默认仅在本地运行。使用模型前，请核对发送内容和接收方。导出的项目可能包含原始文件。 [↗](PRIVACY.md)
 

@@ -80,6 +80,13 @@ function website() {
   const repository = 'https://github.com/Imranqsl212/ReverseMaxxing'
   const docs = ['docs/BUILD.md','docs/README.md','CONTRIBUTING.md']
   const external = new Set([repository,...docs.map(name=>repository+'/blob/main/'+name)])
+  const tag = 'v2.0.0-rc.1'
+  const downloads = repository+'/releases/download/'+tag+'/'
+  external.add(repository+'/releases/tag/'+tag)
+  external.add(downloads+'SHA256SUMS')
+  for (const system of ['Reader-macOS','Windows','Linux']) {
+    for (const arch of ['x64','arm64']) external.add(downloads+'ReverseMaxxing-'+system+'-'+arch+'.zip')
+  }
   for (const name of docs) need(regular(source,name).length, 'Missing documentation '+name)
   const canonical = '<link rel="canonical" href="'+publicURL+'">'
   need(page.includes(canonical) && page.includes('property="og:url" content="'+publicURL+'"'),'Wrong canonical URL')

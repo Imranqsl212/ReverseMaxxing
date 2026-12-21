@@ -2,21 +2,32 @@
 
 **ReverseMaxxing é uma ferramenta local de engenharia reversa para arquivos PE, ELF e Mach-O.** Examine funções em assembly e pseudocódigo, acompanhe chamadas e associe anotações a endereços específicos.
 
-[**Explorar o grafo de chamadas →**](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html#en) · [Baixar o código-fonte](https://github.com/Imranqsl212/ReverseMaxxing/archive/refs/heads/main.zip) · [Documentação em inglês](docs/README.md)
+[**Baixar o Reader**](#baixar-o-reader) · [**Explorar o grafo de chamadas →**](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html#en) · [Baixar o código-fonte](https://github.com/Imranqsl212/ReverseMaxxing/archive/refs/heads/main.zip) · [Documentação em inglês](docs/README.md)
 
 [English](README.md) · [Русский](README.ru.md) · [简体中文](README.zh-CN.md) · [Español](README.es.md) · Português · [日本語](README.ja.md)
 
 [![Funções, pseudocódigo, comparação com o código C original e instruções em assembly no Studio](assets/studio.gif)](assets/studio.png)
 
+## Baixar o Reader
+
+O Reader 2.0.0 RC 1 não tem assinatura verificada do fornecedor. Escolha o ZIP de acordo com seu sistema operacional e processador.
+
+[![Baixar o Reader para Windows x64 (ZIP)](assets/download-windows-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Windows-x64.zip) [![Baixar o Reader para macOS Apple Silicon (ZIP)](assets/download-macos-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Reader-macOS-arm64.zip) [![Baixar o Reader para Linux x64 (ZIP)](assets/download-linux-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Linux-x64.zip)<br>
+[![Baixar o Reader para Windows ARM64 (ZIP)](assets/download-windows-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Windows-arm64.zip) [![Baixar o Reader para macOS Intel (ZIP)](assets/download-macos-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Reader-macOS-x64.zip) [![Baixar o Reader para Linux ARM64 (ZIP)](assets/download-linux-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Linux-arm64.zip)
+
+[Notas da versão](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/v2.0.0-rc.1) · [SHA-256](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/SHA256SUMS) · [Verificar o ZIP](docs/DOWNLOADS.md#verify-before-opening)
+
+Extraia o ZIP em uma pasta nova. No Windows, abra `ReverseMaxxing.exe`. No macOS ou Linux, execute `./ReverseMaxxing` nessa pasta. O Reader abre no navegador e roda no seu computador.
+
 ## Escolha uma edição
 
-**Studio** · Análise estática com Ghidra e LIEF, visualização de código assembly, descompilação, grafo de chamadas e IA opcional. A compilação exige um Mac com Apple Silicon, macOS 14 ou posterior e componentes adicionais. [↗](docs/BUILD.md)
+**Studio** · Análise estática com Ghidra e LIEF, visualização de código assembly, descompilação, grafo de chamadas e IA opcional. A compilação exige um Mac com Apple Silicon, macOS 14 ou posterior e componentes adicionais. Esta versão não inclui o aplicativo Studio nem seus kits de compilação. [↗](docs/BUILD.md)
 
 **Reader** · No Windows, Linux e macOS, examine cabeçalhos, seções e símbolos, marque endereços e troque anotações. O Reader não inclui um descompilador. [↗](docs/PLATFORMS.md)
 
 Abra no Reader uma cópia do próprio executável. Selecione uma seção e adicione uma nota. Salve o manifesto para compartilhar anotações sem incluir o conteúdo do arquivo. Você pode explorar um grafo de exemplo no navegador sem instalar nada.
 
-**Compilar o Reader.** Instale Go 1.26.4 e Python 3.12 ou posterior. Na raiz do projeto, execute `python3 portable/release_test.py` no macOS ou Linux, ou `python portable/release_test.py` no Windows. Extraia o ZIP de `build/portable/` para uma pasta nova e execute `./ReverseMaxxing` ou `ReverseMaxxing.exe`. Confira os [testes para x64 e ARM64](docs/PLATFORMS.md). O pacote de código-fonte vem sem aplicativos de desktop pré-compilados.
+**Compilar o Reader.** Instale Go 1.26.4 e Python 3.12 ou posterior. Na raiz do projeto, execute `python3 portable/release_test.py` no macOS ou Linux, ou `python portable/release_test.py` no Windows. O ZIP fica em `build/portable/`. Confira os [testes para x64 e ARM64](docs/PLATFORMS.md).
 
 **Privacidade.** Mantenha o endereço da sessão do Reader em sigilo. O Studio inicia em modo local. Confira o conteúdo e o destinatário antes de consultar um modelo. Projetos exportados podem conter os arquivos originais. [↗](PRIVACY.md)
 

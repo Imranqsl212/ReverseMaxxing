@@ -2,21 +2,32 @@
 
 **ReverseMaxxing は PE、ELF、Mach-O 形式のバイナリをローカルで解析するリバースエンジニアリングツールです。** 関数の逆アセンブル結果と疑似コードを確認し、呼び出し関係をたどり、アドレスごとにメモを残せます。
 
-[**コールグラフを試す →**](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html#en) · [ソースコードをダウンロード](https://github.com/Imranqsl212/ReverseMaxxing/archive/refs/heads/main.zip) · [英語のガイド](docs/README.md)
+[**Reader をダウンロード**](#reader-をダウンロード) · [**コールグラフを試す →**](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html#en) · [ソースコードをダウンロード](https://github.com/Imranqsl212/ReverseMaxxing/archive/refs/heads/main.zip) · [英語のガイド](docs/README.md)
 
 [English](README.md) · [Русский](README.ru.md) · [简体中文](README.zh-CN.md) · [Español](README.es.md) · [Português](README.pt.md) · 日本語
 
 [![Studio の関数一覧、疑似コード、元の C コードとの比較、逆アセンブル表示](assets/studio.gif)](assets/studio.png)
 
+## Reader をダウンロード
+
+Reader 2.0.0 RC 1 には発行元の身元を確認できる署名がありません。OS とプロセッサに合った ZIP を選んでください。
+
+[![Windows x64 用 Reader をダウンロード（ZIP）](assets/download-windows-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Windows-x64.zip) [![macOS Apple Silicon 用 Reader をダウンロード（ZIP）](assets/download-macos-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Reader-macOS-arm64.zip) [![Linux x64 用 Reader をダウンロード（ZIP）](assets/download-linux-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Linux-x64.zip)<br>
+[![Windows ARM64 用 Reader をダウンロード（ZIP）](assets/download-windows-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Windows-arm64.zip) [![macOS Intel 用 Reader をダウンロード（ZIP）](assets/download-macos-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Reader-macOS-x64.zip) [![Linux ARM64 用 Reader をダウンロード（ZIP）](assets/download-linux-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Linux-arm64.zip)
+
+[リリースノート](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/v2.0.0-rc.1) · [SHA-256](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/SHA256SUMS) · [ZIP の検証方法](docs/DOWNLOADS.md#verify-before-opening)
+
+ZIP を新しいフォルダーに展開します。Windows では `ReverseMaxxing.exe` を開き、macOS と Linux ではそのフォルダーで `./ReverseMaxxing` を実行します。Reader はブラウザーで開き、処理は手元のコンピューターで行われます。
+
 ## エディションを選ぶ
 
-**Studio** · Ghidra と LIEF を使った静的解析、逆アセンブル、逆コンパイル、コールグラフに対応し、必要に応じて AI も利用できます。ビルドには Apple シリコン搭載の Mac、macOS 14 以降と追加コンポーネントが必要です。 [↗](docs/BUILD.md)
+**Studio** · Ghidra と LIEF を使った静的解析、逆アセンブル、逆コンパイル、コールグラフに対応し、必要に応じて AI も利用できます。ビルドには Apple シリコン搭載の Mac、macOS 14 以降と追加コンポーネントが必要です。このリリースに Studio のアプリとビルド用キットは含まれません。 [↗](docs/BUILD.md)
 
 **Reader** · Windows、Linux、macOS でヘッダー、セクション、シンボルを確認し、アドレスにブックマークを付けてメモを共有できます。逆コンパイラは含まれていません。 [↗](docs/PLATFORMS.md)
 
 Reader 自身の実行ファイルのコピーを開き、セクションを選択してメモを追加します。マニフェストを保存すると、元のファイルの中身を含めずにメモを共有できます。ブラウザーではインストールせずにサンプルのコールグラフを試せます。
 
-**Reader のビルド。** Go 1.26.4 と Python 3.12 以降を用意します。プロジェクトのルートで、macOS と Linux では `python3 portable/release_test.py`、Windows では `python portable/release_test.py` を実行します。`build/portable/` にできた ZIP を新しいフォルダーに展開し、`./ReverseMaxxing` または `ReverseMaxxing.exe` を起動します。[x64 と ARM64 の検証状況](docs/PLATFORMS.md) をご確認ください。ソースコードにビルド済みのデスクトップアプリは含まれていません。
+**Reader のビルド。** Go 1.26.4 と Python 3.12 以降を用意します。プロジェクトのルートで、macOS と Linux では `python3 portable/release_test.py`、Windows では `python portable/release_test.py` を実行します。ZIP は `build/portable/` に生成されます。[x64 と ARM64 の検証状況](docs/PLATFORMS.md) をご確認ください。
 
 **プライバシー。** Reader のセッション URL は共有しないでください。Studio は初期設定ではローカルで動作します。モデルに送信する前に内容と送信先を確認してください。書き出したプロジェクトには元のファイルが含まれる場合があります。 [↗](PRIVACY.md)
 

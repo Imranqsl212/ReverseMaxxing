@@ -26,6 +26,12 @@ THIRD_PARTY_NOTICES.md
 assets/banner.png
 assets/demo.png
 assets/disassembly.png
+assets/download-linux-arm64.svg
+assets/download-linux-x64.svg
+assets/download-macos-arm64.svg
+assets/download-macos-x64.svg
+assets/download-windows-arm64.svg
+assets/download-windows-x64.svg
 assets/edition.png
 assets/license.png
 assets/pixel-lab.gif

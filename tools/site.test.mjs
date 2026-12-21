@@ -54,6 +54,7 @@ function assetReferences(html) {
   return html
     .replace('<link rel="canonical" href="https://imranqsl212.github.io/ReverseMaxxing/">','')
     .replace(/<a\b[^>]*? href="https:\/\/github\.com\/Imranqsl212\/ReverseMaxxing(?:\/blob\/main\/(?:docs\/(?:README|BUILD)|CONTRIBUTING)\.md)?"[^>]*>/g,'')
+    .replace(/<a\b[^>]*? href="https:\/\/github\.com\/Imranqsl212\/ReverseMaxxing\/releases\/(?:tag|download)\/v2\.0\.0-rc\.1[^"]*"[^>]*>/g,'')
 }
 
 test('Sharing uses one fixed project URL. Only deliberate navigation may leave the page',()=>{
@@ -98,16 +99,33 @@ test('Studio leads the page and the browser opens the map with an explicit scope
   assert.ok(html.indexOf('id="editions"')<html.indexOf('id="pixel-lab"'))
 })
 
-test('Main navigation prioritizes the Reader build and call map, with challenge and playback inside Pixel Lab',()=>{
+test('Main navigation prioritizes Reader downloads and the call map, with challenge and playback inside Pixel Lab',()=>{
   const html=readFileSync(join(root,'docs/site/index.html'),'utf8')
   const nav=html.match(/<nav\b[^>]*>([\s\S]*?)<\/nav>/)[1]
   const targets=[...nav.matchAll(/href="#([^"]+)"/g)].map(match=>match[1])
-  assert.deepEqual(targets,['editions','build','map','pixel-lab','privacy'])
+  assert.deepEqual(targets,['editions','downloads','map','pixel-lab','privacy'])
   for(const id of [...targets,'challenge','video']) assert.equal(html.split('id="'+id+'"').length,2)
   assert.match(html,/<section id="build"[^>]*>[\s\S]*?python3 portable\/release_test\.py/)
   const lab=html.match(/<section id="pixel-lab"[^>]*>([\s\S]*?)<\/section>/)[1]
   assert.match(lab,/href="#challenge"/)
   assert.match(lab,/href="#video" data-play/)
+})
+
+test('Reader offers one direct ZIP per system and processor, plus versioned checksums and release notes',()=>{
+  const html=readFileSync(join(root,'docs/site/index.html'),'utf8')
+  const hero=html.match(/<section class="hero"[^>]*>([\s\S]*?)<\/section>/)[1]
+  assert.match(hero,/href="#downloads"[^>]*>\s*<span[^>]*>Download Reader</)
+  const section=html.match(/<section id="downloads"[^>]*>([\s\S]*?)<\/section>/)[1]
+  const prefix='https://github.com/Imranqsl212/ReverseMaxxing/releases/'
+  const version='v2.0.0-rc.1'
+  const expected=[prefix+'tag/'+version,prefix+'download/'+version+'/SHA256SUMS']
+  for(const name of ['Reader-macOS','Windows','Linux'])for(const arch of ['arm64','x64'])
+    expected.push(prefix+'download/'+version+'/ReverseMaxxing-'+name+'-'+arch+'.zip')
+  const urls=[...section.matchAll(/<a\b[^>]*href="([^"]+)"/g)].map(m=>m[1])
+  assert.deepEqual(urls.sort(),expected.sort())
+  assert.match(section,/no verified publisher signature/)
+  assert.match(section,/без подтверждённой подписи издателя/)
+  assert.doesNotMatch(section,/\sdownload[= ]/)
 })
 
 test('The public page links live assets and the shared offline lesson',()=>{

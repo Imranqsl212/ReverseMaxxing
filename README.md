@@ -2,7 +2,7 @@
 
 **ReverseMaxxing is a local reverse engineering workbench for PE, ELF and Mach-O binaries.** Inspect functions in disassembly and decompiled pseudocode, follow calls and keep your notes attached to the addresses that matter.
 
-[**Explore the call map →**](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html#en) · [Download source](https://github.com/Imranqsl212/ReverseMaxxing/archive/refs/heads/main.zip) · [Build Reader](#quick-start) · [Studio requirements](docs/BUILD.md) · [Documentation](docs/README.md)
+[**Download Reader**](#download-reader) · [**Explore the call map →**](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html#en) · [Download source](https://github.com/Imranqsl212/ReverseMaxxing/archive/refs/heads/main.zip) · [Studio requirements](docs/BUILD.md) · [Documentation](docs/README.md)
 
 <a href="LICENSE"><img alt="License — MIT" src="assets/license.png" height="25"></a> <a href="docs/PLATFORMS.md"><img alt="Reader — Go 1.26.4" src="assets/edition.png" height="25"></a> <a href="https://github.com/Imranqsl212/ReverseMaxxing/actions/workflows/portable.yml"><img alt="Reader build and browser tests" src="https://github.com/Imranqsl212/ReverseMaxxing/actions/workflows/portable.yml/badge.svg?branch=main"></a>
 
@@ -11,6 +11,17 @@ English · [Русский](README.ru.md) · [简体中文](README.zh-CN.md) · 
 [![Studio on macOS showing the function list, pseudocode, comparison with known C and disassembly of a bundled ELF](assets/studio.gif)](assets/studio.png)
 
 **Studio for macOS** provides disassembly and decompilation. **Reader for Windows, Linux and macOS** inspects file structure and symbols, and lets you annotate addresses. The browser demo opens a sample map without uploading a binary.
+
+## Download Reader
+
+Reader 2.0.0 RC 1 has no verified publisher signature. Choose the ZIP for your operating system and processor.
+
+[![Download Reader for Windows x64 (ZIP)](assets/download-windows-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Windows-x64.zip) [![Download Reader for macOS Apple Silicon (ZIP)](assets/download-macos-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Reader-macOS-arm64.zip) [![Download Reader for Linux x64 (ZIP)](assets/download-linux-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Linux-x64.zip)<br>
+[![Download Reader for Windows ARM64 (ZIP)](assets/download-windows-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Windows-arm64.zip) [![Download Reader for macOS Intel (ZIP)](assets/download-macos-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Reader-macOS-x64.zip) [![Download Reader for Linux ARM64 (ZIP)](assets/download-linux-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Linux-arm64.zip)
+
+[Release notes](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/v2.0.0-rc.1) · [SHA-256](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/SHA256SUMS) · [Verify the ZIP](docs/DOWNLOADS.md#verify-before-opening)
+
+Extract the ZIP to a new folder. On Windows, open `ReverseMaxxing.exe`. On macOS or Linux, run `./ReverseMaxxing` in that folder. Reader opens in your browser and runs locally.
 
 ## Choose a workspace
 
@@ -32,7 +43,7 @@ Studio uses Ghidra and LIEF. Generated pseudocode is an interpretation of machin
 
 **Try the [interactive call map](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html#en).** Select a function in the receipt example to see how it connects to its callers. Change the quantity from four to five. The map shows which part of the total changed. No installation or account is required. From a source ZIP, open `docs/demo/index.html` and select **Receipt map**.
 
-**Reader.** From the extracted source folder, use Go 1.26.4 and Python 3.12 or newer. The command builds the host twice, checks identical results, then tests a temporary session. Extract the resulting ZIP in `build/portable/` to a new folder.
+**Build Reader from source (optional).** From the extracted source folder, use Go 1.26.4 and Python 3.12 or newer. The command builds the host twice, checks identical results, then tests a temporary session. Extract the resulting ZIP in `build/portable/` to a new folder.
 
 | Host | Build and test | Start the extracted program |
 | --- | --- | --- |
@@ -40,13 +51,13 @@ Studio uses Ghidra and LIEF. Generated pseudocode is an interpretation of machin
 | Linux, x64 or ARM64 | `python3 portable/release_test.py` | `./ReverseMaxxing` |
 | Windows, x64 or ARM64 | `python portable/release_test.py` | `ReverseMaxxing.exe` |
 
-Reader opens your installed browser on loopback. Keep its session URL private. The [first public Reader checks](https://github.com/Imranqsl212/ReverseMaxxing/actions/runs/50781393602) built and exercised the extracted program in a browser on all six targets. These hosted tests cover the example workflows on the listed runners. They do not cover every OS version or desktop configuration. Check [platform requirements](docs/PLATFORMS.md) and [package status](docs/DOWNLOADS.md) before installing.
+Reader opens your installed browser on loopback. Keep its session URL private. The [release checks](https://github.com/Imranqsl212/ReverseMaxxing/actions/runs/50803924009/attempts/2) built and exercised the extracted program in a browser on all six targets. These hosted tests cover the example workflows on the listed runners. They do not cover every OS version or desktop configuration. Check [platform requirements](docs/PLATFORMS.md) and [package status](docs/DOWNLOADS.md) before installing.
 
-**Studio** is a separate macOS 14+ Apple Silicon evaluation app. Building it requires [additional inputs](docs/BUILD.md). This source release includes no prebuilt desktop apps, Apple notarization or Studio runtime kits.
+**Studio** runs on Apple Silicon with macOS 14 or later. The public [build guide](docs/BUILD.md) covers the additional inputs required. The Studio app and its runtime kits are outside this release.
 
 ### Inspect a local file
 
-1. In Reader, choose **Open…** and select a copy of the Reader executable you just built. Inspect the format, architecture, sections and available symbols.
+1. In Reader, choose **Open…** and select a copy of your Reader executable. Inspect the format, architecture, sections and available symbols.
 2. Select a section or address. Add a **Note** and a bookmark. Use **F2** to assign a project-local name. The original file stays unchanged.
 3. Use **Export project** to save a working copy. To exchange annotations without file bytes, use **Save manifest**. [What each export contains](docs/PLATFORMS.md#exchange-notes-with-studio)
 

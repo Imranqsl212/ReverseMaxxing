@@ -10,6 +10,36 @@ const repo = 'https://github.com/Imranqsl212/ReverseMaxxing'
 const guides = ['README.md','README.ru.md','README.zh-CN.md','README.es.md','README.pt.md','README.ja.md']
 const reviewed = new Set(text('tools/source-files.txt').trim().split('\n'))
 
+const release = repo + '/releases/download/v2.0.0-rc.1/'
+const downloads = [
+  ['windows-x64', 'Windows-x64', 'Windows', 'x64'],
+  ['windows-arm64', 'Windows-arm64', 'Windows', 'ARM64'],
+  ['macos-arm64', 'Reader-macOS-arm64', 'macOS', 'Apple Silicon'],
+  ['macos-x64', 'Reader-macOS-x64', 'macOS', 'Intel'],
+  ['linux-x64', 'Linux-x64', 'Linux', 'x64'],
+  ['linux-arm64', 'Linux-arm64', 'Linux', 'ARM64'],
+]
+
+for (const file of guides) test(file + ' maps each Reader download button to the correct release ZIP', () => {
+  const guide = text(file)
+  const matches = [...guide.matchAll(/\[!\[([^\]]+)\]\((assets\/download-[^)]+)\)\]\(([^)]+)\)/g)]
+  assert.equal(matches.length, downloads.length)
+  for (const [button, archive, platform, cpu] of downloads) {
+    const icon = 'assets/download-' + button + '.svg'
+    const match = matches.find(([, , name]) => name === icon)
+    assert.ok(match, icon)
+    const [, alt, , url] = match
+    assert.equal(url, release + 'ReverseMaxxing-' + archive + '.zip')
+    for (const label of [platform, cpu]) {
+      assert.ok(alt.includes(label), alt)
+      assert.ok(text(icon).includes('>' + label + '<'), icon)
+    }
+    assert.doesNotMatch(text(icon), /<(?:script|image|foreignObject)\b|\bhref=|url\(/i)
+  }
+  assert.ok(guide.includes('](' + release + 'SHA256SUMS)'))
+  assert.ok(guide.includes('](' + repo + '/releases/tag/v2.0.0-rc.1)'))
+})
+
 for (const file of guides) test(file + ' has a complete language switcher, lesson and offline path', () => {
   const guide = text(file)
   assert.ok(guide.indexOf('assets/studio.gif') < guide.indexOf('assets/pixel-lab.gif'))

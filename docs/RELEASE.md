@@ -1,8 +1,8 @@
 # ReverseMaxxing 2.0.0 RC 1 · build 19
 
-**First public source edition** · [Installation](DOWNLOADS.md) · [Changes](../CHANGELOG.md) · [Русский отчёт](RELEASE_READINESS.ru.md)
+**[Download Reader](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/v2.0.0-rc.1)** · [Installation](DOWNLOADS.md) · [Changes](../CHANGELOG.md) · [Русский отчёт](RELEASE_READINESS.ru.md)
 
-ReverseMaxxing brings local binary inspection, function analysis and address notes into one project. [Build Reader](PLATFORMS.md) to inspect an executable, check the [Studio requirements](BUILD.md) for decompilation, or open the [sample call map](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html#en).
+ReverseMaxxing brings local binary inspection, function analysis and address notes into one project. [Download or build Reader](DOWNLOADS.md#app-packages) to inspect an executable, check the [Studio requirements](BUILD.md) for decompilation, or open the [sample call map](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html#en).
 
 ## What changed
 
@@ -28,7 +28,7 @@ Save documents and quit the older version. Keep both the earlier application and
 | `ReverseMaxxing-macOS-arm64.zip` | Local Studio evaluation. Ad hoc signature, no notarization. Runtime notices and corresponding source remain under review. |
 | `ReverseMaxxing-macOS-inputs.zip` and `ReverseMaxxing-editor-inputs.zip` | Separate offline build dependencies. Keep outside the public tree and end-user downloads. |
 
-This source edition includes no prebuilt desktop release or verified publisher signatures. Inspect [credits](../NOTICE.md) and [the component record](THIRD-PARTY.md) before considering redistribution.
+All six [Reader ZIPs](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/v2.0.0-rc.1) ship with [SHA-256 checksums](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/SHA256SUMS). These release candidates have no verified publisher signature. Inspect [credits](../NOTICE.md) and [the component record](THIRD-PARTY.md) before considering redistribution.
 
 ## Reproduce the source packages
 
@@ -49,4 +49,4 @@ python3 -IB tools/mac/sbom.py verify build/archives build/site --scope sources -
 2. Extract the source archive into two clean folders. Run the [documented builds](BUILD.md) and [tests](TESTING.md) with the same inputs. Compare the resulting archives and file manifests. Distinguish a new build host from a repeat on the same host.
 3. Verify checksums and signatures after extraction. Exercise the **exact** artifacts in fresh profiles. Include a save, cancel, external change, relaunch, failed write, recovery and rollback. Record skipped cases and host limitations.
 4. Rebuild the affected artifacts after a change. Recompute the checksums and use the [SBOM instructions](THIRD-PARTY.md) with the matching sources. Each inventory describes the specified artifact, including the indicated exclusions.
-5. Keep local logs, fixture data, provider mocks, experimental downloads and the Studio runtime review separate from source. Use the [five-minute walkthrough](LAUNCH.md) to check the public learning path.
+5. Keep local logs, fixture data, provider mocks, experimental downloads and the Studio runtime review separate from source. Use the [five-minute walkthrough](LAUNCH.md) to check the browser demo.
