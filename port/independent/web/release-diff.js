@@ -127,7 +127,7 @@ export const maxManifestBytes=4096
 
 // Produce a new, schema-limited object even for callers using the JS SDK directly.
 export function defineReport(input){
-  object(input,['format','id','title','metrics'],'manifest')
+  object(input,['format','id','title','metrics','exporter'],'manifest')
   check(input.format===reportFormat,'format')
   check(typeof input.id==='string'&&/^[a-z][a-z0-9.-]{0,47}$/.test(input.id),'id')
   const title=label(input.title,'title')
@@ -152,6 +152,13 @@ export function defineReport(input){
     return spec
   })
   const result={format:reportFormat,id:input.id,title,metrics}
+  if(input.exporter!==undefined){
+    const exporter=input.exporter
+    object(exporter,['format','output'],'exporter')
+    check(exporter.format==='rmx-evidence-v1'&&['json','html'].includes(exporter.output),'exporter')
+    // Fixed built-in serializers only. No paths, scripts, templates or auto-export.
+    result.exporter={format:exporter.format,output:exporter.output}
+  }
   check(bytes(JSON.stringify(result))<=maxManifestBytes,'4096 B')
   return result
 }

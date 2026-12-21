@@ -47,7 +47,7 @@ REQUIRED = {
             "assistant.css", "interface.js", "interface.css", "example.js", "shell.css", "editor.js",
             "editor.css", "worksheet.js", "playground.js", "playground.css", "pipeline.js", "pipeline.css",
             "playground-lab.js", "playground-lab.css", "review.js", "reading.js",
-            "flow.js", "extensions.js", "extensions.css", "release-diff.js",
+            "flow.js", "extensions.js", "extensions.css", "release-diff.js", "review-model.js", "review-panel.js", "build-review.js",
             "arithmetic.js", "arithmetic.css", "debug.js", "debug.css", "findbytes.js",
             "runtime.js", "runtime-worker.js", "lessons.js", "form.svg", "mark.svg")) + tuple(
         "reversemaxxing/" + name + ".py" for name in (
@@ -55,7 +55,7 @@ REQUIRED = {
             "storage", "editor_runs", "workspace", "debug_session", "lesson_worker", "debug_compat",
             "__init__", "assembly", "config", "core15", "listing", "message_review", "models",
             "note_exchange", "pipeline_store", "program_worker", "project_io", "scripts",
-            "source_check", "study_sheet", "text_search", "type_info")),
+            "source_check", "evidence", "study_sheet", "text_search", "type_info")),
 }
 EXECUTABLES = {REQUIRED["ghidra"][1], REQUIRED["python"][0], REQUIRED["java"][0]}
 _MAC_REQUIRED = REQUIRED.copy()

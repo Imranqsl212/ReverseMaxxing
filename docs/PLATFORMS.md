@@ -1,29 +1,31 @@
-# ReverseMaxxing Reader 2.0.0 RC 1 · build 19
+# ReverseMaxxing Reader 2.0.0 RC 2 · build 21
 
-[Русская инструкция](#русская-инструкция) · [Check a download](#check-a-download) · [Exchange notes with Studio](#exchange-notes-with-studio) · [Build from source](#build-from-source)
+[Русская инструкция](#русская-инструкция) · [Check a download](#check-a-download) · [Reply to a Studio review](#reply-to-a-studio-review) · [Exchange notes with Studio](#exchange-notes-with-studio) · [Build from source](#build-from-source)
 
 **Inspect a binary locally.** Select **Choose file** to browse sections and symbols in a PE, ELF or single-architecture Mach-O file. Add notes at specific addresses and export a project to resume later. **Explore the map** opens a sample call map without a file.
 
-Reader runs in an installed browser and supports English and Russian. It needs no account, cloud service, model, Java, Python or compiler. Studio is a separate macOS application with a persistent project library, decompilation and optional AI providers. Reader does not include those services.
+Reader runs in an installed browser and supports English and Russian. It needs no account, cloud service, model, Java, Python or compiler. Studio Next is a separate application with a persistent project library, decompilation and optional AI providers. It runs in a native window on Apple Silicon and in a local browser session on Linux x64 and experimental Windows x64. Reader does not include those services.
+
+**Prerelease.** To exchange reviews, use [Reader RC 2](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/v2.0.0-rc.2) and [Studio Next build 21](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-next.21). Earlier Reader build 19 and Studio Next build 20 cannot exchange reviews.
 
 ## Choose a package
 
 Match the ZIP to the **computer**. Every Reader target can open PE, ELF and single-architecture Mach-O files from other systems. These local evaluation packages have no verified publisher.
 
-| Computer | ZIP | Local test coverage |
+| Computer | ZIP | Local checks during development |
 | --- | --- | --- |
-| Windows x64 | `ReverseMaxxing-Windows-x64.zip` | Experimental, cross-built only |
-| Windows ARM64 | `ReverseMaxxing-Windows-arm64.zip` | Experimental, cross-built only |
-| Linux x64 | `ReverseMaxxing-Linux-x64.zip` | Experimental, service under translation in a Linux guest |
-| Linux ARM64 | `ReverseMaxxing-Linux-arm64.zip` | Experimental, service in an ARM64 Linux guest |
-| Apple Silicon Mac | `ReverseMaxxing-Reader-macOS-arm64.zip` | Native Reader and local browser session on macOS 15.1.1 |
+| Windows x64 | `ReverseMaxxing-Windows-x64.zip` | Experimental, archive checked without launching |
+| Windows ARM64 | `ReverseMaxxing-Windows-arm64.zip` | Experimental, archive checked without launching |
+| Linux x64 | `ReverseMaxxing-Linux-x64.zip` | Experimental, service on Debian 12 under x64 emulation |
+| Linux ARM64 | `ReverseMaxxing-Linux-arm64.zip` | Experimental, service on Debian 12 ARM64 |
+| Apple Silicon Mac | `ReverseMaxxing-Reader-macOS-arm64.zip` | Native Reader and local browser session on Apple Silicon |
 | Intel Mac | `ReverseMaxxing-Reader-macOS-x64.zip` | Experimental, tested on Apple Silicon using Rosetta |
 
-The [Go 1.26 runtime minimums](https://go.dev/wiki/MinimumRequirements) are Windows 10 or Server 2016, Linux kernel 3.2 and macOS 12 for the hosts listed here. CPU targets are x86-64 v1 and ARMv8.0. Use a supported desktop OS with a current browser that supports JavaScript modules, Web Workers, local downloads and access to `127.0.0.1`. The browser may require a newer OS. Testing used Brave on macOS, including for the Linux guest sessions. The Windows and Linux desktop launchers, physical Intel Mac and native file chooser require separate host checks.
+The [Go 1.26 runtime minimums](https://go.dev/wiki/MinimumRequirements) are Windows 10 or Server 2016, Linux kernel 3.2 and macOS 12 for the hosts listed here. CPU targets are x86-64 v1 and ARMv8.0. Use a supported desktop OS with a current browser that supports JavaScript modules, Web Workers, local downloads and access to `127.0.0.1`. The browser may require a newer OS. Browser checks ran on macOS. Linux checks covered service startup and metadata reading. The Windows and Linux desktop launchers, physical Intel Mac and native file chooser require separate host checks.
 
 ## Check a download
 
-1. Keep the ZIP and its matching `.zip.sha256` together. Compare the digest with a separately trusted value. For example, in PowerShell use `Get-FileHash .\ReverseMaxxing-Windows-x64.zip -Algorithm SHA256`. On Linux use `sha256sum -c ReverseMaxxing-Linux-x64.zip.sha256`. On Mac use `LC_ALL=C shasum -a 256 -c ReverseMaxxing-Reader-macOS-arm64.zip.sha256`. Substitute the actual file name.
+1. Download [SHA256SUMS](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/SHA256SUMS) and compare the digest with the line for your ZIP. You can also use a matching `.zip.sha256` file alongside the ZIP. For example, in PowerShell use `Get-FileHash .\ReverseMaxxing-Windows-x64.zip -Algorithm SHA256`. On Linux use `sha256sum -c ReverseMaxxing-Linux-x64.zip.sha256`. On Mac use `LC_ALL=C shasum -a 256 -c ReverseMaxxing-Reader-macOS-arm64.zip.sha256`. Substitute the actual file name.
 2. Windows, Linux and Intel Mac builds are unsigned. The Apple Silicon executable has a local ad hoc signature produced by the Go linker. Neither Mac Reader has a Developer ID signature or Apple notarization. A checksum verifies bytes. It cannot establish publisher identity. If a platform blocks a launch, keep its protections enabled and use the offline HTML demo from the source package.
 3. Extract the whole ZIP to a **new folder** with ordinary user permissions. Keep any earlier working copy. On Windows run **ReverseMaxxing.exe**. On Linux and macOS open a terminal in the extracted folder and run `./ReverseMaxxing`. If extraction removed the executable permission, use `chmod u+x ReverseMaxxing` first. Keep the terminal open during use.
 
@@ -38,6 +40,14 @@ The program opens a browser window or tab. Choose the globe **EN → Русск�
 5. Choose **Export project**, verify the JSON in Downloads and then click **I saved the file**. The browser controls the download. Dismissing a message does not confirm a save. Open the exported JSON to resume at the saved file, tab and address when available.
 
 In browsers that offer **Save project as…**, choose a new JSON copy. Once verified, Reader links that copy for this tab. Ctrl+S asks before replacing it. If another program changed the linked file, save under a different name. **Unlink** keeps the existing file on disk. **Download JSON** remains available for backups. The browser’s file picker and system permissions determine whether a direct write is possible.
+
+## Reply to a Studio review
+
+1. Use **Open…** or drop one `rmx-evidence-v1` JSON file up to 128 KiB into Reader. It opens over your current project. Your unsaved edits stay in place.
+2. Read the author’s observations separately from their interpretation and decision. Check the origin of any example. Expand **Reference details** for the recorded file SHA-256, engine and available item metadata. The author can optionally include text excerpts.
+3. If you have the originals, choose **Check file A** and **Check file B**. Reader compares each chosen file’s SHA-256 in the tab at selection time, up to 128 MiB per file. Select again after any change. This does not reproduce the analysis or verify output. Different bytes alone cannot establish a change in behavior. Without the files you have only the author’s report.
+4. Choose **Reply** and confirm, dispute or ask for evidence. Explain what you checked or what is missing. **Preview reply JSON** shows exactly what will travel. It includes your text, decision, IDs, revision and both file hashes. Check for private details before sharing.
+5. **Download reply** or press Ctrl+S or ⌘S. Check that the file was saved before closing the review. Send the `rmx-feedback-v1` JSON to the author to import into the original Studio review. Repeating the download without edits keeps the same reply ID.
 
 ## Exchange notes with Studio
 
@@ -101,7 +111,7 @@ Use Command in place of Ctrl on Mac where the browser allows it. Some browser sh
 
 ## Test a packaged Reader
 
-The matching **source archive** includes an optional check for contributors. It needs Python 3.12+ and works without Go, Node or an installed browser. Keep the ZIP and its `.zip.sha256` file in a folder such as `packages` under the extracted source root. Run these commands from the source root. Substitute `python` for `python3` on Windows.
+The matching [Reader source archive](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Reader-source.zip) includes an optional check for contributors. It needs Python 3.12+ and works without Go, Node or an installed browser. Keep the ZIP and its `.zip.sha256` file in a folder such as `packages` under the extracted source root. Run these commands from the source root. Substitute `python` for `python3` on Windows.
 
     python3 portable/release_test.py --archive-dir packages --verify-only
 
@@ -138,13 +148,15 @@ For contributor checks use Node.js 22+ and npm. Preparing the browser driver req
 
 The UI test uses a temporary profile and built-in teaching data. To check the Studio handoff too, use copies from a disposable Studio profile. Set `RMX_READER_LESSONS` to a fresh `rmx-lessons.json` to compare progress in both the opened project and the merged personal course. Set `RMX_READER_NOTE_FIXTURES` to a directory containing `rmx-project.json` and `rmx-manifest-1.5.json` for the same teaching project with one file and one note. Keep each export under 2 MiB.
 
-To run just one scenario, build with `python3 portable/build.py --target host` and set `RMX_BROWSER`. Run `node tools/reader-ui.cjs --course` for lessons, `node tools/reader-ui.cjs --exchange` for notes or `node tools/reader-ui.cjs --recovery` to check a second tab after shutdown.
+To run just one scenario, build with `python3 portable/build.py --target host` and set `RMX_BROWSER`. Run `node tools/reader-ui.cjs --course` for lessons, `node tools/reader-ui.cjs --exchange` for notes or `node tools/reader-ui.cjs --recovery` to check a second tab after shutdown. Run `node tools/reader-review-ui.cjs` for the build review test. To automate a sample reply in a disposable project, pass the path to your locally built Reader executable, a test review JSON and an unused output path as three arguments.
 
 The workflow in `.github/workflows/portable.yml` requests all six host types. A configured job does not establish that a runner is available or that an OS passed. Artifact retention is opt-in. Keep the root MIT license and the supplied Go, Inter and JetBrains Mono notices when redistributing.
 
 ## Русская инструкция
 
-1. Выберите ZIP для своей ОС и процессора по таблице выше. Сверьте SHA-256 с доверенным значением. У этих сборок нет подтверждённой подписи издателя. Если ОС блокирует запуск, сохраните настройки защиты и откройте автономный HTML-пример из архива исходников.
+Для обмена рецензиями используйте предварительные версии [Reader RC 2](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/v2.0.0-rc.2) и [Studio Next, сборка 21](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-next.21). В Reader 19 и Studio Next 20 этой функции нет. Windows проверяли только по содержимому архивов, Linux — на уровне службы, версию для Intel Mac запускали через Rosetta.
+
+1. Выберите ZIP для своей ОС и процессора по таблице выше. Сверьте SHA-256 со строкой для вашего архива в [SHA256SUMS](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/SHA256SUMS). У этих сборок нет подтверждённой подписи издателя. Если ОС блокирует запуск, сохраните настройки защиты и откройте автономный HTML-пример из архива исходников.
 2. Распакуйте ZIP в отдельную папку. В Windows запустите **ReverseMaxxing.exe**, в Linux и macOS выполните `./ReverseMaxxing` из этой папки. Откроется локальное окно браузера. Нажмите **EN → Русский**. Не пересылайте адрес сеанса.
 3. Нажмите **Выбрать файл** и откройте копию программы. Выберите секцию или символ, напишите заметку и поставьте закладку. F2 меняет имя в проекте. **История** позволяет отменить правки заметок и названия проекта.
 4. В **Карте** можно вернуться к адресу из списка имён. Связи загружаются из карты JSON. Чтобы посмотреть пример без своего файла, на начальном экране нажмите **Открыть карту**.
@@ -156,3 +168,11 @@ The workflow in `.github/workflows/portable.yml` requests all six host types. A 
    Уроки проекта и личный курс ведутся отдельно. **Запомнить прогресс** сохраняет на устройстве номера упражнений, зачёты, попытки и введённые числа. **Удалить с устройства** удаляет эту запись. Учебные черновики Java и Rust остаются в памяти окна. Скопируйте нужный код перед закрытием.
 9. **Объединить уроки…** позволяет добавить прогресс из небольшого учебного JSON к текущему курсу. Можно продолжить с задания и чисел из файла. Если личный курс перестал сохраняться, выберите **Оставить в окне**, экспортируйте уроки и объедините их с личными результатами после перезапуска.
 10. Перед обновлением страницы или выходом сохраните изменения. **Завершить сеанс** в настройках остановит локальную службу для всех вкладок этого сеанса. Если служба остановлена из другой вкладки, остаются доступны история и экспорт. Проверьте загрузку перед **Очистить вкладку**. Для продолжения запустите Reader и откройте сохранённый JSON.
+
+### Как ответить на рецензию Studio
+
+1. Нажмите **Открыть…** и выберите файл `rmx-evidence-v1` в формате JSON до 128 КиБ. Рецензия откроется поверх текущего проекта. Несохранённые правки останутся в нём.
+2. Сопоставьте наблюдение автора с его объяснением и решением. Проверьте происхождение примера. В разделе **Данные ссылки** видны SHA-256 файла, движок и доступные сведения о записи. Автор может приложить фрагмент кода.
+3. Если у вас есть оригиналы, нажмите **Сверить файл A** и **Сверить файл B**. Reader сверяет SHA-256 в самой вкладке в момент выбора файла. Лимит на один файл составляет 128 МиБ. После изменений выберите файл заново. Совпадение хеша не подтверждает выводы автора, а разные байты сами по себе не доказывают различие в поведении. Без оригиналов доступен только отчёт автора.
+4. Нажмите **Ответить**. Подтвердите вывод, оспорьте его или запросите дополнительные данные. Напишите, что удалось проверить или чего не хватает. В разделе **Предпросмотр ответа в JSON** проверьте текст, решение, идентификаторы, версию и хеши обеих сборок. Уберите из текста личные данные.
+5. Нажмите **Скачать ответ** или Ctrl+S (⌘S на Mac). Проверьте загрузку перед закрытием окна. Передайте JSON `rmx-feedback-v1` автору для импорта в исходную рецензию Studio. При повторном скачивании без правок идентификатор ответа сохранится.

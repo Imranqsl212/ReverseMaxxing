@@ -54,8 +54,8 @@ function assetReferences(html) {
   return html
     .replace('<link rel="canonical" href="https://imranqsl212.github.io/ReverseMaxxing/">','')
     .replace(/<a\b[^>]*? href="https:\/\/github\.com\/Imranqsl212\/ReverseMaxxing(?:\/blob\/main\/(?:docs\/(?:README|BUILD)|CONTRIBUTING)\.md)?"[^>]*>/g,'')
-    .replace(/<a\b[^>]*? href="https:\/\/github\.com\/Imranqsl212\/ReverseMaxxing\/releases\/(?:tag|download)\/v2\.0\.0-rc\.1[^"]*"[^>]*>/g,'')
-    .replace(/<a\b[^>]*? href="https:\/\/github\.com\/Imranqsl212\/ReverseMaxxing\/releases\/(?:tag|download)\/studio-v2\.0\.0-next\.20[^"]*"[^>]*>/g,'')
+    .replace(/<a\b[^>]*? href="https:\/\/github\.com\/Imranqsl212\/ReverseMaxxing\/releases\/(?:tag|download)\/v2\.0\.0-rc\.2[^"]*"[^>]*>/g,'')
+    .replace(/<a\b[^>]*? href="https:\/\/github\.com\/Imranqsl212\/ReverseMaxxing\/releases\/(?:tag|download)\/studio-v2\.0\.0-next\.21[^"]*"[^>]*>/g,'')
 }
 
 test('Sharing uses one fixed project URL. Only deliberate navigation may leave the page',()=>{
@@ -118,12 +118,16 @@ test('Reader offers one direct ZIP per system and processor, plus versioned chec
   assert.match(hero,/href="#downloads"[^>]*>\s*<span[^>]*>Download Reader</)
   const section=html.match(/<section id="downloads"[^>]*>([\s\S]*?)<\/section>/)[1]
   const prefix='https://github.com/Imranqsl212/ReverseMaxxing/releases/'
-  const version='v2.0.0-rc.1'
-  const expected=[prefix+'tag/'+version,prefix+'download/'+version+'/SHA256SUMS']
+  const version='v2.0.0-rc.2'
+  const expected=[prefix+'tag/'+version,...['SHA256SUMS','ReverseMaxxing-Reader-source.zip','ReverseMaxxing-site.zip']
+    .map(name=>prefix+'download/'+version+'/'+name)]
   for(const name of ['Reader-macOS','Windows','Linux'])for(const arch of ['arm64','x64'])
     expected.push(prefix+'download/'+version+'/ReverseMaxxing-'+name+'-'+arch+'.zip')
   const urls=[...section.matchAll(/<a\b[^>]*href="([^"]+)"/g)].map(m=>m[1])
   assert.deepEqual(urls.sort(),expected.sort())
+  for(const label of ['2.0.0 RC 2 · Build 21','2.0.0 RC 2 · Сборка 21','review','разбор']){
+    assert.ok(section.includes(label),label)
+  }
   assert.match(section,/no verified publisher signature/)
   assert.match(section,/без подтверждённой подписи издателя/)
   assert.doesNotMatch(section,/\sdownload[= ]/)
@@ -136,18 +140,19 @@ test('Studio Next offers three installers, release details, checksums and source
   assert.ok(html.indexOf('id="studio-setup"')<html.indexOf('id="downloads"'))
   const setup=html.match(/<section id="studio-setup"[^>]*>([\s\S]*?)<\/section>/)[1]
   const prefix='https://github.com/Imranqsl212/ReverseMaxxing/releases/'
-  const files=prefix+'download/studio-v2.0.0-next.20/'
+  const files=prefix+'download/studio-v2.0.0-next.21/'
   assert.deepEqual([...setup.matchAll(/<a\b[^>]*href="([^"]+)"/g)].map(m=>m[1]),[
     files+'ReverseMaxxing-Studio-Next-macos-arm64.zip',
     files+'ReverseMaxxing-Studio-Next-windows-x86_64.zip',
     files+'ReverseMaxxing-Studio-Next-linux-x86_64.tar.gz',
-    files+'SHA256SUMS.txt',prefix+'tag/studio-v2.0.0-next.20',files+'ReverseMaxxing-source.zip'
+    files+'SHA256SUMS.txt',prefix+'tag/studio-v2.0.0-next.21',files+'ReverseMaxxing-source.zip'
   ])
-  for(const label of ['Build 20','Сборка 20','macOS 14+','Apple Silicon','notarized','заверения Apple',
+  for(const label of ['Build 21','Сборка 21','Pre-release','Предварительная версия','macOS 14+','Apple Silicon','notarized','заверения Apple',
     'not been run on Windows','Запуск в Windows не проверен','x86-64 emulation','под эмуляцией x86-64',
     '900 MB','900 МБ','5 GiB','5 ГиБ']) assert.ok(setup.includes(label),label)
   assert.doesNotMatch(html,/Apple Command Line Tools|studio-v2\.0\.0-rc\.1|Studio on an Apple Silicon Mac/)
   assert.doesNotMatch(setup,/\sdownload[= ]/)
+  assert.doesNotMatch(html,/Development builds only|В разработке|studio-v2\.0\.0-next\.20|v2\.0\.0-rc\.1/)
 })
 
 test('The public page links live assets and the shared offline lesson',()=>{

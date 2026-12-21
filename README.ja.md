@@ -10,13 +10,13 @@
 
 ## Studio をダウンロード
 
-**Studio Next · ビルド 20** では、制御フローグラフを操作し、型や構造体のフィールドを確認できます。2 つのビルドを比較して[独自のレポート](docs/EXTENSIONS.md)も作成できます。
+**Studio Next · ビルド 21 · プレビュー版** では、2 つのビルドを並べて比較し、制御フローグラフや型、構造体を確認して[独自のレポート](docs/EXTENSIONS.md)を作成できます。比較結果の行で **Review** を選ぶと、両方の参照先、観察した事実、判断を記録できます。
 
-[![Windows x64 用 Studio Next をダウンロード（ZIP）](assets/studio-next-windows-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-Studio-Next-windows-x86_64.zip) [![macOS Apple Silicon 用 Studio Next をダウンロード（ZIP）](assets/studio-next-macos-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-Studio-Next-macos-arm64.zip) [![Linux x64 用 Studio Next をダウンロード（tar.gz）](assets/studio-next-linux-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-Studio-Next-linux-x86_64.tar.gz)
+[![Windows x64 用 Studio Next をダウンロード（ZIP）](assets/studio-next-windows-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.21/ReverseMaxxing-Studio-Next-windows-x86_64.zip) [![macOS Apple Silicon 用 Studio Next をダウンロード（ZIP）](assets/studio-next-macos-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.21/ReverseMaxxing-Studio-Next-macos-arm64.zip) [![Linux x64 用 Studio Next をダウンロード（tar.gz）](assets/studio-next-linux-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.21/ReverseMaxxing-Studio-Next-linux-x86_64.tar.gz)
 
-[リリースノート](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-next.20) · [SHA-256](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/SHA256SUMS.txt) · [ビルド 20 のソースコード](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-source.zip)
+[リリースノート](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-next.21) · [SHA-256](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.21/SHA256SUMS.txt) · [ビルド 21 のソースコード](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.21/ReverseMaxxing-source.zip)
 
-アーカイブを展開し、お使いの環境に合ったファイルを起動してください。初回は最大 900 MB の依存ファイルをダウンロードして検証します。5 GiB の空き容量を確保してください。開発ツールは不要です。セットアップ後はオフラインで解析できます。
+アーカイブを展開し、お使いの環境に合ったファイルを起動してください。初回は最大 900 MB の依存ファイルをダウンロードして検証します。5 GiB の空き容量を確保してください。開発ツールは不要です。セットアップ後はオフラインで解析できます。ダウンロードが中断すると、インストーラーが再試行します。サーバーが対応していれば途中から再開します。
 
 - **Windows x64** · `ReverseMaxxing-Studio.exe` でブラウザーのタブにローカル画面を開きます。実験版のため署名はなく、Windows 上での動作は未確認です。
 - **macOS 14 以降 · Apple Silicon** · `ReverseMaxxing Studio.app` でネイティブウインドウを開きます。ローカル署名済みで、Apple の公証は受けていません。
@@ -24,14 +24,16 @@
 
 ## Reader をダウンロード
 
-Reader 2.0.0 RC 1 には発行元の身元を確認できる署名がありません。OS とプロセッサに合った ZIP を選んでください。
+**Reader 2.0.0 RC 2 · ビルド 21** はリリース候補版です。発行元の身元を確認できる署名はありません。OS とプロセッサに合った ZIP を選んでください。
 
-[![Windows x64 用 Reader をダウンロード（ZIP）](assets/download-windows-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Windows-x64.zip) [![macOS Apple Silicon 用 Reader をダウンロード（ZIP）](assets/download-macos-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Reader-macOS-arm64.zip) [![Linux x64 用 Reader をダウンロード（ZIP）](assets/download-linux-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Linux-x64.zip)<br>
-[![Windows ARM64 用 Reader をダウンロード（ZIP）](assets/download-windows-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Windows-arm64.zip) [![macOS Intel 用 Reader をダウンロード（ZIP）](assets/download-macos-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Reader-macOS-x64.zip) [![Linux ARM64 用 Reader をダウンロード（ZIP）](assets/download-linux-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Linux-arm64.zip)
+[![Windows x64 用 Reader をダウンロード（ZIP）](assets/download-windows-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Windows-x64.zip) [![macOS Apple Silicon 用 Reader をダウンロード（ZIP）](assets/download-macos-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Reader-macOS-arm64.zip) [![Linux x64 用 Reader をダウンロード（ZIP）](assets/download-linux-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Linux-x64.zip)<br>
+[![Windows ARM64 用 Reader をダウンロード（ZIP）](assets/download-windows-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Windows-arm64.zip) [![macOS Intel 用 Reader をダウンロード（ZIP）](assets/download-macos-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Reader-macOS-x64.zip) [![Linux ARM64 用 Reader をダウンロード（ZIP）](assets/download-linux-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Linux-arm64.zip)
 
-[リリースノート](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/v2.0.0-rc.1) · [SHA-256](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/SHA256SUMS) · [ZIP の検証方法](docs/DOWNLOADS.md#verify-before-opening)
+[リリースノート](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/v2.0.0-rc.2) · [SHA-256](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/SHA256SUMS) · [ZIP の検証方法](docs/DOWNLOADS.md#verify-before-opening) · [Reader のソースコード](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Reader-source.zip) · [オフラインサイト](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-site.zip)
 
 ZIP を新しいフォルダーに展開します。Windows では `ReverseMaxxing.exe` を開き、macOS と Linux ではそのフォルダーで `./ReverseMaxxing` を実行します。Reader はブラウザーで開き、処理は手元のコンピューターで行われます。
+
+> **[2 つのビルドをオフラインでレビューする](docs/REVIEWS.md)。** Studio で JSON の内容を確認してから共有します。受け取った人は Reader で開き、手元のファイルのハッシュを照合して返信を保存できます。Studio で **Import feedback** を選ぶと、自分の説明と一緒に返信を確認できます。
 
 ## エディションを選ぶ
 

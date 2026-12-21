@@ -14,13 +14,13 @@ English · [Русский](README.ru.md) · [简体中文](README.zh-CN.md) · 
 
 ## Download Studio
 
-**Studio Next · Build 20** adds an interactive control-flow graph, type and structure views, and side-by-side build comparisons with [custom reports](docs/EXTENSIONS.md).
+**Studio Next · Build 21 · Pre-release** lets you compare builds side by side, inspect control flow, types and structures, and create [custom reports](docs/EXTENSIONS.md). Choose **Review** on a comparison row to capture both locations, your observation and your decision.
 
-[![Download Studio Next for Windows x64 (ZIP)](assets/studio-next-windows-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-Studio-Next-windows-x86_64.zip) [![Download Studio Next for macOS Apple Silicon (ZIP)](assets/studio-next-macos-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-Studio-Next-macos-arm64.zip) [![Download Studio Next for Linux x64 (tar.gz)](assets/studio-next-linux-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-Studio-Next-linux-x86_64.tar.gz)
+[![Download Studio Next for Windows x64 (ZIP)](assets/studio-next-windows-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.21/ReverseMaxxing-Studio-Next-windows-x86_64.zip) [![Download Studio Next for macOS Apple Silicon (ZIP)](assets/studio-next-macos-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.21/ReverseMaxxing-Studio-Next-macos-arm64.zip) [![Download Studio Next for Linux x64 (tar.gz)](assets/studio-next-linux-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.21/ReverseMaxxing-Studio-Next-linux-x86_64.tar.gz)
 
-[Release notes](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-next.20) · [SHA-256](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/SHA256SUMS.txt) · [Build 20 source](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-source.zip)
+[Release notes](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-next.21) · [SHA-256](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.21/SHA256SUMS.txt) · [Build 21 source](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.21/ReverseMaxxing-source.zip)
 
-Extract the archive and open the launcher for your platform. First launch downloads and verifies up to 900 MB of dependencies. Allow 5 GiB of free space. No developer tools are required. Local analysis works offline after setup.
+Extract the archive and open the launcher for your platform. First launch downloads and verifies up to 900 MB of dependencies. Allow 5 GiB of free space. No developer tools are required. Local analysis works offline after setup. The installer retries interrupted downloads and resumes them when the server supports it.
 
 - **Windows x64** · `ReverseMaxxing-Studio.exe` opens a local browser tab. This experimental build is unsigned and has not been run on Windows.
 - **macOS 14+ · Apple Silicon** · `ReverseMaxxing Studio.app` opens a native window. The app is signed locally and has not been notarized by Apple.
@@ -28,14 +28,16 @@ Extract the archive and open the launcher for your platform. First launch downlo
 
 ## Download Reader
 
-Reader 2.0.0 RC 1 has no verified publisher signature. Choose the ZIP for your operating system and processor.
+**Reader 2.0.0 RC 2 · Build 21** is a release candidate without a verified publisher signature. Choose the ZIP for your operating system and processor.
 
-[![Download Reader for Windows x64 (ZIP)](assets/download-windows-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Windows-x64.zip) [![Download Reader for macOS Apple Silicon (ZIP)](assets/download-macos-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Reader-macOS-arm64.zip) [![Download Reader for Linux x64 (ZIP)](assets/download-linux-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Linux-x64.zip)<br>
-[![Download Reader for Windows ARM64 (ZIP)](assets/download-windows-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Windows-arm64.zip) [![Download Reader for macOS Intel (ZIP)](assets/download-macos-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Reader-macOS-x64.zip) [![Download Reader for Linux ARM64 (ZIP)](assets/download-linux-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Linux-arm64.zip)
+[![Download Reader for Windows x64 (ZIP)](assets/download-windows-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Windows-x64.zip) [![Download Reader for macOS Apple Silicon (ZIP)](assets/download-macos-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Reader-macOS-arm64.zip) [![Download Reader for Linux x64 (ZIP)](assets/download-linux-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Linux-x64.zip)<br>
+[![Download Reader for Windows ARM64 (ZIP)](assets/download-windows-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Windows-arm64.zip) [![Download Reader for macOS Intel (ZIP)](assets/download-macos-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Reader-macOS-x64.zip) [![Download Reader for Linux ARM64 (ZIP)](assets/download-linux-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Linux-arm64.zip)
 
-[Release notes](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/v2.0.0-rc.1) · [SHA-256](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/SHA256SUMS) · [Verify the ZIP](docs/DOWNLOADS.md#verify-before-opening)
+[Release notes](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/v2.0.0-rc.2) · [SHA-256](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/SHA256SUMS) · [Verify the ZIP](docs/DOWNLOADS.md#verify-before-opening) · [Reader source](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Reader-source.zip) · [Offline site](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-site.zip)
 
 Extract the ZIP to a new folder. On Windows, open `ReverseMaxxing.exe`. On macOS or Linux, run `./ReverseMaxxing` in that folder. Reader opens in your browser and runs locally.
+
+> **[Review two builds offline](docs/REVIEWS.md).** In Studio, preview the JSON package before sharing it. A colleague can open it in Reader, check local file hashes and save a reply. Choose **Import feedback** in Studio to keep the reply alongside your original reasoning.
 
 ## Choose a workspace
 
@@ -48,6 +50,7 @@ A function name, a selected address and the reasoning behind a note belong toget
 | Read disassembly, P-code and decompiled pseudocode | Yes | — |
 | Explore control flow, types and fields | Yes | — |
 | Compare builds and export custom reports | Yes | — |
+| Review paired evidence | Save decisions and import replies | Check file hashes and reply |
 | Bookmark, rename and annotate addresses | Yes | Yes |
 | Exchange project copies or review selected notes | Yes | Yes |
 | Ask about selected code | Optional model after review | — |
@@ -69,7 +72,7 @@ Studio uses Ghidra and LIEF. Generated pseudocode is an interpretation of machin
 
 Reader opens your installed browser on loopback. Keep Reader and Studio browser session URLs private. The [release checks](https://github.com/Imranqsl212/ReverseMaxxing/actions/runs/50803924009/attempts/2) built and exercised the extracted program in a browser on all six targets. These hosted tests cover the example workflows on the listed runners. They do not cover every OS version or desktop configuration. Check [platform requirements](docs/PLATFORMS.md) and [package status](docs/DOWNLOADS.md) before installing.
 
-**Studio Next.** Open the bundled **Museum tickets** example and select a function. Choose **Graph → CFG** to follow branches or **Info → Types** to inspect recovered types. [Source build instructions](docs/BUILD.md#studio-next-build-20)
+**Studio Next.** Open the bundled **Museum tickets** example and select a function. Choose **Graph → CFG** to follow branches or **Info → Types** to inspect recovered types. [Source build instructions](docs/BUILD.md)
 
 ### Inspect a local file
 

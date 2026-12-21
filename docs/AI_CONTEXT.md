@@ -1,6 +1,6 @@
 # ReverseMaxxing · architecture in one page
 
-**2.0.0 RC 1 · build 19** is a local reverse engineering workbench. Studio combines binary analysis, assembly, pseudocode, projects and optional AI on macOS. Reader opens local binaries and project copies on macOS, Windows and Linux. The static demo is a separate browser preview. English and Russian are supported.
+**ReverseMaxxing Studio Next** is a local reverse engineering workbench. Studio combines binary analysis, assembly, pseudocode, projects and optional AI. The [native Mac host and browser hosts](STUDIO-NEXT.md) have different setup and provider requirements. Reader opens local binaries and project copies on macOS, Windows and Linux. The static demo is a separate browser preview. English and Russian are supported.
 
 ## Start with one workflow
 
@@ -15,6 +15,19 @@ In Reader, open a copy of a local executable, add an address note and save a man
 5. [Project exchange](../port/independent/service/project_io.py) handles the versioned formats. [Note review](../port/independent/service/note_exchange.py) previews changes and checks for conflicting edits before commit or undo. A whole-library copy is needed for conversations.
 6. [The assistant](../port/guide.js) uses [local help](../port/independent/service/copilot.py), [file-level context](../port/program.py) and [request review](../port/independent/service/message_review.py). [Evidence checks](../port/independent/service/source_check.py) and [study sheets](../port/independent/service/study_sheet.py) use the current file and checked classroom assets. Preserve local-only defaults and never exercise providers with real credentials in tests.
 7. [Reader](../portable/) is a Go loopback host and browser workspace. It shares [lessons](../shared/lessons/), [maps](../port/map-model.js) and course modules with the other editions. [The standalone generator](../tools/build-demo.mjs) builds a single-file demo. [The site builder](../tools/site.mjs) packages the landing page and demo.
+8. [Review exchange](REVIEWS.md) connects the [Studio notebook](../port/independent/service/evidence.py) and [Reader review dialog](../portable/web/review-dialog.js) through two data files. The [review model](../port/independent/web/review-model.js) keeps local record IDs separate from public references. A reply carries the review ID, revision and ordered pair of file hashes.
+
+## Check a model suggestion
+
+In Studio Next build 21, **Assistant → One function** separates model statements from their citations. Clicking **Source** or **ASM** checks the project, file record, bytes, engine version and quoted row. Even opposite interpretations can cite the same line. Uncited text and archived responses without a known analysis version remain readable. Local help works with models off.
+
+Choose **Review for note**, edit the draft and select **Check and append hypothesis**. The existing note stays intact. **Undo addition** restores the previous version during this session. Concurrent edits block the write. The appended text travels with exported notes. The assistant’s separate JSON export includes the question, response and evidence. Inspect it before sharing. [Mock provider tests](../tests/test_copilot_policy.py) and the [offline UI walkthrough](../tools/privacy-ui.cjs) cover this path.
+
+## Как проверить гипотезу модели
+
+В Studio Next, сборка 21, **Помощник → Одна функция** показывает источник утверждения и доступные ссылки. Нажмите **Source** или **ASM**, чтобы сверить проект, запись файла, его содержимое, версию движка и строку. Одна и та же строка может сопровождать противоположные выводы. Ответы без ссылок и архив с неизвестной версией анализа остаются доступны для чтения. Локальная справка работает при отключённых моделях.
+
+Нажмите **В заметку…**, отредактируйте черновик и выберите **Сверить и добавить гипотезу**. Текст добавится в конец заметки. В течение сеанса **Отменить добавление** восстановит прежнюю версию. Если другой редактор изменил запись, Studio остановит сохранение. Добавленный текст попадёт в экспорт заметок. Отдельный JSON помощника содержит вопрос, ответ и ссылки с цитатами. Проверьте его перед передачей.
 
 ## Make a change
 

@@ -38,6 +38,7 @@ def check_window(program, env=None):
             try:
                 for path, marker in [('', b'ReverseMaxxing Reader'), ('demo.html', b'window.RMXMap'),
                                      ('reader.js', b'revealMapAddress'), ('project.js', b'notesReport'),
+                                     ('build-review.js', b'parseFeedback'), ('review-dialog.js', b'reviewDialog'),
                                      ('playground.js', b'mountPlayground'), ('playground.css', b'.pg-root'),
                                      ('worksheet.js', b'checkWorksheet'), ('lessons.js', b'runLesson'),
                                      ('lab.js', b'new Worker'), ('lab.css', b'#lab-dialog'),
@@ -162,6 +163,7 @@ def browser_test(program):
     # The project size checks allow an extra 90 s per large browser transfer.
     transfer_budget = 0 if seconds else 5 * 90
     subprocess.run(['node', ROOT/'tools/reader-ui.cjs'], cwd=ROOT, timeout=300+transfer_budget+seconds, check=True, env=env)
+    subprocess.run(['node', ROOT/'tools/reader-review-ui.cjs'], cwd=ROOT, timeout=120, check=True, env=env)
 
 
 def main():

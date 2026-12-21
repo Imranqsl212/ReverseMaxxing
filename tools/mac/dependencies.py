@@ -111,7 +111,8 @@ def guide_bytes(port):
 def assert_sources(files):
     """Catch missing modules or stale copies before blessing a new manifest."""
     port = ROOT / "port"
-    copied = {**{"reversemaxxing/" + p.name: p for p in (port / "independent/service").glob("*.py")},
+    copied = {"web/build-review.js": ROOT / "portable/web/build-review.js",
+              **{"reversemaxxing/" + p.name: p for p in (port / "independent/service").glob("*.py")},
               **{"web/" + p.name: p for p in (port / "independent/web").iterdir()
                  if p.suffix in (".js", ".css", ".html") and p.name not in ("react.js", "runtime-worker.js")},
               **{"reversemaxxing/" + name: port / name for name in ("program.py", "program_worker.py", "mac_ai.py")},

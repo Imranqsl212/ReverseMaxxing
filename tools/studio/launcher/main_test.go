@@ -4,8 +4,10 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -77,4 +79,8 @@ func TestNoReplacement(t *testing.T) {
 	if err != nil || string(b) != "old" {
 		t.Fatal("existing version changed")
 	}
+}
+
+func (p pin) fetch(name, cache, work string, offline bool) error {
+	return p.fetchWith(context.Background(), name, cache, work, offline, io.Discard)
 }

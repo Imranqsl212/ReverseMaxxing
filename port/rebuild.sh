@@ -69,6 +69,8 @@ fi
 printf 'Building ReverseMaxxing in %s\n' "$target"
 mkdir -p "$target/tools"
 cp -R "$root/port" "$root/shared" "$target/"
+mkdir -p "$target/portable/web"
+cp "$root/portable/web/build-review.js" "$target/portable/web/"
 cp "$root/LICENSE" "$root/NOTICE.md" "$root/PRIVACY.md" "$target/"
 cp -R "$root/tools/mac" "$target/tools/"
 cd "$target"

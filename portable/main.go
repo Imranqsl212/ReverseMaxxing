@@ -28,13 +28,15 @@ import (
 //go:embed web
 var assets embed.FS
 
-const version = "2.0.0 RC 1 · build 19"
+const version = "2.0.0 RC 2 · build 21"
 const maxFile = 128 << 20
 const idle = 5 * time.Minute
 
 var content = map[string]string{
 	"":                   "text/html; charset=utf-8",
 	"reader.js":          "text/javascript; charset=utf-8",
+	"build-review.js":    "text/javascript; charset=utf-8",
+	"review-dialog.js":   "text/javascript; charset=utf-8",
 	"language.js":        "text/javascript; charset=utf-8",
 	"history.js":         "text/javascript; charset=utf-8",
 	"course.js":          "text/javascript; charset=utf-8",

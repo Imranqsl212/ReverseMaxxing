@@ -227,6 +227,9 @@ func TestLocalSession(t *testing.T) {
 		return reply
 	}
 	home := test("GET", d.prefix, "", "", false, nil, http.StatusOK)
+	if !strings.Contains(home.Body.String(), `title="ReverseMaxxing Reader `+version+`"`) {
+		t.Fatal("Reader footer and executable release numbers differ")
+	}
 	if !strings.Contains(home.Body.String(), "ReverseMaxxing Reader") || !strings.Contains(home.Header().Get("Content-Security-Policy"), "connect-src 'self'") {
 		t.Fatal("Missing workspace or origin policy")
 	}
@@ -239,10 +242,10 @@ func TestLocalSession(t *testing.T) {
 	if _, err := assets.ReadFile("web/mark.svg"); err == nil && !strings.Contains(home.Body.String(), `rel="icon" href="data:image/svg+xml;base64,`) {
 		t.Fatal("The closing screen must not request an icon after shutdown")
 	}
-	for _, name := range []string{"lab.css", "lab.js", "lesson-worker.js"} {
+	for _, name := range []string{"lab.css", "lab.js", "lesson-worker.js", "build-review.js", "review-dialog.js"} {
 		asset := test("GET", d.prefix+name, "", "", false, nil, 200)
 		if asset.Header().Get("Content-Type") != content[name] || asset.Body.Len() == 0 {
-			t.Fatal("Missing browser lesson resource", name)
+			t.Fatal("Missing browser resource", name)
 		}
 		if name == "lesson-worker.js" && !strings.Contains(asset.Header().Get("Content-Security-Policy"), "connect-src 'none'") {
 			t.Fatal("The interpreter needs no network access")

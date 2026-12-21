@@ -4,6 +4,8 @@
 
 **To keep conversations, copy the whole library.** A project export moves files, annotations and project state. It omits the full conversation history. A map or a manifest carries less information.
 
+**Studio Next build 21.** Save each [build review](REVIEWS.md) and wait for **Saved locally**. Close Studio before backing up the entire library to keep the notebook and replies. Legacy project exports omit the notebook. A review package shares one revision with Reader and cannot restore a notebook. Keep the original library until you have checked your saved reviews after reopening.
+
 ## Before opening RC 1
 
 1. Save your documents and quit the earlier app with ⌘Q. Make a backup while it is closed. Keep that app. Allow space for another copy.
@@ -56,6 +58,8 @@ Save changes, quit RC 1 and reopen the earlier app with its original library. Ch
 # Перенос библиотеки в Studio 2.0 RC 1 на Mac и возврат к прежней версии
 
 **Для сохранения переписки выбирайте копию всей библиотеки.** В переносимом JSON отдельного проекта есть файлы, заметки и состояние проекта. История разговоров остаётся в библиотеке и связана с прежними записями файлов.
+
+**Studio Next, сборка 21.** Сохраните [разборы сборок](REVIEWS.md#разбор-двух-сборок), дождитесь отметки **Сохранено локально** и закройте Studio. Для сохранения блокнота и отзывов скопируйте всю библиотеку. В обычном экспорте проекта блокнота нет. Пакет для Reader содержит одну редакцию разбора. Сохраните оригинал библиотеки, пока не проверите разборы в копии.
 
 RC 1 работает в собственной папке. Если вы продолжали работу в Preview после перехода с 1.5 или 1.6, выбирайте **копию Preview**. При выборе исходной 1.5 или 1.6 вы увидите состояние той версии без последующих правок из Preview.
 

@@ -81,6 +81,30 @@ body>header #home{color:inherit;text-decoration:none;font-size:1.2rem;letter-spa
 #review-dialog #review-file-names{margin:.25em 0;color:var(--lime)}
 #review-dialog #review-summary,#review-dialog #review-status{margin:.8em 0}
 #review-dialog #review-status[data-warn=true]{color:#ffd490}
+#evidence-dialog{width:min(870px,calc(100% - 20px));max-width:none;max-height:calc(100dvh - 20px);overscroll-behavior:contain;overflow-wrap:anywhere;background:var(--surface);border:1px solid #465341;border-radius:16px;color:var(--bright);padding:clamp(14px,3vw,26px)}
+#evidence-dialog::backdrop{background:#040703c9}
+#evidence-dialog h2{font-size:1.5rem;margin:0;letter-spacing:-.02em}
+#evidence-dialog h3{font-size:1.1rem;margin:.85em 0 .35em}
+#evidence-dialog p{color:var(--dim);font-size:.94rem;margin:.65em 0}
+#evidence-dialog .evidence-id{font:.86rem var(--mono);color:var(--lime);margin-top:.15em}
+#evidence-dialog dl{display:grid;grid-template-columns:minmax(0,12rem) minmax(0,1fr);gap:.4em 1.2em;margin:.7rem 0 1.2rem}
+#evidence-dialog dt{color:var(--dim)}
+#evidence-dialog dd{margin:0;white-space:pre-wrap}
+#evidence-dialog details{margin:.6rem 0}
+#evidence-dialog summary{cursor:pointer;font-weight:550;color:var(--lime)}
+#evidence-dialog pre{font:.91rem/1.6 var(--mono);white-space:pre-wrap}
+#evidence-dialog .evidence-pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,21rem),1fr));gap:12px}
+#evidence-dialog section{background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:12px;min-width:0}
+#evidence-dialog section h3{margin:0;font:1rem var(--mono)}
+#evidence-dialog section dl{display:block;font-size:.93rem}
+#evidence-dialog section dd{font-family:var(--mono);margin-bottom:7px}
+#evidence-dialog .evidence-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#evidence-dialog #evidence-reply{margin-left:auto;color:var(--lime)}
+#evidence-dialog label{display:block;font-weight:550;margin:14px 0 5px}
+#evidence-dialog textarea,#evidence-dialog select{max-width:100%;padding:9px 11px;color:inherit;font:inherit;background:var(--bg);border:1px solid #465341;border-radius:6px}
+#evidence-dialog textarea{width:100%;resize:vertical}
+#evidence-dialog #evidence-preview{border-left:2px solid var(--line);padding-left:12px}
+@media(max-width:630px){#evidence-dialog dl{display:block}#evidence-dialog dd{margin-bottom:10px}}
 .review-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .review-toolbar :is(select,button){padding:7px 12px;font:inherit;font-size:.93rem;min-height:38px;color:inherit}
 .review-toolbar select{padding-inline-end:18px;border:1px solid #454e41;border-radius:6px;background:var(--bg);max-width:100%}

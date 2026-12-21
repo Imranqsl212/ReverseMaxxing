@@ -15,6 +15,7 @@ import {mountLearningLab} from './playground-lab.js'
 import {ReviewNotes,SearchNotes} from './review.js'
 import {readingList} from './reading.js'
 import {createExtensions} from './extensions.js'
+import {createReviews,pendingReviews} from './review-panel.js'
 import * as studio from './studio.js'
 const {mountStudio}=studio
 
@@ -160,7 +161,10 @@ function selectBinary(id){
 const queries={invalidateQueries({queryKey}){if(queryKey[0]==='projects')refresh()}}
 function Mark(props){return h(ui.Mark,props)}
 const guide=createProgramGuide(React,store,api,queries,Mark,Mark,download)
-const Extensions=createExtensions(React,{api,download,notify})
+const reviews=createReviews(React,{api,download,notify,openFile:(id,address,tab)=>{
+  set({binaryId:id,functionAddress:address,view:'workspace',initial:{resumeTab:tab},guideOpen:false})
+}})
+const Extensions=createExtensions(React,{api,download,notify,reviews})
 const canMove=()=>prefs.motion&&!matchMedia('(prefers-reduced-motion: reduce)').matches
 const ui=createInterface(React,store,{getState:()=>prefs},invoke,api,canMove,guide)
 const show=modal=>set({modal,palette:false,noteQuery:''})
@@ -637,15 +641,19 @@ function Provider(){
 }
 const guideTopics=()=>[uiText("Explain simply",'Объясни простыми словами'),uiText("What inputs does it take?",'Какие данные она принимает?'),uiText("What functions does it call?",'Какие функции она вызывает?')]
 const functionDrafts=new Map()
+// Keep a bounded number of replies in this window so a checked link can
+// open Studio and return to the same proposal without another model call.
+const functionReplies=new Map()
 function FunctionChat(){
   const helpTopics=[...guideTopics(),uiText('Types and decisions','Типы и ветвления')]
-  const {binaryId,functionAddress,revision}=store()
+  const {projectId,binaryId,functionAddress,revision}=store()
   const policy=guide.usePrivacy()
   const settings=useRead(policy.ready&&!policy.saving?'/copilot/config?revision='+policy.revision:null,revision)
   const target=policy.local_only&&settings.data?.provider!=='offline'?null:settings.data
   const [cursor,page]=useState(0)
-  const context=useRead(binaryId&&functionAddress&&'/copilot/context/'+binaryId+'/'+functionAddress).data
-  const id=JSON.stringify([binaryId,functionAddress])
+  const card=useRead(binaryId&&functionAddress&&'/copilot/context/'+binaryId+'/'+functionAddress+'?selection=true',revision)
+  const context=card.data?.project_id===projectId&&card.data?.address===functionAddress?card.data:null
+  const id=JSON.stringify([projectId,binaryId,functionAddress])
   const prompt=uiText("Explain what this function does in simple terms.",'Объясни простыми словами, что делает эта функция.')
   const [message,editDraft]=useState(()=>functionDrafts.get(id)??prompt)
   const edit=next=>{
@@ -653,7 +661,7 @@ function FunctionChat(){
     if(next.trim()&&next!==prompt)functionDrafts.set(id,next)
     else functionDrafts.delete(id)
   }
-  const [answer,reply]=useState(null), [busy,sending]=useState(false)
+  const [answer,reply]=useState(()=>functionReplies.get(id)), [busy,sending]=useState(false)
   const [topic,setTopic]=useState(0)
   const [showClassic,toggleClassic]=useState(false)
   const classic=useRead(showClassic&&binaryId&&functionAddress&&'/copilot/context/'+binaryId+'/'+functionAddress+'?legacy=true')
@@ -680,19 +688,26 @@ function FunctionChat(){
   }
   const [review,setReview]=useState(null),[ticket,track]=useState(null)
   const active=useRef(null)
+  const stillHere=()=>state.projectId===projectId&&state.binaryId===binaryId&&state.functionAddress===functionAddress
+  const session=useRef(0)
   useEffect(()=>{
     addNotes(false);addListing(false);addStructure(false);setReview(null)
-  },[target?.provider,target?.endpoint,target?.model,policy.revision])
+    if(policy.ready&&policy.local_only)functionReplies.clear()
+    return ()=>{session.current++}
+  },[id,context?.origin?.key,target?.provider,target?.endpoint,target?.model,policy.revision])
   const submit=async(approval=null)=>{
-    if(!target||busy||!policy.ready||policy.saving||(!offline&&policy.local_only))return
-    const body={binary_id:binaryId,address:functionAddress,locale:uiText('en','ru'),
+    if(!context?.origin||!target||busy||!stillHere()||!policy.ready||policy.saving||(!offline&&policy.local_only))return
+    const turn=session.current
+    const relevant=()=>session.current===turn&&stillHere()&&(!approval||approval.approval_id===active.current)
+    const body={binary_id:binaryId,address:functionAddress,locale:uiText('en','ru'),selection:context.origin.key,
       message:offline?helpTopics[topic]:message,mode:offline?'MENTOR':mode,recipient:target,
       privacy_revision:policy.revision,include_notes:withNotes,include_listing:withListing,include_structure:withStructure}
     sending(true)
     try {
       if(!offline&&!approval){
         const next=await send('/copilot/preview',{...body,consent:false})
-        setReview(next)
+        if(relevant())setReview(next)
+        else await send('/copilot/cancel',{approval_id:next.approval_id})
         return
       }
       if(!offline){
@@ -700,10 +715,19 @@ function FunctionChat(){
         setReview(null);track(body.approval_id);active.current=body.approval_id
       }
       const response=await send('/copilot/chat',{...body,consent:true})
+      if(!relevant())return
+      if(response.evidence?.origin?.key!==body.selection||response.evidence.origin.owner!==functionAddress)
+        throw Error(uiText('The reply belongs to another selection.','Ответ относится к другой выборке.'))
       if(!offline&&functionDrafts.get(id)===message)functionDrafts.delete(id)
-      page(0);reply({...target,text:response.answer,proof:response.evidence,question:body.message})
+      const result={...target,text:response.answer,proof:response.evidence,question:body.message,revision:policy.revision}
+      if(!offline){
+        functionReplies.delete(id)
+        functionReplies.set(id,result)
+        if(functionReplies.size>8)functionReplies.delete(functionReplies.keys().next().value)
+      }
+      page(0);reply(result)
       addNotes(false);addListing(false);addStructure(false)
-    }catch(e){if(!approval||active.current)notify(e)}
+    }catch(e){if(relevant())notify(e)}
     finally{active.current=null;track(null);sending(false)}
   }
   const cancel=async key=>{
@@ -713,6 +737,7 @@ function FunctionChat(){
   return h('section',{className:'paper vg-function-chat'},
     h('h2',null,context?.name||uiText("Select a function in Studio",'Выберите функцию в Studio')),
     h(guide.PrivacyControl,{area:'function'}),
+    card.error&&h('p',{role:'alert'},card.error.message),
     settings.error&&h('p',{role:'alert'},settings.error.message),
     btn(offline?providerOptions().offline[0]:target?target.model+' · '+target.endpoint:uiText("Choose a help mode",'Выбрать режим помощи'),
       ()=>show('provider'),{'data-copilot':'provider',disabled:busy}),
@@ -747,9 +772,12 @@ function FunctionChat(){
       btn(busy?uiText("Please wait…",'Подождите…'):uiText("Review request",'Проверить запрос'),()=>submit(),{'data-copilot':'model-ask',className:'primary',disabled:busy||!target||!message.trim()}),
       ticket&&btn(uiText("Stop waiting",'Остановить ожидание'),()=>cancel(ticket),{'data-copilot':'model-stop'}),
       review&&!policy.local_only&&h(guide.RequestReview,{preview:review,onSend:submit,onCancel:()=>cancel(review.approval_id)})),
-    answer&&answer.provider===target?.provider&&answer.endpoint===target.endpoint&&answer.model===target.model&&h('div',{className:'vg-current-answer'},
+    context&&answer&&answer.proof.origin.key===context.origin.key&&answer.revision===policy.revision&&
+    answer.provider===target?.provider&&answer.endpoint===target.endpoint&&answer.model===target.model&&h('div',{className:'vg-current-answer'},
       !offline&&h('strong',null,uiText("Model response · interpretation",'Ответ модели · гипотеза')),
-      h('pre',{'data-copilot':offline?'offline-answer':'answer'},answer.text),
+      offline?h('pre',{'data-copilot':'offline-answer'},answer.text):
+        h(guide.FunctionClaims,{answer,id:binaryId,context,refresh,key:context.origin.key,
+          history:studio.noteRevisions(api,JSON.stringify([projectId,binaryId,answer.proof.file]))}),
       btn(uiText('Save review as JSON','Сохранить разбор в JSON'),()=>download('studio-review.json',
         JSON.stringify({schema:'rmx-function-review-v1',address:functionAddress,question:answer.question,
           provider:answer.provider,model:answer.model,answer:answer.text,evidence:answer.proof},null,2)).catch(notify),
@@ -975,6 +1003,7 @@ function pendingChanges() {
   if(lessons.projects)result.push(uiText("Lessons waiting for a project save · ",'Уроки · ожидают сохранения в проектах · ')+lessons.projects)
   const counts=[
     [uiText("Notes",'Заметки'),studio.unsavedNotes?.(api)||0],
+    [uiText("Build reviews",'Разборы сборок'),pendingReviews()],
     [uiText("Draft questions",'Текстовые вопросы'),guide.unsavedQuestions()+functionDrafts.size],
     [uiText("Pipeline drafts",'Черновики конвейера'),unsavedPipelines().length],
     [uiText("Listings",'Листинги'),unsavedArithmetic().length]

@@ -152,7 +152,7 @@ def seed(name,label,bonus):
         app.store.cache(digest,"functions",dict(imagebase="0x0",functions=nodes))
         app.store.cache(digest,program.MAP_KEY,dict(nodes=nodes,entrypoint="0x2000",
                         format="ELF",arch="x86_64",links=1,warning=0,imports=[]))
-        app.store.update_binary(bid,"ready",dict(format="ELF",architecture="x86_64",
+        app.store.update_binary(bid,"ready",dict(format="ELF",architecture="x86_64",analysis_engine=app.health()["engine"],
              bits=64,endianness="little",imagebase="0x0",entrypoint="0x2000",
              imports=[],exports=[],sections=[]))
     return dict(name=name,label=label,bid=item["id"],bonus=bonus)
@@ -180,7 +180,8 @@ async def model(model,instructions,prompt,schema=None):
     emit("complete",question=question)
     if "function" in data:
         name=data["function"]["name"]
-        return name+" · "+question+" [L3] 0x1004 [L99] 0xdead <b>пример</b>"
+        return (name+" · "+question+" · Прибавляет 35 [L3] 0x1004\n"
+                "Вычитает 35 [L3]\nНет ссылки <b>пример</b>\nНет совпадения [L99] 0xdead")
     title="MODEL_OVERVIEW" if data["mode"]=="overview" else question
     return json.dumps(dict(
         answer="Ответ "+title+" · 0x1000 [0x1000#L3] · 0x2000 · 0xdead [0x1000#L99] [0x1000#Lx] [0x2000#L1]",
@@ -650,6 +651,41 @@ async function initial(s){
   assert.equal(await current.locator('[data-copilot=evidence-asm]').count(),1)
   assert.match(await current.locator('.vg-proof-warn').innerText(),/L99/)
   assert.match(await current.locator('.vg-proof-warn').innerText(),/0xdead/)
+  const claims=c('claim')
+  assert.equal(await claims.count(),4)
+  assert.equal(await claims.filter({hasText:'Гипотеза'}).count(),4)
+  assert.equal(await c('claim-edit').count(),2)
+  assert.equal(await c('claim-source').count(),3)
+  assert.equal(await claims.nth(2).locator('button').count(),0)
+  assert.equal(await claims.nth(3).locator('button').count(),0)
+  await c('claim-edit').nth(1).click()
+  await c('claim-cancel').click()
+  const note=async()=>((await get('context/'+a.bid+'/0x1000')).annotation||null)
+  assert.equal(await note(),null)
+  await c('claim-edit').first().click()
+  await c('claim-draft').fill('Проверить прибавление 35 · 🧾')
+  await layout()
+  await shot('claim-edit')
+  assert.equal(await note(),null)
+  await c('claim-source').first().click()
+  await wait('.rms-highlight')
+  assert.match(await page.locator('.rms-highlight').first().innerText(),/return count \+ 35;/)
+  await assistant(a)
+  await c('claim-draft').waitFor()
+  assert.equal(await c('claim-draft').inputValue(),'Проверить прибавление 35 · 🧾')
+  const start=performance.now()
+  await c('claim-save').click()
+  await c('claim-undo').waitFor()
+  const elapsed=Math.round(performance.now()-start)
+  const savedNote=await note()
+  assert.match(savedNote.comment,/Гипотеза модели · codex · auto · Source · L3 · ASM · 0x1004/)
+  assert.match(savedNote.comment,/Проверить прибавление 35 · 🧾/)
+  assert.doesNotMatch(savedNote.comment,/Вычитает|0xdead/)
+  await c('claim-undo').click()
+  await c('claim-undo').waitFor({state:'hidden'})
+  assert.equal(await note(),null)
+  passed('Cited mock claims only. Edit, cancel, return from a checked line, append and exact undo.')
+  console.log('Mock claim save click to visible undo, including checked local write (ms)',elapsed)
   await command('stale')
   await verifyAll(current,'1 / 2')
   assert.equal(await source.getAttribute('data-matched'),'false')

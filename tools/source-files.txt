@@ -6,6 +6,7 @@
 .github/workflows/checks.yml
 .github/workflows/macos.yml
 .github/workflows/portable.yml
+.github/workflows/studio-windows.yml
 .gitignore
 CHANGELOG.md
 CODE_OF_CONDUCT.md
@@ -62,6 +63,7 @@ docs/README.md
 docs/README.ru.md
 docs/RELEASE.md
 docs/RELEASE_READINESS.ru.md
+docs/REVIEWS.md
 docs/STUDIO-NEXT.md
 docs/TESTING.md
 docs/THIRD-PARTY.md
@@ -99,6 +101,7 @@ docs/site/site.css
 docs/site/site.js
 examples/README.md
 examples/build-health.json
+examples/review-export.json
 examples/visit.c
 port/Info.plist
 port/assistant.css
@@ -138,6 +141,7 @@ port/independent/service/debug_session.py
 port/independent/service/editor_runs.py
 port/independent/service/engine.py
 port/independent/service/engine_worker.py
+port/independent/service/evidence.py
 port/independent/service/lesson_worker.py
 port/independent/service/listing.py
 port/independent/service/message_review.py
@@ -179,6 +183,8 @@ port/independent/web/playground.js
 port/independent/web/react.js
 port/independent/web/reading.js
 port/independent/web/release-diff.js
+port/independent/web/review-model.js
+port/independent/web/review-panel.js
 port/independent/web/review.js
 port/independent/web/runtime-worker.js
 port/independent/web/runtime.js
@@ -208,6 +214,7 @@ port/server.py
 port/shell.css
 port/unpack.py
 port/window_checks.swift
+portable/build-review.test.mjs
 portable/build.py
 portable/format.go
 portable/go.mod
@@ -219,6 +226,7 @@ portable/project.test.mjs
 portable/reader.test.mjs
 portable/reader_test.go
 portable/release_test.py
+portable/web/build-review.js
 portable/web/course.js
 portable/web/history.js
 portable/web/index.html
@@ -229,6 +237,7 @@ portable/web/lesson-worker.js
 portable/web/project.js
 portable/web/reader.css
 portable/web/reader.js
+portable/web/review-dialog.js
 portable/writer_unix.go
 portable/writer_windows.go
 shared/fonts/Inter-OFL.txt
@@ -247,6 +256,7 @@ tests/test_copilot_policy.py
 tests/test_debug.py
 tests/test_desktop.py
 tests/test_editor_runs.py
+tests/test_evidence.py
 tests/test_independent_engine.py
 tests/test_independent_storage.py
 tests/test_legacy_projects.py
@@ -271,6 +281,7 @@ tools/browser/profile.cjs
 tools/build-demo.mjs
 tools/capture-demo.cjs
 tools/check-lessons.mjs
+tools/claims.test.mjs
 tools/demo-ui.cjs
 tools/desktop-ui.cjs
 tools/editor-ui.cjs
@@ -314,8 +325,11 @@ tools/playground.test.mjs
 tools/privacy-ui.cjs
 tools/public_check.py
 tools/reader-readme.md.in
+tools/reader-review-ui.cjs
 tools/reader-ui.cjs
 tools/reading.test.mjs
+tools/review-ui.cjs
+tools/review.test.mjs
 tools/site-capture.cjs
 tools/site-ui.cjs
 tools/site.mjs
@@ -329,13 +343,18 @@ tools/studio/assemble.py
 tools/studio/build_next.py
 tools/studio/check_next.py
 tools/studio/downloads.json
+tools/studio/launcher/disk_unix.go
+tools/studio/launcher/disk_windows.go
 tools/studio/launcher/go.mod
 tools/studio/launcher/main.go
 tools/studio/launcher/main_test.go
 tools/studio/launcher/payload.txt
+tools/studio/launcher/resume.go
+tools/studio/launcher/resume_test.go
 tools/studio/package.py
 tools/studio/platforms.json
 tools/studio/setup.py
+tools/studio/windows-smoke.cjs
 tools/test_public_check.py
 tools/transfer-fixture.mjs
 tools/transfer_test.py

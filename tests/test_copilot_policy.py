@@ -91,7 +91,7 @@ class Policy(unittest.IsolatedAsyncioTestCase):
         item = api.store.import_binary(pid,"tickets",b"synthetic sample only")
         self.bid,self.digest = item["id"],item["sha256"]
         self.assertEqual(api.store.root, (home/"library").resolve())
-        api.store.update_binary(self.bid,"ready",{"format":"ELF"})
+        api.store.update_binary(self.bid,"ready",{"format":"ELF","analysis_engine":api.health()["engine"]})
         api.store.cache(self.digest,self.program.MAP_KEY,graph())
         for key,text in ((ADDRESS,"return count + 0x23;"),(OTHER,"return fare(4);")):
             api.store.cache(self.digest,self.program.SRC_KEY+key,{"address":key,"code":text})
@@ -341,6 +341,144 @@ class Policy(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.api.guide.provider_jobs)
         self.assertEqual(self.api.guide.history(self.bid)["turns"],[])
         self.assertEqual((await self.program_turn())["kind"],"offline_ask")
+
+    async def test_cancelled_function_does_not_save_a_late_provider_result(self):
+        self.api.store.save_setting("copilot", CLOUD)
+        await self.change(0, False)
+        started = asyncio.Event()
+
+        async def slow(*args):
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                # Some provider adapters complete when cancellation races with I/O.
+                return "Late [L4]"
+
+        with patch.object(self.api.mac_ai, "codex_answer", side_effect=slow):
+            body = await approve_card(self, **self.body(CLOUD))
+            task = asyncio.create_task(self.client.post("chat", json=body))
+            await asyncio.wait_for(started.wait(), 3)
+            await self.client.post("cancel", json={"approval_id":body["approval_id"]})
+            reply = await asyncio.wait_for(task, 3)
+        self.assertEqual(reply.status_code, 422)
+        self.assertEqual(self.api.guide.history(self.bid)["turns"], [])
+        self.assertFalse(self.api.guide.reviews.sending)
+
+    async def test_function_timeout_does_not_commit_and_requires_a_new_review(self):
+        self.api.store.save_setting("copilot", CLOUD)
+        await self.change(0, False)
+        with patch.object(self.api.mac_ai, "codex_answer",
+                          side_effect=[TimeoutError(),httpx.ReadTimeout("hidden endpoint"),"Retry [L4]"]) as model:
+            for _ in range(2):
+                body = await approve_card(self, **self.body(CLOUD, locale="en"))
+                reply = await self.client.post("chat", json=body)
+                self.assertEqual(reply.status_code, 504)
+                self.assertIn("timed out", reply.json()["detail"])
+                self.assertNotIn("hidden", reply.text)
+                self.assertEqual(self.api.guide.history(self.bid)["turns"], [])
+                self.assertEqual((await self.client.post("chat", json=body)).status_code, 409)
+            body = await approve_card(self, **self.body(CLOUD))
+            self.assertEqual((await self.client.post("chat", json=body)).status_code, 200)
+            self.assertEqual(model.await_count, 3)
+        self.assertFalse(self.api.guide.reviews.sending)
+
+    async def test_model_result_cannot_follow_a_replaced_artifact(self):
+        self.api.store.save_setting("copilot", CLOUD)
+        await self.change(0, False)
+        path = self.api.store.path(self.bid)
+
+        async def replace(*args):
+            path.write_bytes(b"x"*path.stat().st_size)
+            return "A late answer [L4]"
+
+        with patch.object(self.api.mac_ai, "codex_answer", side_effect=replace):
+            body = await approve_card(self, **self.body(CLOUD))
+            reply = await self.client.post("chat", json=body)
+        self.assertEqual(reply.status_code, 409)
+        self.assertEqual(self.api.guide.history(self.bid)["turns"], [])
+
+    async def test_same_bytes_and_filename_in_another_project_are_not_the_same_reference(self):
+        item = self.api.store.binary(self.bid)
+        other_project = self.api.store.create_project("Museum")["id"]
+        twin = self.api.store.import_binary(other_project, item["name"], self.api.store.path(self.bid).read_bytes())
+        self.api.store.update_binary(twin["id"], "ready", item["metadata"])
+        self.assertEqual(twin["sha256"], self.digest)
+        self.assertNotEqual(twin["id"], self.bid)
+        proof = (await self.client.post("chat", json=self.body())).json()["evidence"]
+        check = {key:proof[key] for key in ("file","items","origin")}
+        self.assertTrue((await self.client.post("check/"+self.bid, json=check)).json()["bound"])
+        crossed = (await self.client.post("check/"+twin["id"], json=check)).json()
+        self.assertFalse(crossed["bound"])
+        self.assertFalse(any(crossed["matches"]))
+
+    async def test_selected_proof_rejects_forged_owner_and_an_engine_switch(self):
+        card = (await self.client.get(f"context/{self.bid}/{ADDRESS}?selection=true")).json()
+        self.assertEqual(card["project_id"], self.api.store.binary(self.bid)["project_id"])
+        selection = card["origin"]["key"]
+        reply = (await self.client.post("chat", json=self.body(selection=selection))).json()
+        proof = reply["evidence"]
+        check = {key:proof[key] for key in ("file","items","origin")}
+        self.assertEqual(card["origin"], proof["origin"])
+        self.assertEqual(proof["origin"]["engine"], self.api.health()["engine"])
+        url = "check/"+self.bid
+        altered = dict(check, origin=dict(proof["origin"],owner=OTHER))
+        self.assertFalse((await self.client.post(url, json=altered)).json()["bound"])
+        altered = dict(check, items=[dict(proof["items"][1],address=OTHER)])
+        self.assertFalse((await self.client.post(url, json=altered)).json()["bound"])
+        self.api.store.save_setting("copilot", CLOUD)
+        await self.change(0, False)
+        request = self.body(CLOUD, selection=selection)
+        prepared = (await self.client.post("preview", json=dict(request,consent=False))).json()
+        for local in (self.bid,self.digest,card["project_id"],selection):
+            self.assertNotIn(local, prepared["prompt"])
+        with patch.object(self.api.mac_ai, "codex_answer", side_effect=AssertionError) as model:
+            self.api.store.update_binary(self.bid, "ready", {"analysis_engine":"older build"})
+            self.assertFalse((await self.client.post(url, json=check)).json()["bound"])
+            for route, data in [("preview",dict(request,consent=False)),
+                                ("chat",dict(request,approval_id=prepared["approval_id"]))]:
+                self.assertEqual((await self.client.post(route, json=data)).status_code, 409)
+            model.assert_not_awaited()
+        self.api.store.update_binary(self.bid, "ready", {"format":"ELF"})
+        archived = (await self.client.get(f"context/{self.bid}/{ADDRESS}?selection=true")).json()
+        self.assertIsNone(archived["origin"]["engine"])
+        self.assertFalse((await self.client.post(url, json=check)).json()["bound"])
+
+    async def test_suggestions_are_conditional_preserve_conflicts_and_require_local_evidence(self):
+        self.api.store.save_setting("copilot", CLOUD)
+        await self.change(0, False)
+        posts = "../binaries/"+self.bid+"/annotations"
+        original = {"address":ADDRESS,"name":"fare","comment":"Раньше 🧾","bookmark":True}
+        await self.client.post(posts, json=original)
+        answers = ["Adds 35 [L4]", "Subtracts 35 [L4]", "Confirmed [L999]"]
+        proofs = []
+        with patch.object(self.api.mac_ai, "codex_answer", side_effect=answers):
+            for claim in answers:
+                request = await approve_card(self, **self.body(CLOUD))
+                response = (await self.client.post("chat", json=request)).json()
+                self.assertEqual(response["answer"], claim)
+                self.assertNotIn("confirmed", response["evidence"])
+                proofs.append({k:response["evidence"][k] for k in ("file","origin","items")})
+                self.assertEqual(self.api.store.annotations(self.bid)[0]["comment"], original["comment"])
+        self.assertEqual(proofs[0], proofs[1])  # Two opposite hypotheses can cite the same row.
+        self.assertEqual(proofs[2]["items"], [])
+        edited = dict(original, comment=original["comment"]+" · Гипотеза [L4]")
+        save = {"expected":original,"note":edited,"suggestion":proofs[0]}
+        unsupported = dict(save, suggestion=proofs[2])
+        self.assertEqual((await self.client.post(posts, json=unsupported)).status_code, 422)
+        self.assertEqual((await self.client.post(posts, json=dict(save,note=dict(edited,address=OTHER)))).status_code,409)
+        self.api.store.cache(self.digest, self.card_key, dict(example_card(),pseudocode="return 0;"))
+        self.assertEqual((await self.client.post(posts, json=save)).status_code,409)
+        self.api.store.cache(self.digest, self.card_key, example_card())
+        self.assertEqual((await self.client.post(posts, json=save)).json(), edited)
+        self.assertEqual((await self.client.post(posts, json=save)).status_code,409)
+        undo = {"note":original,"expected":edited}
+        self.assertEqual((await self.client.post(posts, json=undo)).json(), original)
+        self.assertEqual((await self.client.post(posts, json=save)).status_code,200)
+        other = dict(edited,comment="Другой редактор")
+        await self.client.post(posts,json=other)
+        self.assertEqual((await self.client.post(posts, json=undo)).status_code,409)
+        self.assertEqual(self.api.store.annotations(self.bid)[0]["comment"], other["comment"])
 
     async def test_migration_retains_settings_and_history_but_never_authorizes_automatically(self):
         previous = self.api.store

@@ -1,4 +1,4 @@
-# ReverseMaxxing 2.0.0 RC 1 · Credits and license notices
+# ReverseMaxxing 2.0.0 · Credits and license notices
 
 Copyright © 2026 Imransql212. The [MIT license](LICENSE) covers the owner's original code, teaching materials and documentation. Preserve that notice when copying the project. The fonts, libraries and development tools below retain their own terms. The links in this document refer to the corresponding source tree.
 

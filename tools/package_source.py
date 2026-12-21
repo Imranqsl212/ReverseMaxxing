@@ -17,7 +17,7 @@ from urllib.parse import unquote, urlsplit
 ROOT = Path(__file__).resolve().parents[1]
 INVENTORY = ROOT / 'tools/source-files.txt'
 READER = {'LICENSE', '.gitignore', '.gitattributes', '.github/workflows/portable.yml',
-          'docs/PLAYGROUND.md', 'tools/playground.test.mjs', 'tools/reader-ui.cjs',
+          'docs/PLAYGROUND.md', 'tools/playground.test.mjs', 'tools/reader-ui.cjs', 'tools/reader-review-ui.cjs',
           'port/independent/web/playground.js', 'port/independent/web/playground.css',
           'port/independent/web/playground-lab.js', 'port/independent/web/playground-lab.css',
           'tools/lesson-proof.mjs', 'tools/lesson-proof.test.mjs', 'tools/lesson-proof-ui.cjs',

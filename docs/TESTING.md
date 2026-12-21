@@ -35,6 +35,18 @@ python3 portable/release_test.py
 
 On Windows use `py -3.12` for setup, `build\test-env\Scripts\python.exe` in the environment and `python` for the last command. The Reader host test needs Go 1.26.4. The [Reader guide](PLATFORMS.md) describes native and browser coverage separately. For a site check, follow [the site recipe](site/README.md) and the [browser test procedure](PLAYGROUND.md).
 
+### Build 21 review exchange
+
+Run these checks from the full source tree with Node.js 22+ and the test environment above. The Reader-only source tree contains the interchange parser tests in `portable/build-review.test.mjs`.
+
+```sh
+node --test tools/review.test.mjs tools/extensions.test.mjs portable/build-review.test.mjs
+build/test-env/bin/python -IB -m unittest discover -s tests -p test_evidence.py
+build/test-env/bin/python -IB -m unittest discover -s tests -p test_copilot_policy.py
+```
+
+For a manual [exchange](REVIEWS.md), save a review of two test files in Studio, preview it without excerpts and open the downloaded JSON in Reader. Try a mismatched local file, then the matching one. Preview a reply and import it twice into the same review. Confirm there is one copy. Edit and save the review, then import a different reply to the earlier revision. Check that Studio preserves your new text and marks the earlier revision. Relaunch and verify both replies. Keep generated reviews and private drafts out of the source tree.
+
 ### Project round trip
 
 With the test environment above and Node.js 22+, run the following command from the full source tree.

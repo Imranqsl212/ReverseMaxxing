@@ -68,7 +68,7 @@ jobs:
       - name: Check embedded lessons, project exchange and Reader history
         run: |
           node tools/build-demo.mjs --check
-          node --test tools/map.test.mjs tools/playground.test.mjs tools/worksheet.test.mjs tools/lesson-proof.test.mjs portable/project.test.mjs portable/reader.test.mjs
+          node --test tools/map.test.mjs tools/playground.test.mjs tools/worksheet.test.mjs tools/lesson-proof.test.mjs portable/project.test.mjs portable/reader.test.mjs portable/build-review.test.mjs
       - name: Test host metadata worker and local session
         working-directory: portable
         run: |

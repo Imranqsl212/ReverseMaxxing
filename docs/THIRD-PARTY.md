@@ -2,11 +2,11 @@
 
 [Русский раздел](#проверка-компонентов-на-mac) · [Project notices](../NOTICE.md) · [Build instructions](BUILD.md) · [Reader guide](PLATFORMS.md)
 
-The [MIT license](../LICENSE) covers the owner's contributions, including the authorized project-storage code adapted from 1.5. Third-party files keep their terms. Treat **Studio and its two input kits as local review artifacts**. The browser demo and Reader can be built without them. No model weights, provider keys or saved projects are required.
+The [MIT license](../LICENSE) covers the owner's contributions, including the authorized project-storage code adapted from 1.5. Third-party files keep their terms. Keep **the fully assembled Studio runtime and its two input kits** local for review. The browser demo and Reader can be built without them. No model weights, provider keys or saved projects are required.
 
-## Studio Next launchers · build 20
+## Studio Next launchers · build 21
 
-The [release archives](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-next.20) include the Studio core, examples, report SDK and the Go launcher. Each archive carries `GO-LICENSE.txt`, the original project notices, the MIT texts for React, React DOM and Scheduler in `licenses/` and the two font notices in `shared/fonts/`.
+The [release archives](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-next.21) include the Studio core, examples, report SDK and the Go launcher. Each archive carries `GO-LICENSE.txt`, the original project notices, the MIT texts for React, React DOM and Scheduler in `licenses/` and the two font notices in `shared/fonts/`.
 
 On macOS the installer also includes the native UI and a locally compiled helper from the Ghidra 12.1.4 decompiler sources. Its archive carries `GHIDRA-LICENSE.txt`, `HELPER-NOTICE.txt` with the Bison parser exception and `GPL_3.html`. See the [build script](../port/decompiler.py) and [pinned helper digest](../tools/studio/build_next.py). Windows and Linux obtain their helper from the verified upstream Ghidra archive during setup.
 

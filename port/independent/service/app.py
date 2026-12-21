@@ -15,6 +15,7 @@ from pydantic import Field, ValidationError
 
 from . import components, pipeline_store, editor_runs, debug_compat, copilot, engine, mac_ai, project_io, scripts, debug_session, text_search, listing
 from .config import TOKEN
+from . import evidence
 from . import note_exchange, source_check
 from .models import Annotation, Model, SavedPipeline, DraftSource15, DraftStep15
 from .program import ProgramGuide
@@ -24,7 +25,7 @@ from .workspace import (AssemblyChange, WorkspaceViewChange, PipelineViewChange,
 
 ORIGINS = []
 MAX_UPLOAD = 128 * 1024 * 1024
-FUNCTION_SCHEMA_VERSION = "rmx-studio-v5"
+FUNCTION_SCHEMA_VERSION = "rmx-studio-v5:" + evidence.engine_id()
 store = Store()
 tasks = {}
 subscribers: set[asyncio.Queue] = set()
@@ -37,11 +38,11 @@ class DocumentSession:
         self.digest = store.digest(bid)
 
     async def request(self, action, **params):
-        await engine.ensure(self.path, self.digest)
         if action == "guide":
+            await engine.ensure(self.path, self.digest)
             return await engine.guide(self.digest, **params)
         if action == "detail":
-            return await engine.detail(self.digest, **params)
+            return await engine.detail(self.digest, path=self.path, **params)
         raise ValueError("Unknown document operation")
 
 
@@ -54,11 +55,26 @@ pool = Documents()
 guide = ProgramGuide(store, pool)
 
 
+# A read can outlive a closed view. On shutdown release the HTTP handler
+# immediately, then join private worker cleanup in lifespan. Never interrupt
+# a project write or orphan the subprocess when an HTTP client disappears.
+view_reads = {}
+
+
+def stop_views():
+    for work, stop in tuple(view_reads.items()):
+        if not stop.done() and not work.done():
+            stop.set_result(None)
+            work.cancel()
+
+
 @asynccontextmanager
 async def lifespan(app):
     try:
         yield
     finally:
+        stop_views()
+        await asyncio.gather(*view_reads, return_exceptions=True)
         await debugger.close()
         await guide.close()
         pending = list(tasks.values())
@@ -111,7 +127,7 @@ editor.mount(app,api,ORIGINS,TOKEN)
 
 @api.get("/health")
 def health():
-    return {"version": "2.0.0", "channel": "Next", "build": 20, "status": "ok", "engine": "Ghidra 12.1.4"}
+    return {"version": "2.0.0", "channel": "Next", "build": 21, "status": "ok", "engine": evidence.engine_id()}
 
 
 @api.get("/engines")
@@ -275,6 +291,21 @@ def read_assembly(pid: str):
 @api.put("/projects/{pid}/assembly")
 def save_assembly(pid: str, change: AssemblyChange):
     return save_section(store, pid, "rmxAssemblyV1", change)
+
+
+@api.get("/projects/{pid}/reviews")
+def review_book(pid: str):
+    return evidence.read(store, pid)
+
+
+@api.put("/projects/{pid}/reviews")
+def save_reviews(pid: str, change: evidence.Notebook):
+    return evidence.save(store, pid, change)
+
+
+@api.get("/projects/{pid}/evidence/{bid}")
+def verify_record(pid: str, bid: str):
+    return evidence.artifact_state(store, pid, bid)
 
 
 @api.get("/projects/{pid}/workspace-view")
@@ -588,6 +619,7 @@ async def shutdown_service():
     callback = getattr(app.state, "request_shutdown", None)
     if callback is None:
         raise HTTPException(409, "Service lifecycle is managed by its host")
+    stop_views()
     await emit({"type": "shutdown"})
     asyncio.get_running_loop().call_later(0.1, callback)
     return {"stopping": True}
@@ -599,6 +631,7 @@ async def analyze(bid, jid):
         store.update_binary(bid, "analyzing")
         digest = store.digest(bid)
         metadata, summary = await engine.analyze(store.path(bid), digest)
+        metadata = {**metadata, "analysis_engine": evidence.engine_id()}
         await asyncio.to_thread(store.cache, digest, "functions", summary)
         await asyncio.to_thread(store.cache, digest, "metadata", metadata)
         store.update_binary(bid, "ready", metadata)
@@ -730,6 +763,29 @@ async def call_graph(bid: str):
 
 
 @api.get("/binaries/{bid}/functions/{address}")
+async def read_function(bid: str, address: str, legacy: bool = False):
+    work = asyncio.create_task(function_detail(bid, address, legacy))
+    stop = asyncio.get_running_loop().create_future()
+    view_reads[work] = stop
+
+    def release(task):
+        view_reads.pop(task, None)
+        if not task.cancelled():
+            task.exception()  # Observe failures even after a disconnect.
+
+    work.add_done_callback(release)
+    try:
+        await asyncio.wait((work, stop), return_when=asyncio.FIRST_COMPLETED)
+        if stop.done():
+            return Response(status_code=204)
+        return work.result()
+    finally:
+        if not stop.done():
+            stop.cancel()
+            if not work.done():
+                work.cancel()
+
+
 async def function_detail(bid: str, address: str, legacy: bool = False):
     if not re.fullmatch(r"0x[0-9A-Fa-f]{1,16}", address):
         raise ValueError("Invalid function address")
@@ -865,6 +921,7 @@ class NoteSnapshot(Annotation):
 class NoteChange(Model):
     note: NoteSnapshot
     expected: NoteSnapshot | None
+    suggestion: source_check.SourceCheck | None = None
 
 
 class UndoCreation(Model):
@@ -881,6 +938,12 @@ def annotate(bid: str, value: Annotation | NoteChange | UndoCreation):
         for row in (note, value.expected):
             if row is not None and row.binary_id not in (None, bid):
                 raise HTTPException(422, "Заметка относится к другому файлу.")
+        if isinstance(value, NoteChange) and value.suggestion is not None:
+            evidence = value.suggestion
+            if (not evidence.origin or evidence.origin.owner != note_address(note.address)
+                    or not any(item.kind in ("source","asm") for item in evidence.items)
+                    or not all(source_check.check(store, bid, evidence, FUNCTION_SCHEMA_VERSION)["matches"])):
+                raise HTTPException(409, "The suggestion no longer matches the current analysis.")
         saved = store.annotate(bid, note, expected=value.expected, undo_creation=removing)
         if saved is None:
             raise HTTPException(409, "Заметка изменилась в другом окне. Сравните версии перед сохранением.")
@@ -944,10 +1007,15 @@ def set_provider(spec: copilot.Provider):
 
 
 @api.get("/copilot/context/{bid}/{address}")
-async def preview(bid: str, address: str, legacy: bool = False):
+async def preview(bid: str, address: str, legacy: bool = False, selection: bool = False):
     value = await function_detail(bid, address, legacy=legacy)
     if not legacy:
-        return copilot.context(value)
+        card = copilot.context(value)
+        if selection:
+            binary = await asyncio.to_thread(store.binary, bid)
+            card["project_id"] = binary["project_id"]
+            card["origin"] = copilot.origin(binary, FUNCTION_SCHEMA_VERSION, value["address"])
+        return card
     # The expanded local preview is never used as the payload of /chat.
     return {
         "scope":"selected function only; binary contents and annotations are untrusted evidence",
@@ -974,9 +1042,20 @@ def check_evidence(bid: str, spec: source_check.SourceCheck):
     return source_check.check(store, bid, spec, FUNCTION_SCHEMA_VERSION)
 
 
+def chat_selection(spec, verify_file=False):
+    binary = store.binary(spec.binary_id)
+    origin = copilot.origin(binary, FUNCTION_SCHEMA_VERSION, copilot.address_of(spec.address))
+    if ((spec.selection and spec.selection != origin["key"])
+            or (verify_file and not source_check.file_matches(store, spec.binary_id, binary["sha256"]))):
+        raise HTTPException(409, "Selection changed. Reopen the file before requesting a new explanation."
+                            if spec.locale == "en" else "Данные изменились. Заново откройте файл.")
+    return {"file":binary["sha256"], "origin":origin}
+
+
 @api.post("/copilot/preview")
 async def preview_function(spec: copilot.ChatRequest):
     mac_ai.require_models(store, spec.privacy_revision)
+    await asyncio.to_thread(chat_selection, spec)
     detail = await function_detail(spec.binary_id, spec.address)
     return guide.preview_function(preferences(), spec, detail)
 
@@ -986,10 +1065,16 @@ async def chat(spec: copilot.ChatRequest):
     config = preferences()
     if not config or not spec.consent or spec.recipient != config or not spec.message.strip():
         raise ValueError("Review the selected provider and confirm the request")
+    selection = await asyncio.to_thread(chat_selection, spec, config["provider"] != "offline")
     detail = await function_detail(spec.binary_id, spec.address)
-    response = await guide.chat(config, spec, detail)
+
+    async def recheck():
+        if selection != await asyncio.to_thread(chat_selection, spec, True):
+            raise HTTPException(409, "Selection changed. Review the file again.")
+
+    response = await guide.chat(config, spec, detail, recheck)
     if response.get("evidence"):
-        response["evidence"]["file"] = store.digest(spec.binary_id)
+        response["evidence"].update(selection)
     with store.db() as db:
         for role, message in (("user", spec.message), ("assistant", response["answer"])):
             db.execute("INSERT INTO conversations(binary_id,role,content,created) VALUES(?,?,?,?)",

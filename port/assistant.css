@@ -378,6 +378,16 @@ div.vg-drop>[data-intake].over,div.vg-drop>[data-intake=full].over{
 .vg-function-chat [data-copilot=offline-topic]{max-width:100%}
 .vg-current-answer>strong{font-size:13px;color:var(--warning)}
 .vg-function-chat .vg-current-answer pre{font:14px/1.55 var(--font-body);padding:16px;margin:8px 0}
+.vg-claims{display:grid;gap:10px;margin-block:10px;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
+.vg-claims>p,.vg-claims small{font:13px/1.5 var(--font-body);color:var(--secondary)}
+.vg-claims [role=alert],.vg-claims .vg-statement small{color:var(--warning)}
+.vg-statement,.vg-proposal{padding-block:10px;border-top:1px solid var(--line);min-width:0}
+.vg-statement p{white-space:pre-wrap;font:14px/1.55 var(--font-body);margin-block:4px;user-select:text;-webkit-user-select:text}
+.vg-proposal{display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}
+.vg-proposal textarea{width:100%;resize:vertical}
+.vg-claim-actions{display:flex;gap:6px;flex-wrap:wrap}
+.vg-claims button{white-space:normal;max-width:100%;min-height:32px;justify-self:start}
+.vg-claims [data-copilot=claim-source]{color:var(--sea);font:12px var(--font-mono)}
 .vg-proof{margin-top:13px;min-width:0;font:12px/1.52 var(--font-body)}
 .app-shell .vg-proof summary{
   display:flex;gap:7px;align-items:center;cursor:pointer;color:var(--lime);font-weight:550;

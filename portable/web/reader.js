@@ -4,6 +4,7 @@ import {MiB,limits,blank,cleanName,bytesIn,addressKey,asMap,parseDocument,decode
   writeProjectCopy,CopyError,notesReport,fitsField,reviewDocument,reviewLimit} from './project.js'
 import {createCourses} from './course.js'
 import {createHistory} from './history.js'
+import {reviewDialog} from './review-dialog.js'
 import {mountLearningLab} from './playground-lab.js'
 
 const applyMarkup=bindMarkup(document)
@@ -34,6 +35,7 @@ const file=()=>project.binaries[active]
 const fields=['sections','symbols','notes']
 const headers={'X-RMX-Reader':'1'}
 const edits=createHistory()
+const evidence=reviewDialog({downloadText,readBytes})
 const projectDirty=()=>dirty||edits.changed
 const noteIndexes=new WeakMap()
 const courses=createCourses({
@@ -357,7 +359,14 @@ async function load(files){
     let next,first=0
     if(docs.length){
       if(files.length!==1||docs[0].size>limits.json)throw new Error(t('Open one project or JSON map at a time. The file limit is 108 MiB.','Открывайте проекты и карты JSON по одному. Лимит файла 108 МиБ.'))
-      const doc=parseDocument(await readBytes(docs[0],signal))
+      const bytes=await readBytes(docs[0],signal)
+      const doc=parseDocument(bytes)
+      if(doc?.format==='rmx-evidence-v1'){
+        signal.throwIfAborted()
+        evidence.open(bytes)
+        notify()
+        return
+      }
       if(doc?.format==='rmx-map-v1'){
         if(docs[0].size>16*MiB)throw new Error(t('A JSON map can be up to 16 MiB.','Лимит карты JSON составляет 16 МиБ.'))
         endReading()
@@ -1311,7 +1320,7 @@ $('note-dialog').oncancel=event=>{if(!discardNote())event.preventDefault()}
 window.addEventListener('beforeunload',event=>{
   if(ended)return
   courses.flush()
-  if(writing||projectDirty()||courses.unsaved()||pendingNote()){event.preventDefault();event.returnValue=true}
+  if(writing||projectDirty()||courses.unsaved()||pendingNote()||evidence.pending()){event.preventDefault();event.returnValue=true}
 })
 window.addEventListener('dragover',event=>{
   event.preventDefault()

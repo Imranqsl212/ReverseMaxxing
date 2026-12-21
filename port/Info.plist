@@ -4,7 +4,7 @@
   <key>CFBundleName</key><string>ReverseMaxxing</string>
   <key>CFBundleDisplayName</key><string>ReverseMaxxing Studio Next</string>
   <key>CFBundleIdentifier</key><string>local.imransql212.reversemaxxing.studio2.next</string>
-  <key>CFBundleVersion</key><string>20</string>
+  <key>CFBundleVersion</key><string>21</string>
   <key>CFBundleShortVersionString</key><string>2.0.0</string>
   <key>RMXChannel</key><string>Next</string>
   <key>CFBundleDevelopmentRegion</key><string>ru</string>

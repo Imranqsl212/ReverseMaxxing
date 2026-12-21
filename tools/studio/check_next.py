@@ -79,7 +79,7 @@ def check(path, target, cache):
             import hashlib
             require(hashlib.sha256(kit.read('decompile')).hexdigest() == HELPER, 'Unreviewed helper')
         for name, p in files().items():
-            if (name.startswith(('port/', 'shared/fonts/')) or name in ('LICENSE', 'NOTICE.md', 'PRIVACY.md')
+            if (name.startswith(('port/', 'shared/fonts/')) or name in ('LICENSE', 'NOTICE.md', 'PRIVACY.md', 'portable/web/build-review.js')
                     or (name.startswith('tools/mac/') and p.name in MAC)):
                 require(kit.read('source/' + name) == p.read_bytes(), 'Source mismatch ' + name)
         for name in names:

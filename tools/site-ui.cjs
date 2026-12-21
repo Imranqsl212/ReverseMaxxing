@@ -13,11 +13,12 @@ const {chromium} = require(require.resolve('playwright-core',{paths:[join(__dirn
 const publicPage = 'https://imranqsl212.github.io/ReverseMaxxing/'
 const repo = 'https://github.com/Imranqsl212/ReverseMaxxing'
 const docs = ['docs/BUILD.md','docs/README.md','CONTRIBUTING.md']
-const release = repo+'/releases/tag/v2.0.0-rc.1'
-const files = repo+'/releases/download/v2.0.0-rc.1/'
+const release = repo+'/releases/tag/v2.0.0-rc.2'
+const files = repo+'/releases/download/v2.0.0-rc.2/'
+const readerLinks = [files+'SHA256SUMS',release,files+'ReverseMaxxing-Reader-source.zip',files+'ReverseMaxxing-site.zip']
 const readerPackages = ['Reader-macOS','Windows','Linux'].flatMap(system=>
   ['arm64','x64'].map(arch=>files+'ReverseMaxxing-'+system+'-'+arch+'.zip'))
-const studioTag = 'studio-v2.0.0-next.20'
+const studioTag = 'studio-v2.0.0-next.21'
 const studioRelease = repo+'/releases/tag/'+studioTag
 const studioFiles = repo+'/releases/download/'+studioTag+'/'
 const studioSetups = [
@@ -198,7 +199,7 @@ async function links(page, source) {
     document.querySelector('[property="og:image"]').content
   ])))
   const explicitLinks = new Set([publicPage, repo, ...docs.map(name=>repo+'/blob/main/'+name),
-    release,files+'SHA256SUMS',...readerPackages,...studioLinks,...studioSetups.map(([url])=>url)])
+    ...readerLinks,...readerPackages,...studioLinks,...studioSetups.map(([url])=>url)])
   for (const name of docs) assert.ok(statSync(join(__dirname,'..',name)).isFile())
   for (const link of explicitLinks) assert.ok(refs.includes(link), 'Expected project destination '+link)
   for (const ref of refs) {
@@ -286,6 +287,7 @@ async function faqAndDownloads(page) {
   await page.waitForFunction(()=>document.activeElement.id==='downloads')
   const packages=page.locator('#downloads .btn')
   assert.equal(await packages.count(),6)
+  assert.deepEqual(await page.locator('#downloads .link').evaluateAll(links=>links.map(a=>a.href)),readerLinks)
   await page.locator('.hero [href="#studio-setup"]').click()
   await page.waitForURL(url=>url.hash==='#studio-setup')
   await page.waitForFunction(()=>document.activeElement.id==='studio-setup')
@@ -293,6 +295,9 @@ async function faqAndDownloads(page) {
   assert.equal(await setup.count(),studioSetups.length)
   assert.deepEqual(await page.locator('#studio-setup .link').evaluateAll(links=>links.map(a=>a.href)),studioLinks)
   for(const language of ['en','ru']){
+    const build=language==='en'?'Build 21':'Сборка 21'
+    assert.ok((await page.locator('#studio-setup .downloads__version').innerText()).includes('2.0.0 Next · '+build))
+    assert.ok((await page.locator('#downloads .downloads__version').innerText()).includes('2.0.0 RC 2 · '+build))
     for(const [i,[url,labels]] of studioSetups.entries()){
       const button=setup.nth(i)
       const name=await button.getAttribute('aria-label')

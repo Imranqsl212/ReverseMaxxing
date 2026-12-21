@@ -2,15 +2,15 @@
 
 [Russian Mac build notes](#сборка-reversemaxxing-200-rc-1-для-mac) · [Test commands](TESTING.md) · [Components](THIRD-PARTY.md)
 
-## Studio Next build 20
+## Studio Next build 21
 
-See the [preview guide in Russian](STUDIO-NEXT.md) and the [report SDK](EXTENSIONS.md). This preview is separate from the published RC 1 archives. An Apple Silicon maintainer machine builds all three launchers. Use the locked Mac and editor inputs described below with the usual Mac build tools, Python 3.12 and Go 1.23 or later. Keep the uncompressed build directory including the parser notices in `build/cpp`. Choose fresh output directories each time.
+Use the [full source archive](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.21/ReverseMaxxing-source.zip) for the prerelease. See [the Russian guide](STUDIO-NEXT.md), [review exchange](REVIEWS.md) and the [report SDK](EXTENSIONS.md). The older RC 1 archives predate this workflow. An Apple Silicon maintainer machine builds all three launchers. Use the locked Mac and editor inputs described below with the usual Mac build tools, Python 3.12 and Go 1.23 or later. Keep the uncompressed build directory including the parser notices in `build/cpp`. Choose fresh output directories each time.
 
 ```sh
 python3.12 -IB tools/package_source.py --check
-bash port/rebuild.sh /path/to/ReverseMaxxing-macOS-inputs.zip --output build/next20 --headless
+bash port/rebuild.sh /path/to/ReverseMaxxing-macOS-inputs.zip --output build/next21 --headless
 (cd tools/studio/launcher && go test -count=1 ./...)
-python3.12 -IB tools/studio/build_next.py build/next20/ReverseMaxxing.app build/next-launchers
+python3.12 -IB tools/studio/build_next.py build/next21/ReverseMaxxing.app build/next-launchers
 python3.12 -IB tools/studio/check_next.py build/next-launchers
 ```
 
@@ -31,10 +31,26 @@ To reproduce the DWARF and CFG check below, use a development machine with Clang
 mkdir -p build/visit
 clang -target x86_64-linux-gnu -gdwarf-4 -g -fdebug-compilation-dir=. -O0 -c examples/visit.c -o build/visit/visit.o
 ld.lld --entry main -o build/visit/museum build/visit/visit.o
-node tools/desktop-ui.cjs build/next20/ReverseMaxxing.app/Contents/Resources build/visit/museum
-node tools/assistant-structure.cjs build/next20/ReverseMaxxing.app
-node --test tools/extensions.test.mjs tools/flow.test.mjs
+node tools/desktop-ui.cjs build/next21/ReverseMaxxing.app/Contents/Resources build/visit/museum
+node tools/assistant-structure.cjs build/next21/ReverseMaxxing.app
+node --test tools/extensions.test.mjs tools/flow.test.mjs tools/review.test.mjs portable/build-review.test.mjs
 ```
+
+### Setup recovery
+
+Run a freshly built launcher in a terminal to see verified files, the percentage of verified bytes and network traffic. Allow 5 GiB for assembly. Setup checks the space for input copies before downloading. Use `--install-root` and `--cache` to choose larger volumes. Press Ctrl+C to interrupt setup. Relaunch with the same cache to resume. If a vendor ignores a byte range, the launcher restarts that file. A transient error gets one automatic retry. Each input must pass the full size and SHA-256 checks, including after a cache hit. A damaged named cache entry is preserved. Choose a new cache folder to retry.
+
+### Windows x64 installation and restart check
+
+Use Node 22+, Chrome and a locally built or checksum-verified extracted launcher. Run these commands in PowerShell from the source tree. The first command installs the locked test driver. The last command downloads the pinned vendor inputs into a disposable folder.
+
+```powershell
+npm ci --prefix tools/browser --ignore-scripts --no-audit --no-fund
+$env:RMX_BROWSER = Join-Path $env:ProgramFiles 'Google\Chrome\Application\chrome.exe'
+node tools/studio/windows-smoke.cjs 'C:\Проверка Studio\ReverseMaxxing-Studio.exe' --download
+```
+
+For a prepared offline cache replace `--download` with `--cache 'D:\Studio cache'`. The [smoke test](../tools/studio/windows-smoke.cjs) uses spaces in the runtime path and Cyrillic in the library path. It starts the installed service twice with `--offline` and an empty cache. In a fresh browser profile it opens the bundled example, saves a Unicode note and exits through Studio. After restart it checks the note and clean exit. The output separates installation time and expected input bytes from launch times. The [manual Windows workflow](../.github/workflows/studio-windows.yml) tests launcher code from the checkout and runs the full installation check on an existing release identified by tag and independently supplied ZIP digest. Report the exact release tested. Cross-compilation and `--resources` browser checks alone cannot verify Windows installation.
 
 ## Browser demo and site
 
@@ -62,7 +78,7 @@ Each command writes to a fresh directory. Inspect the images and captions before
 
 ## Standalone Reader
 
-Use the full source ZIP or the smaller Reader source ZIP. Install Go 1.26.4 and Python 3.12+ to build. No Studio dependencies are required. In the extracted source root run the following command, using `python` in place of `python3` on Windows.
+For Reader 2.0.0 RC 2, build 21, use the [full source ZIP](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-source.zip) or the [smaller Reader source ZIP](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Reader-source.zip). Install Go 1.26.4 and Python 3.12+ to build. No Studio dependencies are required. In the extracted source root run the following command, using `python` in place of `python3` on Windows.
 
 ```sh
 python3 portable/release_test.py

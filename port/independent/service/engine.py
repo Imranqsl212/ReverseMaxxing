@@ -226,10 +226,15 @@ async def _select(digest):
     await _load(path, digest)
 
 
-async def detail(digest: str, address: str) -> dict:
+async def detail(digest: str, address: str, *, path: Path | None = None) -> dict:
     target = _address(address)
     async with _LOCK:
-        await _select(digest)
+        # Keep the selection and the read together. Separate ensure() and
+        # detail() locks made simultaneous A/B reads load A, B, A, B.
+        if path is not None:
+            await _load(path, digest)
+        else:
+            await _select(digest)
         return await _request("detail", 60, address=target)
 
 

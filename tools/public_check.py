@@ -299,6 +299,7 @@ def check_web(paths):
         studio.update({"fonts/"+file.name:file for p,file in paths.items() if p.startswith("shared/fonts/")})
         require("tools/mac/editor.lock.json" in paths and "wasi.tgz" in json.loads(
             paths["tools/mac/editor.lock.json"].read_bytes()), "Missing editor lock")
+        studio["build-review.js"] = paths["portable/web/build-review.js"]
         studio["languages/wasi.js"] = None  # Copied from the locked archive during the Mac build.
         check_asset_group(studio, mounted=True)
     if "docs/site/index.html" in paths:

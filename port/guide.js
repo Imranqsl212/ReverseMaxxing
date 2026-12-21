@@ -1,4 +1,41 @@
 const uiText=(en,ru)=>globalThis.document?.documentElement?.lang==='en'?en:ru
+// Presentation units only. A citation applies to its own statement and is
+// always rechecked by the local service before a jump or annotation.
+export function modelClaims(text,proof,selection){
+  const owner=proof?.origin?.owner
+  const scoped=proof?.version===1&&proof.local===false&&proof.scope==='function'&&
+    /^[a-f0-9]{64}$/.test(proof.file)&&/^[a-f0-9]{64}$/.test(selection)&&
+    proof.origin?.key===selection&&!!proof.origin.engine&&/^0x[0-9a-f]{1,16}$/.test(owner)
+  const rows=scoped&&Array.isArray(proof.items)?proof.items.slice(0,12).filter(item=>item?.address===owner):[]
+  const groups=[]
+  // Limit the number of controls even if a provider replies with thousands of bullets.
+  let start=0
+  const body=text.slice(0,65536)
+  const append=(end,overflow=false)=>{
+    const claim=body.slice(start,end).trim()
+    start=end
+    if(!claim)return
+    const refs=[]
+    let missing=overflow
+    if(!overflow)for(const token of claim.matchAll(/\[\s*0x[\da-f]+\s*#[^\]\r\n]*\]?|\b0x[\da-f]+\s*#[\w-]*|\[L[^\]\r\n]*\]?|\b0x[\da-f]+\b/gi)){
+      const line=/^\[L(\d{1,6})\]$/.exec(token[0])
+      const address=/^0x[\da-f]{1,16}$/i.test(token[0])?token[0].toLowerCase().replace(/^0x0+(?=[0-9a-f])/,'0x'):null
+      const selected=rows.find(row=>line?row.kind==='source'&&row.line===Number(line[1]):
+        address&&(row.kind==='function'&&row.address===address||row.kind==='asm'&&row.instruction===address))
+      if(!selected)missing=true
+      else if(!refs.includes(selected))refs.push(selected)
+    }
+    const editable=!missing&&refs.some(item=>item.kind==='source'||item.kind==='asm')
+    groups.push({claim,refs,missing,editable})
+  }
+  for(const split of body.matchAll(/[\r\n]+|[.!?。！？][ \t]+(?![ \t]|\[L\d+\])/gu)){
+    append(split.index+split[0].length)
+    if(groups.length>=80)break
+  }
+  append(body.length,groups.length>=80)
+  return groups
+}
+
 // A file-scoped chat shared between the workspace and the full Copilot page.
 // Uses the same store, navigation and authenticated request helper as the bundled ReverseMaxxing UI.
 export function createProgramGuide(React, store, api, queries, Mark, Bot, download) {
@@ -24,6 +61,7 @@ export function createProgramGuide(React, store, api, queries, Mark, Bot, downlo
   const btn = (label, onClick, props={}) => h('button',{type:'button',onClick,...props},label)
   const formOf = (n,one,few,many) => n%100>=11&&n%100<=14?many:n%10===1?one:n%10>=2&&n%10<=4?few:many
   const drafts = new Map()
+  const proposals = new Map()
   const cloudFiles = new Set()
   const pending = new Map()
   // One policy for both assistants, file import and drag-and-drop. Only the
@@ -386,7 +424,9 @@ export function createProgramGuide(React, store, api, queries, Mark, Bot, downlo
       return ()=>request.current?.abort()
     },[id,proof])
     async function visit(item,jumpTo){
-      if(busy||store.getState().binaryId!==id||item&&!validItem(item))return
+      if(busy||store.getState().binaryId!==id||!proof?.origin?.engine||item&&!validItem(item))return
+      const project=store.getState().projectId
+      const active=()=>store.getState().binaryId===id&&store.getState().projectId===project
       const items=item?[item]:proof.items.filter(validItem).slice(0,12)
       if(!items.length)return
       request.current?.abort()
@@ -399,9 +439,9 @@ export function createProgramGuide(React, store, api, queries, Mark, Bot, downlo
       const stale=uiText("This reference does not match the current file. Request a fresh explanation.",'Ссылка не совпадает с текущим файлом. Обновите справку.')
       try{
         const verification=await api('/copilot/check/'+encodeURIComponent(id),{method:'POST',signal,
-          body:JSON.stringify({file:proof.file,items,worksheet:!item,locale:uiText('en','ru')})})
-        if(signal.aborted||store.getState().binaryId!==id)return
-        if(!verification.file_matches||verification.matches?.length!==items.length)throw Error(stale)
+          body:JSON.stringify({file:proof.file,origin:proof.origin,items,worksheet:!item,locale:uiText('en','ru')})})
+        if(signal.aborted||!active())return
+        if(!verification.bound||!verification.file_matches||verification.matches?.length!==items.length)throw Error(stale)
         if(!item){record(verification);return}
         if(verification.matches[0]!==true)throw Error(stale)
         let address=item.address, target
@@ -424,7 +464,7 @@ export function createProgramGuide(React, store, api, queries, Mark, Bot, downlo
           const list=await api(base,{signal})
           if(!Array.isArray(list)||!list.some(row=>row.address===address))throw Error(stale)
         }
-        if(!signal.aborted&&store.getState().binaryId===id)navigate(id,address,target)
+        if(!signal.aborted&&active())navigate(id,address,target)
       }catch(e){if(!signal.aborted)fail(e.message||stale)}
       finally{if(!signal.aborted)working(false)}
     }
@@ -439,7 +479,7 @@ export function createProgramGuide(React, store, api, queries, Mark, Bot, downlo
       setSaving(true);note('');fail('')
       try{
         const checked=await post('/copilot/check/'+encodeURIComponent(id),{
-          file:proof.file,items,worksheet:true,locale:uiText('en','ru')})
+          file:proof.file,origin:proof.origin,items,worksheet:true,locale:uiText('en','ru')})
         if(store.getState().binaryId!==id||checked.worksheet!==value){
           throw Error(uiText("The sheet changed. Check the references again.",'Содержание изменилось. Сверьте ссылки ещё раз.'))
         }
@@ -461,6 +501,9 @@ export function createProgramGuide(React, store, api, queries, Mark, Bot, downlo
     const [open,toggle]=useState(expanded)
     const {visit,busy,error,result}=useVisitProof(id,proof)
     if(proof?.version!==1||!Array.isArray(proof.items))return null
+    if(!proof.origin?.engine)return h('p',{className:'vg-proof-warn'},
+      uiText('Archived explanation. Reanalyze and ask again to check the project and engine version.',
+        'Сохранённое объяснение. Повторите анализ и задайте вопрос ещё раз, чтобы сверить проект и версию движка.'))
     const items=proof.items.filter(validItem).slice(0,12)
     const invalid=Array.isArray(proof.unmatched)?proof.unmatched.filter(v=>typeof v==='string').slice(0,6):[]
     const limits=Array.isArray(proof.limits)?proof.limits.filter(v=>typeof v==='string').slice(0,5):[]
@@ -494,6 +537,92 @@ export function createProgramGuide(React, store, api, queries, Mark, Bot, downlo
         proof.limited&&h('p',null,uiText("Showing some references.",'Показана часть ссылок.')),
         limits.map((v,i)=>h('p',{key:i},v)),
         error&&h('p',{role:'alert'},error)))
+  }
+
+  function FunctionClaims({answer,id,context,history,refresh}){
+    const proof=answer.proof
+    const key=context.origin.key
+    const claims=useMemo(()=>modelClaims(answer.text,proof,key),[answer,key])
+    const {visit,busy,error}=useVisitProof(id,proof)
+    const [proposal,show]=useState(()=>proposals.get(key))
+    const [writing,mark]=useState(false),[warning,warn]=useState(''),[status,tell]=useState('')
+    const address=context.address
+    // SQLite returns 0/1 for GET and the write receipt uses a boolean.
+    const current=context.annotation?{...context.annotation,bookmark:!!context.annotation.bookmark}:null
+    const {undo}=history.choices(address,current)
+    const edit=next=>{
+      if(next)proposals.set(key,next)
+      else proposals.delete(key)
+      show(next)
+    }
+    function prepare({claim,refs}){
+      warn('');tell('')
+      edit({text:claim,refs,expected:current,model:answer.model,provider:answer.provider})
+    }
+    const refText=item=>item.kind==='source'?'Source · L'+item.line:
+      item.kind==='asm'?'ASM · '+item.instruction:proofLabels().function+' · '+item.address
+    const heading=proposal?[uiText('Model hypothesis','Гипотеза модели'),proposal.provider,
+      proposal.model,...proposal.refs.map(refText)].join(' · '):''
+    const comment=proposal?[proposal.expected?.comment,'['+heading+']\n'+proposal.text.trim()].filter(Boolean).join('\n\n'):''
+    const oversized=comment.length>10000
+    async function commit(revert=false){
+      const s=store.getState()
+      if(writing||s.binaryId!==id||s.projectId!==context.project_id||s.functionAddress!==address||
+        (revert?undo?.suggestion!==key:!proposal?.text.trim()||oversized))return
+      mark(true);warn('');tell('')
+      const change=revert?(undo.before?{note:undo.before,expected:undo.after}:{undo_creation:true,expected:undo.after}):
+        {note:{address,...proposal.expected,comment},expected:proposal.expected,
+          suggestion:{file:proof.file,origin:proof.origin,items:proposal.refs}}
+      try{
+        const saved=await post('/binaries/'+encodeURIComponent(id)+'/annotations',change)
+        if(revert)undo.undone=true
+        else{
+          history.record(address,proposal.expected,saved)
+          const last=history.choices(address,saved).undo
+          if(last)last.suggestion=key
+          edit(null)
+        }
+        tell(revert?uiText('Original note restored.','Исходная заметка восстановлена.'):
+          uiText('Added as a hypothesis.','Добавлено как гипотеза.'))
+        refresh()
+      }catch(e){
+        warn(e.status===409?uiText('The note or evidence changed. Your draft is intact. Reopen the note before trying again.',
+          'Заметка или источник изменились. Черновик сохранён. Проверьте заметку перед повтором.'):e.message)
+      }finally{mark(false)}
+    }
+    const label=uiText('Edit before adding to note','Изменить перед добавлением в заметку')
+    return h('div',{className:'vg-claims'},
+      h('p',null,uiText('Open each citation to compare it with your file. Matching text cannot confirm a conclusion.',
+        'Откройте ссылку для сверки с файлом. Совпадение текста не подтверждает вывод.')),
+      h('div',{'data-copilot':'answer'},...claims.map((unit,i)=>
+        h('section',{key:i,className:'vg-statement','data-copilot':'claim'},
+          h('small',null,answer.provider+' · '+answer.model+' · '+uiText('Hypothesis','Гипотеза')+' · '+
+            (unit.missing?uiText('Unresolved references','Есть непроверенные ссылки'):
+              unit.refs.length?uiText('Check the interpretation','Проверьте вывод'):uiText('No citation','Нет ссылки'))),
+          h('p',{dir:'auto'},unit.claim),
+          h('div',{className:'vg-claim-actions'},
+            ...unit.refs.map((row,j)=>btn(refText(row),()=>visit(row),
+              {key:j,disabled:busy||writing,title:row.text||row.name,'data-copilot':'claim-source'})),
+            unit.editable&&btn(uiText('Review for note','В заметку…'),()=>prepare(unit),
+              {disabled:!!proposal||writing,title:label,'data-copilot':'claim-edit'}))))),
+      proposal&&h('div',{className:'vg-proposal'},
+        h('strong',null,label),
+        h('small',null,heading),
+        proposal.expected?.comment&&h('details',null,
+          h('summary',null,uiText('Existing note will be kept','Текущая заметка сохранится')),
+          h('pre',null,proposal.expected.comment)),
+        h('textarea',{rows:3,value:proposal.text,disabled:writing,'aria-label':label,autoFocus:true,
+          onChange:e=>edit({...proposal,text:e.target.value}),'data-copilot':'claim-draft'}),
+        oversized&&h('p',{role:'alert'},uiText('Shorten the draft. Note limit is 10,000 characters.',
+          'Сократите текст. Лимит заметки составляет 10 000 символов.')),
+        h('div',{className:'vg-claim-actions'},
+          btn(uiText('Cancel','Отмена'),()=>{edit(null);warn('')},{disabled:writing,'data-copilot':'claim-cancel'}),
+          btn(uiText('Check and append hypothesis','Сверить и добавить гипотезу'),()=>commit(),
+            {className:'primary',disabled:oversized||!proposal.text.trim()||writing,'data-copilot':'claim-save'}))),
+      status&&h('span',{role:'status'},status),
+      undo?.suggestion===key&&!proposal&&btn(uiText('Undo addition','Отменить добавление'),()=>commit(true),
+        {disabled:writing,'data-copilot':'claim-undo'}),
+      (error||warning)&&h('p',{role:'alert'},error||warning))
   }
   const chip = (node,id,active) => node && btn(node.name,()=>navigate(id,node.address),
     {className:'vg-chip',key:node.address,title:node.name+' · '+node.address,'aria-pressed':node.address===active})
@@ -549,7 +678,7 @@ export function createProgramGuide(React, store, api, queries, Mark, Bot, downlo
     const inline=useVisitProof(id,proof)
     const card=t.kind==='offline_function'||t.kind==='function'
     const local=t.kind?.startsWith('offline_')
-    const refs=!me&&proof?.scope==='program'&&proof.version===1&&Array.isArray(t.refs)?t.refs.filter(isAddress).slice(0,12):[]
+    const refs=!me&&proof?.scope==='program'&&proof.version===1&&proof.origin?.engine&&Array.isArray(t.refs)?t.refs.filter(isAddress).slice(0,12):[]
     const stamp=t.created?new Date(t.created*1000):null
     return h('article',{className:'vg-message '+t.role,'data-copilot':local&&!me&&!card?'program-answer':undefined},
       h('header',null,
@@ -849,6 +978,7 @@ export function createProgramGuide(React, store, api, queries, Mark, Bot, downlo
             p.error&&state.total===null&&btn(uiText("Retry indexing",'Повторить индексацию'),()=>ask('index'))),
           !showMap&&compose)))
   }
-  return {Workspace,Copilot,Toggle,Intake,OpenButton,showMap,PrivacyControl,Evidence,RequestReview,usePrivacy,refreshPrivacy,unsavedQuestions:()=>drafts.size}
+  return {Workspace,Copilot,Toggle,Intake,OpenButton,showMap,PrivacyControl,Evidence,FunctionClaims,RequestReview,
+    usePrivacy,refreshPrivacy,unsavedQuestions:()=>drafts.size+proposals.size}
 }
 

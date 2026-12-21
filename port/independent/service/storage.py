@@ -62,6 +62,8 @@ class Store(Library15):
 
     @staticmethod
     def _extend_schema(db):
+        db.execute("""CREATE TABLE IF NOT EXISTS review_notebooks(
+            project_id TEXT PRIMARY KEY REFERENCES projects(id), payload TEXT NOT NULL)""")
         db.execute("""CREATE TABLE IF NOT EXISTS pipeline_history(
             project_id TEXT NOT NULL REFERENCES projects(id), revision INTEGER NOT NULL,
             payload TEXT NOT NULL, replaced REAL NOT NULL, source TEXT NOT NULL,

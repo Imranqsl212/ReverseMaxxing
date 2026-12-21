@@ -10,13 +10,13 @@
 
 ## 下载 Studio
 
-**Studio Next · 构建版本 20** 支持交互式控制流图、类型和结构体查看，还可以对比两个构建版本并生成[自定义报告](docs/EXTENSIONS.md)。
+**Studio Next · 构建版本 21 · 预发布版** 支持并排比较两个构建版本、查看控制流图、类型及结构体，并可生成[自定义报告](docs/EXTENSIONS.md)。在对比结果中选择某一行的 **Review**，即可记录两个版本中的对应位置、观察结果和评审结论。
 
-[![下载适用于 Windows x64 的 Studio Next（ZIP）](assets/studio-next-windows-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-Studio-Next-windows-x86_64.zip) [![下载适用于 macOS Apple Silicon 的 Studio Next（ZIP）](assets/studio-next-macos-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-Studio-Next-macos-arm64.zip) [![下载适用于 Linux x64 的 Studio Next（tar.gz）](assets/studio-next-linux-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-Studio-Next-linux-x86_64.tar.gz)
+[![下载适用于 Windows x64 的 Studio Next（ZIP）](assets/studio-next-windows-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.21/ReverseMaxxing-Studio-Next-windows-x86_64.zip) [![下载适用于 macOS Apple Silicon 的 Studio Next（ZIP）](assets/studio-next-macos-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.21/ReverseMaxxing-Studio-Next-macos-arm64.zip) [![下载适用于 Linux x64 的 Studio Next（tar.gz）](assets/studio-next-linux-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.21/ReverseMaxxing-Studio-Next-linux-x86_64.tar.gz)
 
-[发行说明](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-next.20) · [SHA-256](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/SHA256SUMS.txt) · [构建版本 20 源码](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-source.zip)
+[发行说明](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-next.21) · [SHA-256](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.21/SHA256SUMS.txt) · [构建版本 21 源码](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.21/ReverseMaxxing-source.zip)
 
-解压后，启动对应平台的程序。首次启动时，Studio 会下载并验证最多 900 MB 的依赖项。请预留 5 GiB 可用空间。安装无需开发工具，之后可离线分析本地文件。
+解压后，启动对应平台的程序。首次启动时，Studio 会下载并验证最多 900 MB 的依赖项。请预留 5 GiB 可用空间。安装无需开发工具，之后可离线分析本地文件。下载中断后，安装程序会重试。如果服务器支持断点续传，安装程序将从中断处继续下载。
 
 - **Windows x64** · `ReverseMaxxing-Studio.exe` 在浏览器标签页中打开本地界面。此实验版未签名，尚未在 Windows 上运行验证。
 - **macOS 14 及以上版本 · Apple Silicon** · `ReverseMaxxing Studio.app` 打开原生窗口。应用已在本地签名，未经过 Apple 公证。
@@ -24,14 +24,16 @@
 
 ## 下载 Reader
 
-Reader 2.0.0 RC 1 没有经过验证的发布者签名。请选择与操作系统和处理器匹配的 ZIP 文件。
+**Reader 2.0.0 RC 2 · 构建版本 21** 是候选发布版，没有经过验证的发布者签名。请选择与操作系统和处理器匹配的 ZIP 文件。
 
-[![下载适用于 Windows x64 的 Reader（ZIP）](assets/download-windows-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Windows-x64.zip) [![下载适用于 macOS Apple Silicon 的 Reader（ZIP）](assets/download-macos-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Reader-macOS-arm64.zip) [![下载适用于 Linux x64 的 Reader（ZIP）](assets/download-linux-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Linux-x64.zip)<br>
-[![下载适用于 Windows ARM64 的 Reader（ZIP）](assets/download-windows-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Windows-arm64.zip) [![下载适用于 macOS Intel 的 Reader（ZIP）](assets/download-macos-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Reader-macOS-x64.zip) [![下载适用于 Linux ARM64 的 Reader（ZIP）](assets/download-linux-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Linux-arm64.zip)
+[![下载适用于 Windows x64 的 Reader（ZIP）](assets/download-windows-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Windows-x64.zip) [![下载适用于 macOS Apple Silicon 的 Reader（ZIP）](assets/download-macos-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Reader-macOS-arm64.zip) [![下载适用于 Linux x64 的 Reader（ZIP）](assets/download-linux-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Linux-x64.zip)<br>
+[![下载适用于 Windows ARM64 的 Reader（ZIP）](assets/download-windows-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Windows-arm64.zip) [![下载适用于 macOS Intel 的 Reader（ZIP）](assets/download-macos-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Reader-macOS-x64.zip) [![下载适用于 Linux ARM64 的 Reader（ZIP）](assets/download-linux-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Linux-arm64.zip)
 
-[发行说明](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/v2.0.0-rc.1) · [SHA-256](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/SHA256SUMS) · [验证 ZIP 文件](docs/DOWNLOADS.md#verify-before-opening)
+[发行说明](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/v2.0.0-rc.2) · [SHA-256](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/SHA256SUMS) · [验证 ZIP 文件](docs/DOWNLOADS.md#verify-before-opening) · [Reader 源码](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Reader-source.zip) · [离线网站](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-site.zip)
 
 将 ZIP 解压到新文件夹。在 Windows 上打开 `ReverseMaxxing.exe`，在 macOS 或 Linux 上进入该文件夹，运行 `./ReverseMaxxing`。Reader 在浏览器中打开，所有处理均在本机进行。
+
+> **[离线评审两个构建版本](docs/REVIEWS.md)。** 请先在 Studio 中预览 JSON 文件，再与同事分享。同事可以在 Reader 中打开文件、核对本地文件的哈希值并保存回复。回到 Studio，选择 **Import feedback**，即可将回复与原来的分析说明一起查看。
 
 ## 选择版本
 

@@ -1,19 +1,33 @@
 # Changes
 
+## [Studio Next · build 21](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-next.21)
+
+- In this prerelease, [review two builds](docs/REVIEWS.md) side by side. Press R on a comparison row or Shift+R for another tab. Jump to the first differing line of text and record observations separately from your interpretation.
+- Save a local review with references to both files. Recheck missing or outdated references before sharing. Preview JSON for Reader RC 2 or export offline HTML. [Report extensions](docs/EXTENSIONS.md) can offer the same preview. Adding excerpts requires separate consent.
+- Import feedback into the original review. Studio keeps older and conflicting replies separate and skips exact duplicates.
+- [Check a model citation](docs/AI_CONTEXT.md#check-a-model-suggestion) against the current function before adding an edited hypothesis to a note. Undo the addition in the same session. A matching line alone cannot verify a conclusion.
+- Studio setup reports transfer and verification progress in the terminal, retries interrupted downloads and resumes when the server supports byte ranges. It checks the complete file before use. The Windows launcher remains experimental.
+
+## [Reader 2.0.0 RC 2 · build 21](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/v2.0.0-rc.2)
+
+- [Open a Studio review](docs/PLATFORMS.md#reply-to-a-studio-review) over your project. Inspect the references and optionally compare both file hashes locally. The original binaries are optional.
+- Confirm, dispute or ask for evidence. Preview the reply before downloading the JSON to send back to the author. The reply includes the review ID, revision and ordered file hashes.
+- [Choose a prerelease ZIP](docs/DOWNLOADS.md#app-packages) for macOS, Linux or Windows on x64 or ARM64. The Intel Mac check used Rosetta. Linux checks covered the service. Windows archives were inspected without launching.
+
 ## [Studio Next · build 20](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-next.20)
 
-- [Download Studio](docs/DOWNLOADS.md#studio-setup) for macOS on Apple Silicon, Windows x64 or Linux x86-64. Windows and Linux use a local browser tab. The launchers download and verify the runtime on first use. No developer tools are required for setup.
+- [Download Studio build 20](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-next.20) for macOS on Apple Silicon, Windows x64 or Linux x86-64. Windows and Linux use a local browser tab. The launchers download and verify the runtime on first use. No developer tools are required for setup.
 - Navigate basic blocks in **Graph → CFG** and inspect parameters, structures, field offsets and type provenance in **Info → Types**.
 - [Compare two builds and create a report](docs/EXTENSIONS.md) with the JSON report SDK. Review optional type and branch context before sending a function question to a model.
 - The Windows launcher is experimental. Linux service tests ran under x86-64 emulation. Reader stays on build 19.
 
 ## [Studio 2.0.0 RC 1 · build 19](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-rc.1)
 
-- [Install Studio](docs/DOWNLOADS.md#studio-setup) on macOS 14+ with Apple Silicon and Apple Command Line Tools. The setup ZIP includes the native interface. The installer retrieves 55 pinned files directly from their providers, checks file sizes and SHA-256, and assembles a separate application on the Mac.
+- [Install Studio RC 1](docs/DOWNLOADS.md#previous-studio-rc-1-installer) on macOS 14+ with Apple Silicon and Apple Command Line Tools. The setup ZIP includes the native interface. The installer retrieves 55 pinned files directly from their providers, checks file sizes and SHA-256, and assembles a separate application on the Mac.
 
 ## [Reader 2.0.0 RC 1 · build 19](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/v2.0.0-rc.1)
 
-- Download the six Reader ZIPs for Windows, Linux and macOS on x64 and ARM64 from GitHub Releases. [Check the archive](docs/DOWNLOADS.md#verify-before-opening) before use.
+- Download the six Reader ZIPs for Windows, Linux and macOS on x64 and ARM64 from GitHub Releases. [Check the archive](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/SHA256SUMS) before use.
 - Open a file directly from the start screen in Reader and Studio. The call map is available alongside file selection in Reader.
 
 ## First public source edition

@@ -10,7 +10,7 @@ const titles={
   sections:['Sections','Секции'],functions:['Functions','Функции'],imports:['Imports','Импорты'],
   exports:['Exports','Экспорты'],added:['Added','Добавлены'],removed:['Removed','Удалены'],
   moved:['Moved','Перемещены'],changed:['Changed','Изменены'],unknown:['Unverified','Не проверены'],
-  same:['Match','Совпадают'],size:['Bytes','Байты'],digest:['SHA-256','SHA-256'],type:['Type','Тип'],
+  same:['Index match','По индексу'],size:['Bytes','Байты'],digest:['SHA-256','SHA-256'],type:['Type','Тип'],
   rva:['Relative address','Относительный адрес'],offset:['File offset','Смещение в файле'],
   memory:['Virtual size','Виртуальный размер'],flags:['Flags','Флаги'],signature:['Signature','Сигнатура'],
   external:['External','Внешняя'],count:['Occurrences','Совпадения имени'],kind:['Object type','Тип объекта'],
@@ -27,15 +27,14 @@ const matchesId=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,160}$/.test(id)
 export async function readBuild(api,projectId,file,signal){
   if(!matchesId(file.id)||file.project_id!==projectId||file.status!=='ready')throw Error('selection')
   const path='/binaries/'+file.id
-  const binary=await api(path,{signal})
+  const [binary,functions]=await Promise.all([api(path,{signal}),api(path+'/functions',{signal})])
   if(binary?.id!==file.id||binary.project_id!==projectId||binary.status!=='ready'||
     binary.sha256!==file.sha256||!binary.metadata)throw Error('selection')
-  const functions=await api(path+'/functions',{signal})
   if(!Array.isArray(functions))throw Error('functions')
   return {...binary,functions}
 }
 
-export function createExtensions(React,{api,download,notify}){
+export function createExtensions(React,{api,download,notify,reviews}){
   const {createElement:h,useState,useEffect,useMemo,useRef}=React
   const btn=(name,click,extra={})=>h('button',{type:'button',onClick:click,...extra},name)
   const save=(name,value)=>Promise.resolve().then(()=>download(name,JSON.stringify(value))).catch(notify)
@@ -46,7 +45,7 @@ export function createExtensions(React,{api,download,notify}){
     if(raw)saved=reportCatalog(JSON.parse(raw))
   }catch{restoreFailed=true}
 
-  function Reports({comparison}){
+  function Reports({comparison,onUpdate}){
     const [items,setItems]=useState(saved)
     const [error,setError]=useState('')
     const [loading,setLoading]=useState(false)
@@ -59,6 +58,7 @@ export function createExtensions(React,{api,download,notify}){
         saved=catalog
         restoreFailed=false
         setItems(catalog)
+        onUpdate(catalog)
         setError('')
       }catch(e){setError(tr('Could not save the report list. Check storage, unique IDs and the 8 KiB limit.',
         'Не удалось сохранить список. Проверьте хранилище, уникальность ID и ограничение 8 КиБ.'))}
@@ -99,6 +99,7 @@ export function createExtensions(React,{api,download,notify}){
           h('label',null,h('input',{type:'checkbox',checked:enabled,disabled:loading,
             onChange:()=>update(items.map((x,j)=>i===j?{report,enabled:!enabled}:x))}),
             tr('Enabled','Включено'))),
+        report.exporter&&h('p',null,tr('Manual export in Review','Ручной экспорт в разборе')+' · '+report.exporter.output.toUpperCase()),
         h('div',{className:'rx-cards'},...report.metrics.map((metric,k)=>{
           const result=results[i]?.metrics[k]
           return h('div',{key:k},h('span',null,metric.label),
@@ -119,7 +120,7 @@ export function createExtensions(React,{api,download,notify}){
       h('div',{key:field,className:a?.[field]!==b?.[field]?'rx-different':''},
         h('dt',null,label(field)),h('dd',null,display(a?.[field])),h('dd',null,display(b?.[field])))))
   }
-  function Results({comparison}){
+  function Results({comparison,openReview}){
     const [kind,setKind]=useState('sections')
     const [filter,setFilter]=useState('all')
     const [query,setQuery]=useState('')
@@ -172,11 +173,22 @@ export function createExtensions(React,{api,download,notify}){
           const {before,after,status}=row
           const fields=['count','size','digest','memory','type','flags','offset','rva','signature','external'].filter(
             key=>before?.[key]!=null||after?.[key]!=null)
-          return h('details',{key:[kind,filter,query,page,i].join(':'),'data-change':status},
+          return h('details',{key:[kind,filter,query,page,i].join(':'),'data-change':status,
+            onKeyDown:e=>{
+              if(e.target.tagName!=='SUMMARY')return
+              if(e.code==='KeyR'){e.preventDefault();openReview(kind,row,e.shiftKey)}
+              if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+                e.preventDefault()
+                const other=e.key==='ArrowDown'?e.currentTarget.nextElementSibling:e.currentTarget.previousElementSibling
+                other?.querySelector('summary')?.focus()
+              }
+            }},
             h('summary',null,h('span',{className:'rx-badge'},label(status)),
               h('code',null,(row.segment?row.segment+' / ':'')+(row.name||tr('(unnamed)','(без имени)'))),
               h('span',{className:'rx-fields'},row.fields.map(label).join(' · ')||'—'),
-              h('span',{className:'rx-amount'},change(byteDelta(row)))),
+              h('span',{className:'rx-amount'},change(byteDelta(row))),
+              btn(tr('Review','Разобрать'),e=>{e.preventDefault();e.stopPropagation();openReview(kind,row,e.shiftKey)},
+                {'data-review':'start',title:tr('R · Review both sides. Shift+R · Second tab','R · Обе стороны. Shift+R · Вторая вкладка')})),
             row.reason&&h('p',{className:'rx-warning'},label(row.reason)),
             h('div',{className:'rx-columns'},...columns.map(v=>h('span',{key:v},v))),
             h(Details,{a:before,b:after,fields}))
@@ -189,17 +201,23 @@ export function createExtensions(React,{api,download,notify}){
     const [loaded,setLoaded]=useState(null)
     const [retry,setRetry]=useState(0)
     const [reports,setReports]=useState(false)
+    const [catalog,setCatalog]=useState(saved)
+    const book=reviews.useBook(projectId,setChoice)
     const find=id=>ready.find(f=>f.id===id)
     const b=find(choice[1])||find(binaryId)||ready.at(-1)
     const a=ready.find(f=>f.id===choice[0]&&f.id!==b?.id)||ready.find(f=>f.id!==b?.id)
-    const identity=a&&b&&a.id!==b.id?JSON.stringify([projectId,a.id,a.sha256,b.id,b.sha256,retry]):''
+    // Reversing an already loaded pair changes direction only. There is
+    // no reason to fetch both files and both indexes again.
+    const identity=a&&b&&a.id!==b.id?JSON.stringify([projectId,retry,...[a,b].map(f=>[f.id,f.sha256]).sort()]):''
     const current=identity&&loaded?.identity===identity?loaded:null
-    const comparison=current?.comparison
+    const pair=useMemo(()=>current?.pair&&(current.pair[0].id===a.id?current.pair:[...current.pair].reverse()),[current,a?.id])
+    const comparison=useMemo(()=>pair&&compareBuilds(...pair),[pair])
+    const openReview=(group,row,second)=>book.start(pair,group,row,second)
     useEffect(()=>{
       if(!identity){setLoaded(null);return}
       const controller=new AbortController(),{signal}=controller
       Promise.all([a,b].map(file=>readBuild(api,projectId,file,signal))).then(pair=>{
-        if(!signal.aborted)setLoaded({identity,comparison:compareBuilds(...pair)})
+        if(!signal.aborted)setLoaded({identity,pair})
       }).catch(()=>{
         if(!signal.aborted)setLoaded({identity,error:true})
       })
@@ -221,7 +239,7 @@ export function createExtensions(React,{api,download,notify}){
             btn(tr('Extensions','Расширения'),()=>setReports(!reports),{'aria-expanded':reports,'data-review':'extensions'}),
             btn(tr('Save comparison','Сохранить сравнение'),()=>save('build-review.json',comparison),
               {disabled:!comparison,className:'primary','data-review':'export'}))),
-        reports&&h(Reports,{comparison}),
+        reports&&h(Reports,{comparison,onUpdate:setCatalog}),
         ready.length<2?h('div',{className:'rx-start'},
           h('h2',null,tr('Choose two builds in one project','Выберите две сборки в одном проекте')),
           h('p',null,tr('Add two files and wait until both are ready. Return here to compare them locally.',
@@ -230,7 +248,8 @@ export function createExtensions(React,{api,download,notify}){
             !!projectId&&btn(tr('Add file','Добавить файл'),addFile,{className:'primary'}))):
           h('div',{className:'rx-pair'},picker(true),
             btn('⇄',()=>setChoice([b.id,a.id]),{'aria-label':tr('Swap builds','Поменять местами'),'data-review':'swap'}),picker(false)),
-        !!identity&&(comparison?h(Results,{comparison,key:identity}):current?.error?
+        projectId&&h(reviews.Desk,{book,pair,comparison,catalog,retry:()=>setRetry(i=>i+1),files:ready}),
+        !!identity&&(comparison?h(Results,{comparison,openReview,key:identity}):current?.error?
           h('p',{role:'alert'},tr('Could not read these files.','Не удалось прочесть файлы.'),' ',
             btn(tr('Retry','Повторить'),()=>setRetry(retry+1))):
           h('p',{role:'status'},tr('Reading build indexes…','Читаем данные сборок…')))))

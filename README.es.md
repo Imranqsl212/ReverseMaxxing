@@ -10,13 +10,13 @@
 
 ## Descargar Studio
 
-**Studio Next · Compilación 20** incluye un grafo interactivo de flujo de control, vistas de tipos y estructuras y una comparación de versiones con [informes personalizados](docs/EXTENSIONS.md).
+**Studio Next · Compilación 21 · Versión preliminar** permite comparar dos compilaciones, explorar el grafo de flujo de control, los tipos y las estructuras, y crear [informes personalizados](docs/EXTENSIONS.md). Elige **Review** en una fila para guardar ambas ubicaciones, tu observación y tu decisión.
 
-[![Descargar Studio Next para Windows x64 (ZIP)](assets/studio-next-windows-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-Studio-Next-windows-x86_64.zip) [![Descargar Studio Next para macOS Apple Silicon (ZIP)](assets/studio-next-macos-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-Studio-Next-macos-arm64.zip) [![Descargar Studio Next para Linux x64 (tar.gz)](assets/studio-next-linux-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-Studio-Next-linux-x86_64.tar.gz)
+[![Descargar Studio Next para Windows x64 (ZIP)](assets/studio-next-windows-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.21/ReverseMaxxing-Studio-Next-windows-x86_64.zip) [![Descargar Studio Next para macOS Apple Silicon (ZIP)](assets/studio-next-macos-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.21/ReverseMaxxing-Studio-Next-macos-arm64.zip) [![Descargar Studio Next para Linux x64 (tar.gz)](assets/studio-next-linux-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.21/ReverseMaxxing-Studio-Next-linux-x86_64.tar.gz)
 
-[Notas de la versión](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-next.20) · [SHA-256](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/SHA256SUMS.txt) · [Código fuente de la compilación 20](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-source.zip)
+[Notas de la versión](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-next.21) · [SHA-256](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.21/SHA256SUMS.txt) · [Código fuente de la compilación 21](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.21/ReverseMaxxing-source.zip)
 
-Extrae el archivo y ejecuta el programa de tu plataforma. La primera vez, Studio descarga y verifica hasta 900 MB de dependencias. Reserva 5 GiB de espacio libre. No necesitas herramientas de desarrollo. Después podrás analizar archivos sin conexión.
+Extrae el archivo y ejecuta el programa de tu plataforma. La primera vez, Studio descarga y verifica hasta 900 MB de dependencias. Reserva 5 GiB de espacio libre. No necesitas herramientas de desarrollo. Después podrás analizar archivos sin conexión. El instalador reintenta las descargas interrumpidas y las reanuda si el servidor lo permite.
 
 - **Windows x64** · `ReverseMaxxing-Studio.exe` abre una pestaña local del navegador. Esta compilación experimental no está firmada y aún no se ha ejecutado en Windows.
 - **macOS 14+ · Apple Silicon** · `ReverseMaxxing Studio.app` abre una ventana nativa. La aplicación tiene una firma local y no cuenta con la certificación de Apple.
@@ -24,14 +24,16 @@ Extrae el archivo y ejecuta el programa de tu plataforma. La primera vez, Studio
 
 ## Descargar Reader
 
-Reader 2.0.0 RC 1 no tiene una firma verificada del editor. Elige el ZIP para tu sistema operativo y procesador.
+**Reader 2.0.0 RC 2 · Compilación 21** es una versión candidata sin firma verificada del editor. Elige el ZIP para tu sistema operativo y procesador.
 
-[![Descargar Reader para Windows x64 (ZIP)](assets/download-windows-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Windows-x64.zip) [![Descargar Reader para macOS Apple Silicon (ZIP)](assets/download-macos-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Reader-macOS-arm64.zip) [![Descargar Reader para Linux x64 (ZIP)](assets/download-linux-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Linux-x64.zip)<br>
-[![Descargar Reader para Windows ARM64 (ZIP)](assets/download-windows-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Windows-arm64.zip) [![Descargar Reader para macOS Intel (ZIP)](assets/download-macos-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Reader-macOS-x64.zip) [![Descargar Reader para Linux ARM64 (ZIP)](assets/download-linux-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Linux-arm64.zip)
+[![Descargar Reader para Windows x64 (ZIP)](assets/download-windows-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Windows-x64.zip) [![Descargar Reader para macOS Apple Silicon (ZIP)](assets/download-macos-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Reader-macOS-arm64.zip) [![Descargar Reader para Linux x64 (ZIP)](assets/download-linux-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Linux-x64.zip)<br>
+[![Descargar Reader para Windows ARM64 (ZIP)](assets/download-windows-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Windows-arm64.zip) [![Descargar Reader para macOS Intel (ZIP)](assets/download-macos-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Reader-macOS-x64.zip) [![Descargar Reader para Linux ARM64 (ZIP)](assets/download-linux-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Linux-arm64.zip)
 
-[Notas de la versión](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/v2.0.0-rc.1) · [SHA-256](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/SHA256SUMS) · [Verificar el ZIP](docs/DOWNLOADS.md#verify-before-opening)
+[Notas de la versión](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/v2.0.0-rc.2) · [SHA-256](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/SHA256SUMS) · [Verificar el ZIP](docs/DOWNLOADS.md#verify-before-opening) · [Código fuente de Reader](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Reader-source.zip) · [Sitio sin conexión](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-site.zip)
 
 Extrae el ZIP en una carpeta nueva. En Windows, abre `ReverseMaxxing.exe`. En macOS o Linux, ejecuta `./ReverseMaxxing` desde esa carpeta. Reader se abre en el navegador y se ejecuta en tu equipo.
+
+> **[Revisa dos compilaciones sin conexión](docs/REVIEWS.md).** Comprueba la vista previa del JSON en Studio antes de compartirlo. Un colega puede abrirlo en Reader, verificar los hashes de sus copias locales y guardar una respuesta. Elige **Import feedback** en Studio para consultarla junto a tu explicación.
 
 ## Elige una edición
 

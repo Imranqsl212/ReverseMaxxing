@@ -103,7 +103,7 @@ const labels=new Map([
   ["Close project", "Закрыть проект"],
   ["Choose file or project", "Выбрать файл или проект"],
   ["Drop a file here", "Перетащите файл сюда"],
-  ["PE · ELF · Mach-O · Project, manifest or map JSON", "PE · ELF · Mach-O · Проект, манифест или карта JSON"],
+  ["PE · ELF · Mach-O · Project, manifest, map or Studio review JSON", "PE · ELF · Mach-O · Проект, манифест, карта или рецензия Studio в JSON"],
   ["Project", "Проект"],
   ["Project files", "Файлы проекта"],
   ["+ Add file", "+ Добавить файл"],
@@ -178,7 +178,7 @@ const labels=new Map([
   ["Program map", "Карта программы"],
   ["On this device", "На этом устройстве"],
   ["Files are never run", "Файлы не запускаются"],
-  ["ReverseMaxxing Reader 2.0.0 RC 1 · build 19", "ReverseMaxxing Reader 2.0.0 RC 1 · сборка 19"],
+  ["ReverseMaxxing Reader 2.0.0 RC 2 · build 21", "ReverseMaxxing Reader 2.0.0 RC 2 · сборка 21"],
 ])
 export function bindMarkup(doc) {
   const bindings=[]

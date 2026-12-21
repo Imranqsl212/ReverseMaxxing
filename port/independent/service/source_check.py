@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import Field, StrictInt, StrictBool
 
-from .copilot import _label, _listing, _mapped_tokens, _short_row
+from .copilot import _label, _listing, _mapped_tokens, _short_row, origin
 from .models import Model
 from .program import MAP_KEY, SRC_KEY
 from .study_sheet import handout, sample_source
@@ -30,7 +30,14 @@ class Reference(Model):
     excerpt_sha256: str | None = Field(None, pattern=DIGEST)
 
 
+class Origin(Model):
+    key: str = Field(pattern=DIGEST)
+    owner: str | None = Field(pattern=ADDRESS)
+    engine: str | None = Field(max_length=160)
+
+
 class SourceCheck(Model):
+    origin: Origin | None = None
     file: str | None = Field(None, pattern=DIGEST)
     items: list[Reference] = Field(min_length=1,max_length=12)
     worksheet: StrictBool = False
@@ -66,6 +73,14 @@ def lesson_source(store, bid):
 
 def check(store, bid, spec, function_schema):
     digest = store.digest(bid)
+    if spec.origin:
+        owner = spec.origin.owner
+        schema = function_schema if owner else [MAP_KEY, SRC_KEY]
+        if (not spec.file or not spec.origin.engine
+                or origin(store.binary(bid), schema, owner) != spec.origin.model_dump()
+                or (owner and any(item.address != owner or item.kind not in ("source","asm","function")
+                                  for item in spec.items))):
+            return {"bound":False, "file_matches":False, "matches":[False]*len(spec.items)}
     if (spec.file and spec.file != digest) or not file_matches(store,bid,digest):
         return {"bound":False, "file_matches":False, "matches":[False]*len(spec.items)}
     graph = {}

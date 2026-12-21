@@ -29,6 +29,7 @@ service.__path__.append("port")
 from service import copilot, mac_ai, program
 from types import SimpleNamespace
 spec=copilot.ChatRequest.model_validate_json(sys.stdin.read())
+assert spec.selection=="2"*64
 card=dict(name="shipping", address="0x1200", pseudocode="int shipping(int n) { return n > 3 ? 0 : 5; }",
     annotation={"comment":"note-only-marker"},
     instructions=[{"address":"0x1200","text":"listing-only-marker"}],
@@ -40,6 +41,7 @@ card=dict(name="shipping", address="0x1200", pseudocode="int shipping(int n) { r
              edges=[{"source":"0","target":"1"},{"source":"0","target":"2"}]))
 if spec.recipient["provider"]=="offline":
     result=copilot.offline_help(copilot.OFFLINE,spec,card)
+    result["evidence"].update(file="1"*64,origin=dict(key=spec.selection,owner=spec.address,engine="fixture"))
 else:
     assert not spec.consent
     mac_ai.config=lambda store:spec.recipient
@@ -76,7 +78,8 @@ async function check(browser,locale){
         case '/projects':return [project]
         case '/projects/demo':return project
         case '/binaries/sample':return file
-        case '/copilot/context/sample/0x1200':return {name:'shipping',annotation:{comment:'note-only-marker'}}
+        case '/copilot/context/sample/0x1200':return {name:'shipping',project_id:'demo',address:'0x1200',
+          origin:{key:'2'.repeat(64),owner:'0x1200',engine:'fixture'},annotation:{comment:'note-only-marker'}}
         case '/copilot/program/sample/history':return {turns:[]}
         case '/copilot/config':return locked?offline:model
         case '/copilot/privacy':return {local_only:locked,revision:locked?2:1}
@@ -122,7 +125,7 @@ async function check(browser,locale){
         contentType:'text/javascript',body:path==='/app.js'?app:path==='/guide.js'?guide:react})
       if(/^\/fonts\/[\w-]+\.woff2$/.test(path))return await route.fulfill({path:join(root,'shared',path)})
       if(/^\/[\w-]+\.(js|css|svg)$/.test(path)){
-        const src=join(web,path)
+        const src=path==='/build-review.js'?join(root,'portable/web',path):join(web,path)
         return await route.fulfill({path:existsSync(src)?src:join(root,'port',path)})
       }
       throw Error('Unexpected resource '+path)

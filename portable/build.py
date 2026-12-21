@@ -48,7 +48,7 @@ PLATFORMS = {
 }
 SHARED = ('playground.js', 'playground.css', 'playground-lab.js', 'playground-lab.css', 'worksheet.js', 'lessons.js')
 READER = ('index.html', 'project.js', 'reader.css', 'reader.js', 'course.js', 'language.js',
-          'lab.js', 'lab.css', 'lesson-worker.js', 'history.js')
+          'lab.js', 'lab.css', 'lesson-worker.js', 'history.js', 'build-review.js', 'review-dialog.js')
 
 
 def go(args, cwd, env):

@@ -2,6 +2,7 @@
 import asyncio
 from collections import deque
 import hashlib
+import json
 import os
 import re
 import sys
@@ -25,6 +26,8 @@ class Provider(Model):
 
 
 class ChatRequest(Model):
+    # Local identity from the current selection. Never part of a provider prompt.
+    selection: str | None = Field(None, pattern=r"^[a-f0-9]{64}$")
     include_structure: StrictBool = False
     include_notes: StrictBool = False
     include_listing: StrictBool = False
@@ -132,6 +135,19 @@ def address_of(value):
     if isinstance(value, str) and re.fullmatch(r"0[xX][0-9a-fA-F]{1,16}", value):
         return hex(int(value, 16))
     return None
+
+
+def origin(binary, schema, owner=None):
+    """Bind a citation to a library record, not just the bytes shared by several projects."""
+    from .evidence import engine_id
+    active = engine_id()
+    recorded = (binary.get("metadata") or {}).get("analysis_engine")
+    current = bool(active and recorded == active and binary["status"] == "ready")
+    fields = [binary["project_id"], binary["id"], binary["sha256"], owner, schema,
+              binary["status"], recorded, active]
+    key = hashlib.sha256(json.dumps(fields, separators=(",", ":")).encode()).hexdigest()
+    # Expose only a local comparison key, the selected address and a known engine label.
+    return {"key":key, "owner":owner, "engine":active if current else None}
 
 
 def _short_row(text):

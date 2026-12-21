@@ -58,7 +58,7 @@ def payload(app, dest, target):
             continue
         put(dest / 'core/Contents' / name, reviewed_bytes(p), bool(p.stat().st_mode & 0o111))
     for name, p in files().items():
-        if (name.startswith(('port/', 'shared/fonts/')) or name in ('LICENSE', 'NOTICE.md', 'PRIVACY.md')
+        if (name.startswith(('port/', 'shared/fonts/')) or name in ('LICENSE', 'NOTICE.md', 'PRIVACY.md', 'portable/web/build-review.js')
                 or (name.startswith('tools/mac/') and p.name in MAC)):
             put(dest / 'source' / name, reviewed_bytes(p))
     put(dest / 'target.txt', target.encode())
@@ -89,7 +89,7 @@ def build(app, output, target):
         payload(app, kit, target)
         release.mkdir()
         code.mkdir()
-        for filename in ['main.go', 'payload.txt', 'go.mod']:
+        for filename in ['main.go', 'resume.go', 'disk_unix.go', 'disk_windows.go', 'payload.txt', 'go.mod']:
             shutil.copyfile(HERE / 'launcher' / filename, code / filename)
         write_zip(kit, code / 'payload.zip', parent=False)
         executable = release / ('ReverseMaxxing-Studio.exe' if host == 'windows' else 'ReverseMaxxing-Studio')
@@ -112,7 +112,7 @@ def build(app, output, target):
                 'Ghidra distribution using port/decompiler.py. Apache License 2.0.\n'
                 'https://github.com/NationalSecurityAgency/ghidra\n\n' + exception).encode())
         for doc in ('LICENSE', 'NOTICE.md', 'PRIVACY.md', 'docs/STUDIO-NEXT.md',
-                    'docs/EXTENSIONS.md', 'examples/build-health.json', 'tools/extensions.test.mjs',
+                    'docs/EXTENSIONS.md', 'docs/REVIEWS.md', 'examples/build-health.json', 'examples/review-export.json', 'tools/extensions.test.mjs',
                     'port/independent/web/release-diff.js', 'port/independent/web/extensions.js',
                     'shared/fonts/Inter-OFL.txt', 'shared/fonts/JetBrainsMono-OFL.txt'):
             put(release / doc, reviewed_bytes(ROOT / doc))

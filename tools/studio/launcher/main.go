@@ -7,6 +7,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
@@ -20,6 +21,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -142,6 +144,8 @@ func extractRuntime(root string) error {
 	}
 }
 
+var errIntegrity = errors.New("size or SHA-256 mismatch")
+
 // Bound and hash the actual private copy used by the assembler, even on cache hits.
 func (p pin) copyTo(dst string, source io.Reader) error {
 	h := sha256.New()
@@ -150,57 +154,30 @@ func (p pin) copyTo(dst string, source io.Reader) error {
 		return err
 	}
 	if reader.N != 1 || hex.EncodeToString(h.Sum(nil)) != p.SHA256 {
-		return fmt.Errorf("size or SHA-256 mismatch for %s", filepath.Base(dst))
+		_ = os.Remove(dst)
+		return fmt.Errorf("%w for %s", errIntegrity, filepath.Base(dst))
 	}
 	return nil
 }
 
-func (p pin) fetch(name, cache, work string, offline bool) error {
-	if !p.valid(name) {
-		return fmt.Errorf("invalid download record %s", name)
+// Check only the space that must be available on each volume. Extraction
+// needs additional room, so retain the documented 5 GiB first-install advice.
+func requireSpace(dir, option string, minimum uint64) error {
+	if minimum == 0 {
+		return nil
 	}
-	cached, dest := filepath.Join(cache, name), filepath.Join(work, "verified", name)
-	info, err := os.Lstat(cached)
-	if err == nil {
-		if !info.Mode().IsRegular() {
-			return fmt.Errorf("not a regular cache file %s", name)
-		}
-		f, err := os.Open(cached)
-		if err != nil {
-			return err
-		}
-		defer f.Close()
-		return p.copyTo(dest, f)
-	}
-	if !os.IsNotExist(err) || offline {
-		return err
-	}
-	response, err := client.Get(p.URL)
+	free, err := freeBytes(dir)
 	if err != nil {
-		return fmt.Errorf("download failed for %s", name)
+		fmt.Fprintf(os.Stderr, "Could not check available disk space for %s. Allow 5 GiB for setup.\n", option)
+		return nil
 	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("%s: HTTP %d", name, response.StatusCode)
-	}
-	if err = p.copyTo(dest, response.Body); err != nil {
-		return err
-	}
-	// Cache on a best-effort basis. An interrupted copy must never poison a later run.
-	if f, err := os.Open(dest); err == nil {
-		defer f.Close()
-		if tmp, err := os.MkdirTemp(cache, ".part-"); err == nil {
-			defer os.RemoveAll(tmp)
-			part := filepath.Join(tmp, name)
-			if writeNew(part, f, false) == nil {
-				_ = os.Link(part, cached)
-			}
-		}
+	if free < minimum {
+		return fmt.Errorf("only %.1f MiB available for %s. Free 5 GiB for setup or choose a larger drive with %s. Relaunch to resume", float64(free)/(1<<20), option, option)
 	}
 	return nil
 }
 
-func download(kit, cache, work string, offline bool) error {
+func download(ctx context.Context, kit, cache, work string, offline bool) error {
 	data, err := os.ReadFile(filepath.Join(kit, "downloads.json"))
 	if err != nil {
 		return err
@@ -213,45 +190,66 @@ func download(kit, cache, work string, offline bool) error {
 		return errors.New("missing interpreter")
 	}
 	names := make([]string, 0, len(specs))
-	for name := range specs {
+	progress := &setupProgress{out: os.Stderr, files: len(specs)}
+	var missing int64
+	for name, spec := range specs {
+		if !spec.valid(name) {
+			return fmt.Errorf("invalid download record %s", name)
+		}
 		names = append(names, name)
+		progress.total += spec.Size
+		if _, err := os.Lstat(filepath.Join(cache, name)); os.IsNotExist(err) {
+			missing += spec.Size
+		}
 	}
+	if err := requireSpace(work, "--install-root", uint64(progress.total)); err != nil {
+		return err
+	}
+	if !offline {
+		if err := requireSpace(cache, "--cache", uint64(missing)); err != nil {
+			return err
+		}
+	}
+	fmt.Fprintf(os.Stderr, "Checking %d files · %.1f MiB total · %.1f MiB absent from the verified cache.\n", len(specs), float64(progress.total)/(1<<20), float64(missing)/(1<<20))
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	sort.Slice(names, func(i, j int) bool { return specs[names[i]].Size > specs[names[j]].Size })
 	var group sync.WaitGroup
 	var mu sync.Mutex
 	var failure error
-	started, done := 0, 0
+	started := 0
 	for i := 0; i < 4; i++ {
 		group.Add(1)
 		go func() {
 			defer group.Done()
 			for {
 				mu.Lock()
-				if failure != nil || started >= len(names) {
+				if ctx.Err() != nil || started >= len(names) {
 					mu.Unlock()
 					return
 				}
 				name := names[started]
 				started++
 				mu.Unlock()
-				err := specs[name].fetch(name, cache, work, offline)
+				err := specs[name].fetchWith(ctx, name, cache, work, offline, progress)
 				mu.Lock()
 				if err != nil {
 					if failure == nil {
 						failure = err
+						cancel()
 					}
 				} else {
-					done++
-					if done%10 == 0 || done == len(names) {
-						fmt.Fprintf(os.Stderr, "Verified %d/%d\n", done, len(names))
-					}
+					progress.complete(specs[name].Size)
 				}
 				mu.Unlock()
 			}
 		}()
 	}
 	group.Wait()
-	return failure
+	if failure != nil {
+		return failure
+	}
+	return ctx.Err()
 }
 
 func python(dir string) string {
@@ -262,6 +260,8 @@ func python(dir string) string {
 }
 
 func install(payload []byte, dest, cache string, offline bool) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
 	parent := filepath.Dir(dest)
 	if err := os.MkdirAll(parent, 0700); err != nil {
 		return err
@@ -278,13 +278,13 @@ func install(payload []byte, dest, cache string, offline bool) error {
 	if err = unpack(payload, kit); err != nil {
 		return err
 	}
-	if err = download(kit, cache, work, offline); err != nil {
-		return err
+	if err = download(ctx, kit, cache, work, offline); err != nil {
+		return fmt.Errorf("%w. Relaunch to retry. Partial downloads stay in the cache", err)
 	}
 	if err = extractRuntime(work); err != nil {
 		return err
 	}
-	cmd := exec.Command(python(work), "-IB", "-X", "utf8", filepath.Join(kit, "assemble.py"))
+	cmd := exec.CommandContext(ctx, python(work), "-IB", "-X", "utf8", filepath.Join(kit, "assemble.py"))
 	cmd.Dir = work
 	locale := "C.UTF-8"
 	if runtime.GOOS == "darwin" {
@@ -299,13 +299,23 @@ func install(payload []byte, dest, cache string, offline bool) error {
 	}
 	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 	if err = cmd.Run(); err != nil {
-		return fmt.Errorf("assembling Studio: %w", err)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return fmt.Errorf("assembling Studio: %w. Check for 5 GiB of free space and relaunch to retry", err)
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
 	}
 	// Reserve a new version. An existing or incomplete directory is always kept.
 	if err = os.Mkdir(dest, 0700); err != nil {
 		return err
 	}
-	return os.Rename(filepath.Join(work, "ReverseMaxxing.app"), filepath.Join(dest, "ReverseMaxxing.app"))
+	if err = os.Rename(filepath.Join(work, "ReverseMaxxing.app"), filepath.Join(dest, "ReverseMaxxing.app")); err != nil {
+		_ = os.Remove(dest) // only our just-created, still-empty reservation
+		return err
+	}
+	return nil
 }
 
 func run() error {
@@ -353,6 +363,12 @@ func run() error {
 			_ = exec.Command("/usr/bin/osascript", "-e", `display notification "Preparing Studio for first use. Downloads and verification may take several minutes." with title "ReverseMaxxing"`).Run()
 		}
 		if err = install(payload, dest, *cache, *offline); err != nil {
+			if errors.Is(err, context.Canceled) {
+				return errors.New("setup cancelled. Relaunch Studio to resume")
+			}
+			if diskFull(err) {
+				return fmt.Errorf("out of disk space. Free 5 GiB or use --install-root and --cache on a larger drive, then relaunch: %w", err)
+			}
 			return err
 		}
 	} else if err != nil {
@@ -376,7 +392,7 @@ func run() error {
 		}
 	}
 	if stat, err := os.Lstat(bin); err != nil || !stat.Mode().IsRegular() {
-		return fmt.Errorf("incomplete installation, kept %s", dest)
+		return fmt.Errorf("incomplete installation, kept %s. Choose a fresh folder with --install-root", dest)
 	}
 	if *installOnly {
 		fmt.Println(app)

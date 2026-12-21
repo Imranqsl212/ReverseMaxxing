@@ -10,9 +10,13 @@
 
 Windows and Linux use a browser on the same computer. The browser can keep history and a temporary session in the open tab. Choose **Quit Studio** to stop the local service. API keys for this mode stay in server memory until the session ends. Report extensions are JSON definitions. Comparison exports contain file names, hashes, symbols and locations. The optional model context can include type names, fields and branch counts. Check the request preview before sending it. First launch downloads runtime files from the vendors listed in the Studio download manifests.
 
+Development builds save paired reviews and replies in the local project database. They are separate from older project and manifest exports. A review file includes user-entered text, the selected symbol or section, hashes, relative addresses, engine labels, a random review ID and an optional example. Pseudocode is opt-in for each export. Check the exact preview for private names or text you entered. Reader hashes relinked files locally. The return file contains the review and reply identifiers, review revision, two file hashes, decision and response text.
+
 ### Предпросмотр Studio Next
 
 В Windows и Linux Studio открывается в браузере на том же компьютере. Браузер может сохранять историю посещений и временный сеанс во вкладке. Кнопка **Закрыть Studio** останавливает локальную службу. Ключ API хранится в её памяти до конца сеанса. Расширения отчётов хранятся в виде JSON. В экспорт сравнения входят имена файлов, хеши, символы и адреса. Имена типов, поля и число ветвлений попадают в запрос к модели по выбору. Проверьте запрос перед отправкой. При первом запуске Studio загружает компоненты с сайтов поставщиков.
+
+В версии для разработки разборы и отзывы сохраняются в локальной базе проекта отдельно от прежнего экспорта проектов и манифестов. Пакет содержит введённый текст, имя символа или секции, хеши, относительные адреса, версии движка, случайный ID разбора и необязательный пример. Псевдокод включается отдельно для каждого экспорта. Проверьте в предпросмотре имена и личные данные в тексте. Reader сверяет файлы локально. В ответ входят идентификаторы разбора и отзыва, редакция разбора, два хеша, решение и текст отзыва.
 
 ## Where data goes
 
@@ -57,7 +61,7 @@ Before removing a library, quit the app and verify a separate backup. Keep earli
 
 # Приватность в ReverseMaxxing
 
-Версия 2.0.0 RC 1 · сборка 19 · [Проверки поведения](docs/TESTING.md) · [Главная](README.md)
+Studio Next и Reader 2.0.0 RC 2 · сборка 21 · [Проверки поведения](docs/TESTING.md) · [Главная](README.md)
 
 [Передача данных](#какие-действия-передают-данные) · [Библиотека Mac](#что-хранится-на-mac) · [Экспорт](#экспорт-и-обмен-файлами) · [Демо и Reader](#демо-и-reader-для-windows-linux-и-macos) · [Удаление](#резервная-копия-и-удаление)
 

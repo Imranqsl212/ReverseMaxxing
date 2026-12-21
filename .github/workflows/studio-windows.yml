@@ -1,0 +1,56 @@
+name: Studio Windows x64 smoke
+
+"on":
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing Studio release to verify
+        type: string
+        required: true
+      archive_sha256:
+        description: Independently verified SHA-256 of the Windows Studio Next ZIP
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: windows-2025
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.4'
+          cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - name: Test this checkout's launcher with synthetic downloads
+        working-directory: tools/studio/launcher
+        run: go test -count=1 ./...
+      - name: Install the browser driver
+        run: npm ci --prefix tools/browser --ignore-scripts --no-audit --no-fund
+      - name: Verify an existing release archive before extraction
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          ARCHIVE_SHA256: ${{ inputs.archive_sha256 }}
+        run: |
+          if ($env:RELEASE_TAG -notmatch '^[a-zA-Z0-9][a-zA-Z0-9._-]*$') { throw 'Bad tag' }
+          if ($env:ARCHIVE_SHA256 -notmatch '^[a-fA-F0-9]{64}$') { throw 'Bad SHA-256' }
+          $zip = 'ReverseMaxxing-Studio-Next-windows-x86_64.zip'
+          gh release download $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --pattern $zip
+          if ($LASTEXITCODE -ne 0) { throw 'Release download failed' }
+          if ((Get-FileHash -Algorithm SHA256 $zip).Hash -ne $env:ARCHIVE_SHA256) { throw 'ZIP hash mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath 'Проверка Studio'
+      - name: Install the verified release, save a project and restart offline
+        shell: pwsh
+        run: |
+          $env:RMX_BROWSER = Join-Path $env:ProgramFiles 'Google\Chrome\Application\chrome.exe'
+          node tools/studio/windows-smoke.cjs 'Проверка Studio/ReverseMaxxing-Studio-Next-windows-x86_64/ReverseMaxxing-Studio.exe' --download

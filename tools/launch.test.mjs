@@ -10,7 +10,7 @@ const repo = 'https://github.com/Imranqsl212/ReverseMaxxing'
 const guides = ['README.md','README.ru.md','README.zh-CN.md','README.es.md','README.pt.md','README.ja.md']
 const reviewed = new Set(text('tools/source-files.txt').trim().split('\n'))
 
-const release = repo + '/releases/download/v2.0.0-rc.1/'
+const release = repo + '/releases/download/v2.0.0-rc.2/'
 const downloads = [
   ['windows-x64', 'Windows-x64', 'Windows', 'x64'],
   ['windows-arm64', 'Windows-arm64', 'Windows', 'ARM64'],
@@ -36,11 +36,15 @@ for (const file of guides) test(file + ' maps each Reader download button to the
     }
     assert.doesNotMatch(text(icon), /<(?:script|image|foreignObject)\b|\bhref=|url\(/i)
   }
-  assert.ok(guide.includes('](' + release + 'SHA256SUMS)'))
-  assert.ok(guide.includes('](' + repo + '/releases/tag/v2.0.0-rc.1)'))
+  for (const asset of ['SHA256SUMS','ReverseMaxxing-Reader-source.zip','ReverseMaxxing-site.zip']) {
+    assert.ok(guide.includes('](' + release + asset + ')'), asset)
+  }
+  assert.ok(guide.includes('Reader 2.0.0 RC 2'))
+  assert.ok(guide.includes('](docs/REVIEWS.md)'))
+  assert.ok(guide.includes('](' + repo + '/releases/tag/v2.0.0-rc.2)'))
 })
 
-const nextTag = 'studio-v2.0.0-next.20'
+const nextTag = 'studio-v2.0.0-next.21'
 const nextRelease = repo + '/releases/download/' + nextTag + '/'
 const studioDownloads = [
   ['windows-x64', 'windows-x86_64.zip', 'Windows', 'x64', 'ZIP'],
@@ -72,7 +76,8 @@ for (const file of guides) test(file + ' links all three Studio Next packages, s
   for (const term of ['macOS 14','ReverseMaxxing Studio.app','ReverseMaxxing-Studio.exe','./ReverseMaxxing-Studio','Debian 12']) {
     assert.ok(guide.includes(term), term)
   }
-  assert.doesNotMatch(guide, /studio-setup\.svg|\/download\/studio-v2\.0\.0-rc\.1\//)
+  assert.match(guide, /Studio Next · [^\n]*21/)
+  assert.doesNotMatch(guide, /studio-v2\.0\.0-next\.20|v2\.0\.0-rc\.1|studio-setup\.svg|\/download\/studio-v2\.0\.0-rc\.1\//)
 })
 
 for (const file of guides) test(file + ' has a complete language switcher, lesson and offline path', () => {

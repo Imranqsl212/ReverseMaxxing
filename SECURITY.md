@@ -1,6 +1,6 @@
 # Private reporting
 
-ReverseMaxxing 2.0.0 RC 1 is an evaluation build. The project does not yet promise a response time, maintenance window or support period for an earlier build.
+Studio Next build 21 and Reader 2.0.0 RC 2 are evaluation builds. The project does not yet promise a response time, maintenance window or support period for an earlier build.
 
 **Keep sensitive reports private.** Do not put a personal library, access token, API key, local Reader address, memory dump, chat, build input archive or confidential sample in a public issue, screenshot or pull request.
 

@@ -80,11 +80,13 @@ function website() {
   const repository = 'https://github.com/Imranqsl212/ReverseMaxxing'
   const docs = ['docs/BUILD.md','docs/README.md','CONTRIBUTING.md']
   const external = new Set([repository,...docs.map(name=>repository+'/blob/main/'+name)])
-  const tag = 'v2.0.0-rc.1'
+  const tag = 'v2.0.0-rc.2'
   const downloads = repository+'/releases/download/'+tag+'/'
   external.add(repository+'/releases/tag/'+tag)
-  external.add(downloads+'SHA256SUMS')
-  const studio = 'studio-v2.0.0-next.20'
+  for (const file of ['SHA256SUMS','ReverseMaxxing-Reader-source.zip','ReverseMaxxing-site.zip']) {
+    external.add(downloads+file)
+  }
+  const studio = 'studio-v2.0.0-next.21'
   external.add(repository+'/releases/tag/'+studio)
   for (const file of ['ReverseMaxxing-Studio-Next-macos-arm64.zip',
     'ReverseMaxxing-Studio-Next-windows-x86_64.zip','ReverseMaxxing-Studio-Next-linux-x86_64.tar.gz',

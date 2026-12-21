@@ -455,6 +455,7 @@ class ProgramGuide:
             sources, proof = copilot.program_evidence(
                 reply, outgoing["file"]["function_index"], outgoing["excerpts"], spec.include_history, spec.locale)
             proof["file"] = digest
+            proof["origin"] = copilot.origin(self.store.binary(bid), [MAP_KEY, SRC_KEY])
             self.save(bid,spec.kind,question,reply,sources,parts,graph,final,proof)
             if final:
                 break
@@ -486,7 +487,8 @@ class ProgramGuide:
         instructions, prompt = mac_ai.question(filtered, outgoing, short)
         preview = dict(destination=config["endpoint"],model=config["model"],instructions=instructions,
                        prompt=prompt, redacted=filtered != card or question != spec.message)
-        binding = (spec.binary_id, self.store.digest(spec.binary_id), config, preview, revision, spec.locale)
+        binding = (spec.binary_id, self.store.digest(spec.binary_id), config, preview, revision, spec.locale,
+                   spec.selection)
         # Keep clipping facts for evidence validation. These flags must not
         # expand the actual data produced by approved_context.
         filtered.update(clipped=bool(detail.get("clipped")) or
@@ -503,7 +505,7 @@ class ProgramGuide:
         payload, binding, _, _ = self.function_payload(config, spec, detail, revision)
         return dict(payload, approval_id=self.reviews.issue(binding))
 
-    async def chat(self, config, spec, detail):
+    async def chat(self, config, spec, detail, recheck=None):
         if (not spec.consent or spec.recipient != config or not spec.message.strip()
                 or mac_ai.config(self.store) != config):
             raise ValueError("Заново проверьте получателя и контекст.")
@@ -519,14 +521,27 @@ class ProgramGuide:
 
         async def dispatch():
             with mac_ai.provider_request(self.store, provider, revision):
-                answer = await mac_ai.ask(config, outgoing, filtered, None)
+                async with asyncio.timeout(180) as deadline:
+                    answer = await mac_ai.ask(config, outgoing, filtered, None)
+                if deadline.expired():
+                    raise TimeoutError
+                # Keep the ticket cancellable through the final local file check.
+                if recheck:
+                    await recheck()
                 mac_ai.check_request(provider)
                 return answer
 
         task = self._track_provider(asyncio.create_task(dispatch()))
         self.reviews.sending[spec.approval_id] = task
         try:
-            return await task
+            answer = await task
+            if task.cancelling():
+                raise asyncio.CancelledError
+            return answer
+        except TimeoutError:
+            raise HTTPException(504, "The model timed out. Review the request before retrying."
+                                if spec.locale == "en" else
+                                "Модель не ответила вовремя. Для повтора заново проверьте запрос.") from None
         except asyncio.CancelledError:
             if mac_ai.local_only(self.store):
                 raise ValueError("Запрос остановлен. " + mac_ai.LOCAL_ONLY) from None
@@ -565,6 +580,7 @@ class ProgramGuide:
         text, refs, coverage = await copilot.program_help(
             graph, spec.kind, query, spec.address, progress, spec.locale)
         coverage["evidence"]["file"] = self.store.digest(bid)
+        coverage["evidence"]["origin"] = copilot.origin(self.store.binary(bid), [MAP_KEY, SRC_KEY])
         # Write both messages atomically. A graph summary must never mark
         # source code as reviewed, replace cloud notes or enter text recall.
         with self.store.db() as db:

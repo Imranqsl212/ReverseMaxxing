@@ -101,7 +101,7 @@ export function encodeProject(project) {
 // file chooser remains read-only. A cancelled or conflicting update must not
 // replace the active handle or acknowledge any of the project's edits.
 export class CopyError extends Error {}
-async function digest(blob) {
+export async function digest(blob) {
   const buffer=blob instanceof ArrayBuffer?blob:await blob.arrayBuffer()
   const bytes=await crypto.subtle.digest('SHA-256',buffer)
   return Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,'0')).join('')

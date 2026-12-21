@@ -66,10 +66,12 @@ def web(dest):
     ui.mkdir(exist_ok=True)
     for name in ("boot.js", "app.js", "app.css", "index.html", "studio.js", "studio.css",
                  "flow.js", "extensions.js", "extensions.css", "release-diff.js", "desktop.js",
+                 "review-panel.js", "review-model.js",
                  "playground-lab.js", "playground-lab.css", "review.js", "reading.js",
                  "editor.js", "editor.css", "worksheet.js", "playground.js", "playground.css", "pipeline.js", "pipeline.css", "arithmetic.js",
                  "arithmetic.css", "debug.js", "debug.css", "findbytes.js", "runtime-worker.js", "runtime.js", "lessons.js"):
         shutil.copyfile(HERE / "web" / name, ui / name)
+    shutil.copyfile(ROOT / "portable/web/build-review.js", ui / "build-review.js")
     for name in ("mark.svg", "interface.js", "example.js", "interface.css", "shell.css", "guide.css", "assistant.css"):
         shutil.copyfile(PORT / name, ui / name)
     draw(ui / "form.svg")
