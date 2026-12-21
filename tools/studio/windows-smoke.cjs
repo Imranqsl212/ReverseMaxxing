@@ -15,6 +15,22 @@ const {createInterface} = require('node:readline')
 const {chromium} = require(require.resolve('playwright-core', {paths:[join(__dirname, '../browser')]}))
 const {freshPage} = require('../browser/profile.cjs')
 
+const {appendFileSync} = require('node:fs')
+const stamp = (...fields) => {
+  const line = JSON.stringify([new Date().toISOString(), ...fields])
+  if (process.env.STUDIO_REPORT) appendFileSync(process.env.STUDIO_REPORT, line + '\n')
+  console.log(line)
+}
+let resources
+function probe(dir,library) {
+  const check = spawnSync(join(resources,'python','python.exe'),
+    ['-IBS','-X','utf8',join(__dirname,'runtime-probe.py'),resources,join(dir,'Check ' + library)],
+    {encoding:'utf8', windowsHide:true, timeout:115000})
+  for (const line of (check.stdout || '').split(/\r?\n/)) {
+    if (/^PROBE [\w(). +,-]+$/.test(line)) stamp(line.slice(0,128))
+  }
+  stamp('probe exit',check.status,check.signal)
+}
 const note = 'Проверка цены билета · 1 взрослый + 1 ребёнок'
 const elapsed = start => Math.round(performance.now() - start)
 const win = process.platform === 'win32'
@@ -44,24 +60,36 @@ function prepare(dir, args) {
   const start = performance.now()
   const installed = spawnSync(launcher, ['--install-only', '--install-root', runtime, '--cache', vendor,
     ...(source ? ['--offline'] : [])], {
-    stdio:['ignore','pipe','inherit'], encoding:'utf8', windowsHide:true, timeout:35*60*1000
+    stdio:['ignore','pipe','ignore'], encoding:'utf8', windowsHide:true, timeout:35*60*1000
   })
   if (installed.error) throw installed.error
   assert.equal(installed.status, 0, 'First installation failed')
+  resources = join(installed.stdout.trim(), 'Contents', 'Resources')
   const manifest = join(installed.stdout.trim(), 'Contents', 'Resources', 'licenses', 'studio-downloads.json')
   const pins = JSON.parse(readFileSync(manifest, 'utf8'))
   const bytes = Object.values(pins).reduce((sum, pin) => sum + pin.size, 0)
-  console.log('First installation', {mode, pinnedBytes:bytes, ms:elapsed(start)})
+  stamp('First installation', {mode, pinnedBytes:bytes, ms:elapsed(start)})
   // Even the very first UI launch must work without this download cache.
   return [launcher, '--offline', '--install-root', runtime, '--cache', join(dir, 'Пустой кэш')]
 }
 
-async function launch(browser, command, dir, restart) {
+// Keep tickets, project data, identifiers, filenames and raw error text out of CI.
+function reason(message) {
+  if (message === 'The selected file has an unsupported or incomplete header.') return 'header'
+  if (message?.startsWith('No ASCII path for the Java classpath.')) return 'classpath'
+  if (message?.startsWith('Static analysis stopped.')) return 'worker-stopped'
+  if (message?.startsWith('Static analysis timed out.')) return 'worker-timeout'
+  if (message?.startsWith('Ghidra installation is unavailable.')) return 'runtime'
+  return /^Could not read the selected program \(([A-Za-z_]{1,48})\)\.$/.exec(message)?.[1] || 'unknown'
+}
+
+async function launch(browser, command, dir, restart, library) {
   const start = performance.now()
   const [exe,...args] = command
-  const child = spawn(exe, [...args, '--headless', '--data-dir', join(dir, 'Библиотека № 1')],
-    {stdio:['ignore','pipe','inherit'], windowsHide:true})
+  const child = spawn(exe, [...args, '--headless', '--data-dir', join(dir, library)],
+    {stdio:['ignore','pipe','ignore'], windowsHide:true})
   const done = once(child, 'exit')
+  child.once('exit',(code,signal) => stamp('exit',code,signal))
   let page
   try {
     const input = createInterface({input:child.stdout})
@@ -80,15 +108,43 @@ async function launch(browser, command, dir, restart) {
       if (restart && /\/(open|analyze)$/.test(new URL(request.url()).pathname) &&
           request.url().includes('/api/')) errors.push('Unexpected new analysis on restart')
     })
+    const trace = (...fields) => stamp('Studio check', elapsed(start), ...fields)
+    let failed
+    const serviceFailure = new Promise(resolve => { failed = resolve })
+    page.on('websocket', socket => socket.on('framereceived', ({payload}) => {
+      let event
+      try { event = JSON.parse(String(payload)) } catch { return }
+      if (event?.type !== 'job') return
+      if (['running','done','interrupted','error'].includes(event.status)) {
+        trace('analysis', event.status, Number(event.progress))
+        if (['interrupted','error'].includes(event.status)) {
+          failed(Error('Analysis ' + event.status + ' / ' + reason(String(event.message))))
+        }
+      }
+    }))
+    page.on('response', response => {
+      const route = new URL(response.url())
+      if (route.origin !== origin) return
+      const label = ['/desktop/example/example','/api/projects/open','/desktop/open'].includes(route.pathname)
+        ? route.pathname : route.pathname.endsWith('/functions') ? 'functions' : null
+      if (label || response.status() >= 400) trace(label || 'other', response.status())
+    })
     await page.goto(url, {waitUntil:'domcontentloaded'})
     await page.locator('.rm-home').waitFor()
     await page.waitForFunction(() => document.documentElement.dataset.eventStream === 'connected')
     assert.ok(page.url() === origin+'/', 'Launch link must be removed')
     const homeMs = elapsed(start)
+    trace('home and event stream ready')
     if (restart) await page.locator('.rm-recents .rm-row').click()
     else await page.locator('[data-example=elf]').click()
     const fn = page.locator('.rms-function').filter({hasText:'admission'}).first()
-    await fn.waitFor({timeout:restart ? 20000 : 240000})
+    try {
+      const failure = await Promise.race([fn.waitFor({timeout:restart ? 20000 : 240000}), serviceFailure])
+      if (failure) throw failure
+    } catch (error) {
+      trace('function rows', await page.locator('.rms-function').count().catch(() => -1), 'page errors', errors.length)
+      throw error
+    }
     await fn.click()
     await page.locator('.rms-title').filter({hasText:'admission'}).waitFor()
     await page.locator('.rms-code').first().waitFor()
@@ -109,7 +165,7 @@ async function launch(browser, command, dir, restart) {
     await page.locator('[data-desktop=quit]').click()
     assert.equal((await limit(done, 25000, 'Waiting for clean exit'))[0], 0)
     assert.deepEqual(errors, [])
-    console.log(restart ? 'Offline restart' : 'First launch', {readyMs, homeMs, codeMs, throughExitMs:elapsed(start)})
+    stamp(restart ? 'Offline restart' : 'First launch', {readyMs, homeMs, codeMs, throughExitMs:elapsed(start)})
   } finally {
     if (page) await page.close().catch(()=>{})
     if (child.exitCode === null && !child.killed && child.pid) {
@@ -124,13 +180,25 @@ async function main() {
   if (!process.env.RMX_BROWSER || !existsSync(process.env.RMX_BROWSER)) {
     throw Error('Set RMX_BROWSER to a local Chromium browser')
   }
-  console.log('Studio smoke', process.platform, process.arch)
+  stamp('Studio smoke', process.platform, process.arch)
   const dir = mkdtempSync(join(tmpdir(), 'Studio smoke '))
   let browser
   try {
     const command = prepare(dir, process.argv.slice(2))
     browser = await chromium.launch({headless:true, executablePath:process.env.RMX_BROWSER})
-    for (const restart of [false,true]) await launch(browser,command,dir,restart)
+    let firstFailure
+    for (const library of ['Библиотека № 1','Library 1']) {
+      stamp('Studio check library', library === 'Library 1' ? 'ASCII' : 'Unicode')
+      try {
+        for (const restart of [false,true]) await launch(browser,command,dir,restart,library)
+        stamp('Studio check passed for this library')
+      } catch (err) {
+        firstFailure ??= err
+        stamp('failure', /^Analysis (error|interrupted) \/ [\w-]+$/.test(err.message) ? err.message : err.name)
+        if (win && resources) probe(dir,library)
+      }
+    }
+    if (firstFailure) throw firstFailure
     assert.equal(existsSync(join(dir, 'Пустой кэш')), false, 'Launcher touched the empty cache')
     console.log('Project saved and restored in a fresh tab profile. Both service runs exited cleanly.')
   } finally {
@@ -139,6 +207,6 @@ async function main() {
   }
 }
 main().catch(error => {
-  console.error(String(error?.message || error).replace(/#[0-9a-f]{64}/gi, '#…'))
+  stamp('failed',error.name)
   process.exitCode = 1
 })
