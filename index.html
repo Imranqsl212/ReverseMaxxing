@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; media-src 'self'; img-src 'self'; form-action 'none'; base-uri 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#090b0a">
+  <title>ReverseMaxxing · Change a pixel. Follow the code.</title>
+  <meta name="description" content="Learn to read compiled code in your browser. Change a color in Pixel Lab, follow a C function and compare your prediction with a recorded run.">
+  <link rel="canonical" href="https://imranqsl212.github.io/ReverseMaxxing/">
+  <meta property="og:title" content="ReverseMaxxing · Change a pixel. Follow the code.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://imranqsl212.github.io/ReverseMaxxing/">
+  <meta property="og:description" content="Can two colors become the same gray? Take the Pixel Lab challenge, then trace the answer through a C function.">
+  <meta property="og:image" content="https://imranqsl212.github.io/ReverseMaxxing/media/social.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="ReverseMaxxing Pixel Lab with a pixel-art sunset over a lake.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://imranqsl212.github.io/ReverseMaxxing/media/social.png">
+  <meta name="twitter:image:alt" content="ReverseMaxxing Pixel Lab with a pixel-art sunset over a lake.">
+  <link rel="icon" type="image/svg+xml" href="media/favicon.svg">
+  <link rel="stylesheet" href="site.css">
+  <script src="site.js" defer></script>
+</head>
+<body>
+  <header class="nav">
+    <div class="wrap">
+      <a class="skip-link" href="#top" data-ru="Перейти к содержимому">Skip to content</a>
+      <a class="brand" href="#top"><img width="31" height="24" alt="" src="media/mark.svg">ReverseMaxxing</a>
+      <nav id="navigation" class="nav__links" aria-label="Main" data-label-ru="Навигация">
+        <a href="#challenge" data-ru="Задача">Challenge</a>
+        <a href="#video" data-ru="Видео">Video</a>
+        <a href="#map" data-ru="Карта">Map</a>
+        <a href="#editions" data-ru="Версии">Editions</a>
+        <a href="#privacy" data-ru="Вопросы">FAQ</a>
+      </nav>
+      <div class="actions">
+        <button class="language" type="button" data-locale title="Русский" aria-label="Русский" hidden>RU</button>
+        <a class="btn btn--secondary" href="demo/index.html" download="ReverseMaxxing-Pixel-Lab.html">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+          <span data-ru="Скачать демо">Download demo</span>
+        </a>
+        <button class="nav__toggle" type="button" aria-expanded="false" aria-controls="navigation" aria-label="Menu" data-label-ru="Меню" hidden>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 8h18M3 16h18"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+  <main id="top" tabindex="-1">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="wrap">
+        <div class="hero-text">
+          <h1 id="hero-title"><span data-ru="Измени пиксель.">Change a pixel.</span> <span data-ru="Пройди по коду.">Follow the code.</span></h1>
+          <p class="hero__lead" data-ru="Выберите цвет в Pixel Lab. Проследите, как функция на C и инструкции компилятора превращают его в оттенок серого.">Pick a color in Pixel Lab. See how a C function turns it gray, then follow each step in the compiler output.</p>
+          <div class="btn-row">
+            <a class="btn btn--primary" href="demo/index.html" data-lesson="lab"><span data-ru="Открыть демо">Try Interactive Demo</span>
+              <svg class="m-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></svg>
+            </a>
+            <a class="btn btn--secondary" href="https://github.com/Imranqsl212/ReverseMaxxing">
+              <span data-ru="Код на GitHub">View on GitHub</span>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m5 19 14-14M6 5h13v13"/></svg>
+            </a>
+          </div>
+          <div class="hero__fact">
+            <a href="#video" data-play>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 5l11 7-11 7z"/></svg>
+              <span data-ru="Видео · 28 с">Watch 28s</span>
+            </a>
+            <span data-ru="Без регистрации и ключа API">No account or API key</span>
+          </div>
+        </div>
+        <div class="hero__art">
+          <div class="sample"><img src="media/preview.png" width="1600" height="1000" alt="Pixel Lab with editable RGB values alongside the C calculation"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="challenge" class="section ground-surface" aria-labelledby="challenge-title">
+      <div class="wrap">
+        <div class="problem">
+          <h2 id="challenge-title" data-ru="Станет ли небо светлее?">Will the sky get brighter?</h2>
+          <p data-question><span data-ru="Зелёный канал">Green</span> <strong>131</strong> <span data-ru="даёт серый 158. Что получится, если прибавить к зелёному единицу?">gives us gray 158. Add one to green. What will the filter return?</span></p>
+          <div data-answers role="group" aria-labelledby="challenge-title" hidden>
+            <button class="btn btn--secondary" type="button" data-guess="0" data-ru="Те же 158">Still 158</button>
+            <button class="btn btn--secondary" type="button" data-guess="1" data-ru="Светлее, 159">Brighter, 159</button>
+          </div>
+          <p class="result" role="status" data-result></p>
+          <button class="btn btn--primary" type="button" data-next hidden></button>
+          <div class="share" hidden>
+            <button type="button" class="link" data-copy>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7 .1l3-3a5 5 0 0 0-7-7l-2 2m3 6a5 5 0 0 0-7-.1l-3 3a5 5 0 0 0 7 7l2-2"/></svg>
+              <span data-ru="Скопировать ссылку на задачу">Copy challenge link</span>
+            </button>
+            <p role="status" data-copy-status></p>
+            <textarea rows="2" readonly aria-label="Challenge link" data-label-ru="Ссылка на задачу" hidden></textarea>
+          </div>
+          <noscript><a class="link" href="demo/index.html">Try this calculation in Pixel Lab with JavaScript enabled.</a></noscript>
+        </div>
+        <div class="trace">
+          <div class="trace__file"><span>pixel.c</span><span>grayscale()</span></div>
+          <code><span><b>unsigned</b> red_part = red * 3;</span>
+            <span><b>unsigned</b> green_part = <strong>green</strong> * 6;</span>
+            <span><b>unsigned</b> weighted = red_part + green_part + blue;</span>
+            <span><b>return</b> weighted / 10;</span></code>
+          <table aria-labelledby="challenge-title">
+            <thead><tr>
+              <th scope="col" data-ru="Небо">Sky</th>
+              <th scope="col" data-ru="Зелёный">Green</th>
+              <th scope="col" data-ru="Сумма">Sum</th>
+              <th scope="col" data-ru="Серый">Gray</th>
+            </tr></thead>
+            <tbody>
+              <tr><th scope="row"><canvas aria-label="Original sky" data-label-ru="Исходный цвет неба" width="192" height="96"></canvas></th><td>131</td><td>1581</td><td>158</td></tr>
+              <tr><th scope="row"><canvas aria-label="Adjusted sky" data-label-ru="Новый цвет неба" width="192" height="96"></canvas></th><td>132</td><td>1587</td><td>?</td></tr>
+            </tbody>
+          </table>
+          <p data-ru="Красный 240 и синий 75 остаются прежними.">Red stays at 240 and blue at 75.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="video" class="section" aria-labelledby="video-title">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 id="video-title" data-ru="Как работает фильтр">Inside the filter</h2>
+          <p data-ru="Проверьте прогноз и сравните два расчёта в Pixel Lab. Выберите главу, чтобы перейти к нужному действию в 28-секундном видео без звука.">Watch two calculations side by side in Pixel Lab. Pick a chapter to jump to any step in this silent 28-second walkthrough.</p>
+        </div>
+        <div class="app-frame">
+          <video controls playsinline preload="none" poster="media/preview.png" width="1600" height="1000" aria-label="Pixel Lab walkthrough, 28 seconds, silent" data-label-ru="Урок Pixel Lab длительностью 28 секунд без звука">
+            <source src="media/walkthrough.mp4" type="video/mp4">
+          </video>
+          <div class="chapters">
+            <h3 data-ru="Главы видео">Video chapters</h3>
+            <ol>
+              <li><button type="button" data-time="0"><time datetime="PT0S">00:00</time><span data-ru="Выберите небо и задайте зелёный 131.">Pick the sky and set green to 131.</span></button></li>
+              <li><button type="button" data-time="4"><time datetime="PT4S">00:04</time><span data-ru="Введите 158 и проверьте прогноз.">Enter 158 and check your prediction.</span></button></li>
+              <li><button type="button" data-time="8"><time datetime="PT8S">00:08</time><span data-ru="Сдвиньте границу и сравните оттенки.">Drag the divider across the lake.</span></button></li>
+              <li><button type="button" data-time="12"><time datetime="PT12S">00:12</time><span data-ru="Найдите вклад зелёного в расчёт.">Trace the green channel through the code.</span></button></li>
+              <li><button type="button" data-time="16"><time datetime="PT16S">00:16</time><span data-ru="Сравните с расчётом для зелёного 132.">Compare with green at 132.</span></button></li>
+              <li><button type="button" data-time="22"><time datetime="PT22S">00:22</time><span data-ru="Узнайте, почему результат снова 158.">See why the result is still 158.</span></button></li>
+            </ol>
+            <a href="media/walkthrough.mp4" class="link" download="ReverseMaxxing-Pixel-Lab.mp4" data-ru="Скачать видео MP4">Download MP4</a>
+            <p role="status" data-video-error hidden data-ru="Браузер не открыл видео. Скачайте MP4 или пройдите урок в Pixel Lab.">Playback is unavailable. Download the MP4 or try the steps in Pixel Lab.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="map" class="section ground-surface" aria-labelledby="map-title">
+      <div class="wrap">
+        <div class="story">
+          <h2 id="map-title" data-ru="Когда доставка бесплатна?">When does shipping become free?</h2>
+          <p data-ru="На чеке четыре товара. Откройте карту, выберите shipping и добавьте пятый товар за 225 центов. Найдите условие бесплатной доставки в коде.">Start with the four-item receipt. Open the map, select shipping and add a fifth item at 225 cents. Find the condition for free shipping in the C source.</p>
+          <dl class="receipts">
+            <div><dt data-ru="4 товара">4 items</dt><dd><span>857</span>¢</dd></div>
+            <div><dt data-ru="5 товаров">5 items</dt><dd><span>1,040</span>¢</dd></div>
+          </dl>
+          <a class="link" data-lesson="map" href="demo/index.html#en"><span data-ru="Открыть карту чека">Open the receipt map</span>
+            <svg class="m-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></svg>
+          </a>
+        </div>
+        <img class="receipt" src="media/receipt.png" width="768" height="579" loading="lazy" alt="A receipt chart connects invoice to item total, discount, shipping and packing" data-alt-ru="Карта расчёта чека со стоимостью товаров, скидкой, доставкой и упаковкой">
+      </div>
+    </section>
+
+    <section id="editions" class="section" aria-labelledby="editions-title">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 id="editions-title" data-ru="Выберите версию">Choose an edition</h2>
+          <p data-ru="Начните с браузера. В настольных версиях есть проекты и курс из 18 заданий.">Start in the browser. Both desktop editions add projects and a course with 18 exercises.</p>
+        </div>
+        <div class="editions">
+          <article>
+            <h3><svg aria-hidden="true" viewBox="0 0 28 28"><rect x="2" y="4" width="24" height="20" rx="3"/><path d="M2 10h24M6 7h.1m3 0h.1M7 15h8m-8 4h14"/></svg><span data-ru="Браузер">Browser</span></h3>
+            <p class="platform" data-ru="Современный браузер">Modern browser</p>
+            <div><p data-ru="Меняйте цвета в Pixel Lab, открывайте карту чека и сохраняйте отчёты Markdown.">Use Pixel Lab, open the receipt map and save Markdown reports.</p>
+              <p data-ru="Демо открывает карты JSON. Исполняемые файлы в нём открыть нельзя.">The demo accepts map JSON. It cannot open executable files.</p>
+              <a class="link" href="demo/index.html" download="ReverseMaxxing-Pixel-Lab.html" data-ru="Скачать демо одним файлом HTML">Download the offline demo (HTML)</a></div>
+          </article>
+          <article>
+            <h3><svg aria-hidden="true" viewBox="0 0 28 28"><path d="M14 7c-4-2-7-2-12-2v17c5 0 8 0 12 2 4-2 7-2 12-2V5c-5 0-8 0-12 2Zm0 0v17M6 10l4 .5m-4 4 4 .5M18 11l4-.5m-4 4 4-.5"/></svg>Reader</h3>
+            <p class="platform">Windows · Linux · macOS</p>
+            <div><p data-ru="Читайте метаданные и символы, добавляйте заметки и решайте задания на учебных подмножествах Java и Rust.">Read file metadata and symbols, add notes and practice with teaching subsets of Java and Rust.</p>
+              <p data-ru="Сборки для проверки без подтверждённой подписи издателя. Версии для Windows, Linux и Intel Mac экспериментальные.">Evaluation builds have no verified publisher signature. Windows, Linux and Intel Mac builds are experimental.</p></div>
+          </article>
+          <article>
+            <h3><svg aria-hidden="true" viewBox="0 0 28 28"><rect x="2" y="4" width="24" height="17" rx="3"/><path d="M8 25h12m-6-4v4M10 9l-4 3 4 3m8-6 4 3-4 3m-5 1 2-8"/></svg>Studio</h3>
+            <p class="platform">macOS 14+ · Apple Silicon</p>
+            <div><p data-ru="Открывайте свои учебные программы, смотрите псевдокод и переходите между функциями по карте вызовов.">Open your own teaching programs, inspect pseudocode and move between functions on a call map.</p>
+              <p data-ru="Для сборки нужны два отдельных набора зависимостей. В Studio есть Ghidra. У сборки нет нотариального заверения Apple.">Studio includes Ghidra. Building it requires two separate dependency kits. The evaluation build lacks Apple notarization.</p></div>
+          </article>
+        </div>
+        <div class="install">
+          <h3 data-ru="Как начать">Getting started</h3>
+          <div>
+            <p data-ru="Для демо достаточно открыть скачанный HTML в браузере. Для сборки Reader установите Go 1.26.4 и Python 3.12 или новее. Из корня исходников выполните команду ниже. В Windows замените python3 на python.">For the demo, open the downloaded HTML file in a browser. To build Reader, install Go 1.26.4 and Python 3.12 or later. Run this command from the source root. On Windows, use python in place of python3.</p>
+            <code>python3 portable/release_test.py</code>
+            <a class="link" href="https://github.com/Imranqsl212/ReverseMaxxing/blob/main/docs/BUILD.md" data-ru="Инструкция по сборке Reader и Studio">Build instructions for Reader and Studio</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer id="privacy" class="closing ground-surface" aria-labelledby="privacy-title">
+    <div class="wrap">
+      <div class="closing__cta">
+        <div>
+          <h2 id="privacy-title" data-ru="Вопросы и ответы">Common questions</h2>
+          <a class="btn btn--primary" href="demo/index.html" data-lesson="lab"><span data-ru="Открыть демо">Try Interactive Demo</span>
+            <svg class="m-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></svg>
+          </a>
+        </div>
+        <div class="faq">
+          <details open>
+            <summary data-ru="Куда попадают мои данные?">Where does my data go?</summary>
+            <p data-ru="Демо хранит цвета, ответы и открытые карты в памяти вкладки. При загрузке сайта сервер видит обычные запросы браузера. Для работы без сети скачайте демо. Ссылка на задачу содержит только адрес страницы, язык и раздел.">The demo keeps colors, answers and imported maps in tab memory. The host can log page requests. Download the demo to work offline. The challenge link includes only the public page address, language and section.</p>
+          </details>
+          <details>
+            <summary data-ru="Нужен ли опыт программирования?">Do I need to know C?</summary>
+            <p data-ru="Начните с цвета неба. Введите прогноз или откройте ответ. Четыре шага покажут, как каждый канал цвета влияет на яркость.">You can start with the color of the sky. Guess its brightness or reveal the answer. Four steps show how the color channels contribute to the result.</p>
+          </details>
+          <details>
+            <summary data-ru="Браузер компилирует код?">Does my browser compile the code?</summary>
+            <p data-ru="Pixel Lab считает результат на устройстве и показывает записанный вывод компилятора. Отметка о совпадении появляется, только если и входные числа, и результат совпали с записью запуска C.">Pixel Lab calculates locally and shows a recorded compiler excerpt. A match appears only when the inputs and result agree with a recorded C run.</p>
+          </details>
+          <details>
+            <summary data-ru="Нужен ли доступ к ИИ?">Do I need an AI service?</summary>
+            <p data-ru="Демо и Reader работают без ИИ, аккаунта и ключа API. В Studio можно подключить модель по желанию.">The demo and Reader work without AI, an account or an API key. In Studio, you can choose to connect a model.</p>
+          </details>
+          <details>
+            <summary data-ru="Как сохранить разбор?">How can I keep my work?</summary>
+            <p data-ru="Нажмите «Отчёт .md» в Pixel Lab. В файле Markdown останутся числа, прогноз и разбор. Демо сбрасывается при перезагрузке страницы.">Choose Save .md in Pixel Lab to keep your inputs, prediction and explanation as Markdown. Reloading the demo resets the lesson.</p>
+          </details>
+        </div>
+      </div>
+      <div class="directory">
+        <div class="directory__row">
+          <a class="brand" href="#top"><img loading="lazy" width="31" height="24" alt="" src="media/mark.svg">ReverseMaxxing</a>
+          <p data-ru="Страница и демо не используют аналитику и не обращаются к моделям ИИ.">The page and demo use no analytics or AI services.</p>
+        </div>
+        <div class="legal">
+          <a href="https://github.com/Imranqsl212/ReverseMaxxing">GitHub</a>
+          <a href="https://github.com/Imranqsl212/ReverseMaxxing/blob/main/docs/README.md" data-ru="Документация">Documentation</a>
+          <a href="https://github.com/Imranqsl212/ReverseMaxxing/blob/main/CONTRIBUTING.md" data-ru="Участие в проекте">Contribute</a>
+          <a href="README.md" data-ru="Инструкция к демо">Demo guide</a>
+          <a href="PRIVACY.md" data-ru="Приватность">Privacy</a>
+          <a href="LICENSE" data-ru="Лицензия MIT">MIT license</a>
+          <a href="fonts/Inter-OFL.txt">Inter OFL</a>
+          <a href="fonts/JetBrainsMono-OFL.txt">JetBrains Mono OFL</a>
+        </div>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>
