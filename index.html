@@ -92,13 +92,13 @@
           <article>
             <h3><svg aria-hidden="true" viewBox="0 0 28 28"><rect x="2" y="4" width="24" height="17" rx="3"/><path d="M8 25h12m-6-4v4M10 9l-4 3 4 3m8-6 4 3-4 3m-5 1 2-8"/></svg>Studio Next</h3>
             <p class="platform">macOS · Windows · Linux</p>
-            <div><p data-ru="Переходите от блока на графе к инструкции в ASM, изучайте поля структур и собирайте отчёты о различиях двух файлов. Помощник с ИИ подключается по желанию.">Jump from a control flow graph to the matching instruction. Inspect structure fields and create reports on changes between two files. AI assistance is optional.</p>
+            <div><p data-ru="Переходите от графа к инструкциям, изучайте типы и сравнивайте сборки. Нажмите «Разобрать», чтобы записать решение со ссылками на обе сборки и передать коллеге JSON. ИИ подключается по желанию.">Follow a graph to its instructions, inspect types and compare builds. Choose Review to record a decision with references to both builds and share a JSON file. AI assistance is optional.</p>
               <a class="link" href="#studio-setup" data-ru="Скачать Studio Next">Download Studio Next</a></div>
           </article>
           <article>
             <h3><svg aria-hidden="true" viewBox="0 0 28 28"><path d="M14 7c-4-2-7-2-12-2v17c5 0 8 0 12 2 4-2 7-2 12-2V5c-5 0-8 0-12 2Zm0 0v17M6 10l4 .5m-4 4 4 .5M18 11l4-.5m-4 4 4-.5"/></svg>Reader</h3>
             <p class="platform">Windows · Linux · macOS</p>
-            <div><p data-ru="Просматривайте секции и доступные символы в PE, ELF и Mach-O для одной архитектуры. Ставьте закладки по адресам и обменивайтесь заметками со Studio.">Inspect sections and available symbols in PE, ELF and single-architecture Mach-O files. Bookmark addresses and exchange project notes with Studio.</p>
+            <div><p data-ru="Изучайте секции и символы PE, ELF и Mach-O для одной архитектуры. Откройте разбор из Studio, сверьте хеши местных копий и сохраните ответ для автора.">Inspect sections and symbols in PE, ELF and single-architecture Mach-O files. Open a review from Studio, compare local file hashes and save a reply for the author.</p>
               <p data-ru="Версии для Windows, Linux и Intel Mac экспериментальные.">Windows, Linux and Intel Mac builds are experimental.</p>
               <a class="link" href="#downloads" data-ru="Скачать Reader для своей системы">Download Reader for your system</a></div>
           </article>
@@ -113,59 +113,61 @@
         <section id="studio-setup" class="downloads" aria-labelledby="setup-title" tabindex="-1">
           <div class="downloads__about">
             <h3 id="setup-title" data-ru="Скачать Studio Next">Download Studio Next</h3>
-            <p class="downloads__version" data-ru="2.0.0 Next · Сборка 20">2.0.0 Next · Build 20</p>
-            <p data-ru="Сверьте SHA-256, распакуйте архив и откройте ReverseMaxxing Studio. При первом запуске потребуется интернет для загрузки компонентов объёмом до 900 МБ и 5 ГиБ свободного места.">Check the SHA-256 checksum, extract the archive and open ReverseMaxxing Studio. The first launch needs an internet connection for up to 900 MB of downloads and 5 GiB of free disk space.</p>
+            <p class="downloads__version" data-ru="2.0.0 Next · Сборка 21 · Предварительная версия">2.0.0 Next · Build 21 · Pre-release</p>
+            <p data-ru="Сверьте SHA-256, распакуйте архив и откройте ReverseMaxxing Studio. При первом запуске потребуется интернет для загрузки компонентов объёмом до 900 МБ и 5 ГиБ свободного места. При обрыве установщик повторит загрузку.">Check the SHA-256 checksum, extract the archive and open ReverseMaxxing Studio. The first launch needs an internet connection for up to 900 MB of downloads and 5 GiB of free disk space. The installer retries interrupted downloads.</p>
             <p data-ru="На Mac откроется окно приложения, в Windows и Linux — локальная вкладка браузера. После установки файлы можно анализировать без сети.">Studio opens a native window on Mac and a local browser tab on Windows and Linux. After setup you can analyze files offline.</p>
           </div>
           <div class="downloads__files">
             <div class="downloads__platform">
               <strong>macOS 14+</strong>
-              <a class="btn btn--secondary studio-installer" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-Studio-Next-macos-arm64.zip" aria-label="Download Studio Next for macOS 14+, Apple Silicon (ARM64), ZIP" data-label-ru="Скачать Studio Next для macOS 14+, Apple Silicon (ARM64), ZIP" aria-describedby="setup-mac">Apple Silicon · ZIP<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></a>
+              <a class="btn btn--secondary studio-installer" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.21/ReverseMaxxing-Studio-Next-macos-arm64.zip" aria-label="Download Studio Next for macOS 14+, Apple Silicon (ARM64), ZIP" data-label-ru="Скачать Studio Next для macOS 14+, Apple Silicon (ARM64), ZIP" aria-describedby="setup-mac">Apple Silicon · ZIP<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></a>
               <p id="setup-mac" data-ru="Локальная подпись без нотариального заверения Apple.">Ad hoc signature. Apple has not notarized this build.</p>
             </div>
             <div class="downloads__platform">
               <strong>Windows</strong>
-              <a class="btn btn--secondary studio-installer" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-Studio-Next-windows-x86_64.zip" aria-label="Download Studio Next for Windows, x64, ZIP" data-label-ru="Скачать Studio Next для Windows, x64, ZIP" aria-describedby="setup-windows">x64 · ZIP<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></a>
+              <a class="btn btn--secondary studio-installer" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.21/ReverseMaxxing-Studio-Next-windows-x86_64.zip" aria-label="Download Studio Next for Windows, x64, ZIP" data-label-ru="Скачать Studio Next для Windows, x64, ZIP" aria-describedby="setup-windows">x64 · ZIP<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></a>
               <p id="setup-windows" data-ru="Экспериментальная сборка. Запуск в Windows не проверен.">Experimental. This build has not been run on Windows.</p>
             </div>
             <div class="downloads__platform">
               <strong>Linux</strong>
-              <a class="btn btn--secondary studio-installer" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-Studio-Next-linux-x86_64.tar.gz" aria-label="Download Studio Next for Linux, x64, TAR.GZ" data-label-ru="Скачать Studio Next для Linux, x64, TAR.GZ" aria-describedby="setup-linux">x64 · TAR.GZ<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></a>
+              <a class="btn btn--secondary studio-installer" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.21/ReverseMaxxing-Studio-Next-linux-x86_64.tar.gz" aria-label="Download Studio Next for Linux, x64, TAR.GZ" data-label-ru="Скачать Studio Next для Linux, x64, TAR.GZ" aria-describedby="setup-linux">x64 · TAR.GZ<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></a>
               <p id="setup-linux" data-ru="Проверено в Debian 12 под эмуляцией x86-64.">Tested in Debian 12 under x86-64 emulation.</p>
             </div>
             <div class="downloads__links">
-              <a class="link" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/SHA256SUMS.txt" data-ru="Контрольные суммы SHA-256">SHA-256 checksums</a>
-              <a class="link" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-next.20" data-ru="Описание выпуска">Release notes</a>
-              <a class="link" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-source.zip" data-ru="Исходники (ZIP)">Source code (ZIP)</a>
+              <a class="link" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.21/SHA256SUMS.txt" data-ru="Контрольные суммы SHA-256">SHA-256 checksums</a>
+              <a class="link" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-next.21" data-ru="Описание выпуска">Release notes</a>
+              <a class="link" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.21/ReverseMaxxing-source.zip" data-ru="Исходники (ZIP)">Source code (ZIP)</a>
             </div>
           </div>
         </section>
         <section id="downloads" class="downloads" aria-labelledby="downloads-title" tabindex="-1">
           <div class="downloads__about">
             <h3 id="downloads-title" data-ru="Скачать Reader">Download Reader</h3>
-            <p class="downloads__version" data-ru="2.0.0 RC 1 · Сборка 19 · ZIP">2.0.0 RC 1 · Build 19 · ZIP</p>
-            <p data-ru="Выберите архив для своей системы и процессора. Распакуйте его в новую папку. Reader откроется в установленном браузере.">Choose your system and processor. Extract the ZIP to a new folder. Reader opens in your installed browser.</p>
+            <p class="downloads__version" data-ru="2.0.0 RC 2 · Сборка 21 · ZIP">2.0.0 RC 2 · Build 21 · ZIP</p>
+            <p data-ru="Выберите архив для своей системы и процессора. Распакуйте его в новую папку. Reader откроется в установленном браузере. Выберите JSON с разбором из Studio, чтобы оставить отзыв.">Choose your system and processor. Extract the ZIP to a new folder. Reader opens in your installed browser. Select a review JSON file from Studio to reply.</p>
             <p data-ru="Это предварительная версия без подтверждённой подписи издателя. Перед запуском проверьте контрольную сумму.">This release candidate has no verified publisher signature. Check the SHA-256 checksum before opening it.</p>
           </div>
           <div class="downloads__files">
             <div class="downloads__platform">
               <strong>macOS</strong>
-              <a class="btn btn--secondary" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Reader-macOS-arm64.zip" aria-label="Download Reader for macOS, Apple Silicon (ARM64), ZIP" data-label-ru="Скачать Reader для macOS, Apple Silicon (ARM64), ZIP">Apple Silicon<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></a>
-              <a class="btn btn--secondary" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Reader-macOS-x64.zip" aria-label="Download Reader for macOS, Intel (x64), ZIP" data-label-ru="Скачать Reader для macOS, Intel (x64), ZIP">Intel<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></a>
+              <a class="btn btn--secondary" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Reader-macOS-arm64.zip" aria-label="Download Reader for macOS, Apple Silicon (ARM64), ZIP" data-label-ru="Скачать Reader для macOS, Apple Silicon (ARM64), ZIP">Apple Silicon<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></a>
+              <a class="btn btn--secondary" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Reader-macOS-x64.zip" aria-label="Download Reader for macOS, Intel (x64), ZIP" data-label-ru="Скачать Reader для macOS, Intel (x64), ZIP">Intel<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></a>
             </div>
             <div class="downloads__platform">
               <strong>Windows</strong>
-              <a class="btn btn--secondary" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Windows-x64.zip" aria-label="Download Reader for Windows, x64, ZIP" data-label-ru="Скачать Reader для Windows, x64, ZIP">x64<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></a>
-              <a class="btn btn--secondary" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Windows-arm64.zip" aria-label="Download Reader for Windows, ARM64, ZIP" data-label-ru="Скачать Reader для Windows, ARM64, ZIP">ARM64<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></a>
+              <a class="btn btn--secondary" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Windows-x64.zip" aria-label="Download Reader for Windows, x64, ZIP" data-label-ru="Скачать Reader для Windows, x64, ZIP">x64<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></a>
+              <a class="btn btn--secondary" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Windows-arm64.zip" aria-label="Download Reader for Windows, ARM64, ZIP" data-label-ru="Скачать Reader для Windows, ARM64, ZIP">ARM64<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></a>
             </div>
             <div class="downloads__platform">
               <strong>Linux</strong>
-              <a class="btn btn--secondary" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Linux-x64.zip" aria-label="Download Reader for Linux, x64, ZIP" data-label-ru="Скачать Reader для Linux, x64, ZIP">x64<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></a>
-              <a class="btn btn--secondary" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/ReverseMaxxing-Linux-arm64.zip" aria-label="Download Reader for Linux, ARM64, ZIP" data-label-ru="Скачать Reader для Linux, ARM64, ZIP">ARM64<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></a>
+              <a class="btn btn--secondary" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Linux-x64.zip" aria-label="Download Reader for Linux, x64, ZIP" data-label-ru="Скачать Reader для Linux, x64, ZIP">x64<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></a>
+              <a class="btn btn--secondary" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Linux-arm64.zip" aria-label="Download Reader for Linux, ARM64, ZIP" data-label-ru="Скачать Reader для Linux, ARM64, ZIP">ARM64<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></a>
             </div>
             <div class="downloads__links">
-              <a class="link" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/SHA256SUMS" data-ru="Контрольные суммы SHA-256">SHA-256 checksums</a>
-              <a class="link" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/v2.0.0-rc.1" data-ru="Описание выпуска">Release notes</a>
+              <a class="link" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/SHA256SUMS" data-ru="Контрольные суммы SHA-256">SHA-256 checksums</a>
+              <a class="link" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/v2.0.0-rc.2" data-ru="Описание выпуска">Release notes</a>
+              <a class="link" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Reader-source.zip" data-ru="Исходники Reader (ZIP)">Reader source (ZIP)</a>
+              <a class="link" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-site.zip" data-ru="Сайт для работы без сети (ZIP)">Offline site (ZIP)</a>
             </div>
           </div>
         </section>

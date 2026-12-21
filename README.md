@@ -2,9 +2,11 @@
 
 Inspect PE, ELF and Mach-O files locally. [Studio Next](media/studio.png) provides disassembly, control flow graphs, data types, Ghidra pseudocode and build comparisons. AI assistance is optional. Reader lets you inspect sections and available symbols, bookmark addresses and exchange project notes on Windows, Linux and macOS.
 
-[Download Studio Next, build 20](index.html#studio-setup) for macOS 14+ on Apple Silicon, Windows x64 or Linux x64. Verify SHA-256, extract the archive and open the launcher. Allow 5 GiB of disk space and up to 900 MB of downloads on first use. The Mac build has an ad hoc signature without Apple notarization. Linux was tested under x86-64 emulation. The experimental Windows build has not been run on Windows.
+[Download Studio Next, build 21 (pre-release)](index.html#studio-setup) for macOS 14+ on Apple Silicon, Windows x64 or Linux x64. Verify SHA-256, extract the archive and open the launcher. Allow 5 GiB of disk space and up to 900 MB of downloads on first use. The installer retries interrupted downloads. The Mac build has an ad hoc signature without Apple notarization. Linux was tested under x86-64 emulation. The experimental Windows build has not been run on Windows.
 
-[Download Reader](index.html#downloads) for macOS, Windows or Linux. Choose the ZIP that matches your processor and check the SHA-256 checksum before opening it. Downloads link to GitHub Releases and require an internet connection. This release candidate has no verified publisher signature.
+[Download Reader 2.0.0 RC 2, build 21](index.html#downloads) for macOS, Windows or Linux. Choose the ZIP that matches your processor and check the SHA-256 checksum before opening it. Downloads link to GitHub Releases and require an internet connection. This release candidate has no verified publisher signature.
+
+**Offline build review.** Select **Review** on a comparison row in Studio. Record a decision with references to both builds and preview the JSON before sharing. A colleague can open it in Reader, check local file hashes and save a reply. Choose **Import feedback** in Studio to see their response alongside your explanation.
 
 [Compare the editions](index.html#editions) for build requirements and limitations. Reader can also be [built from source](index.html#build). This website package contains the map viewer and Pixel Lab only.
 
@@ -50,9 +52,11 @@ Then open http://127.0.0.1:8080/ in a modern browser with JavaScript enabled. St
 
 ReverseMaxxing — локальная среда для реверс-инжиниринга. Reader показывает секции и символы в файлах PE, ELF и Mach-O. В Studio Next можно изучать графы, типы, дизассемблированный код и псевдокод Ghidra, а также сравнивать сборки.
 
-[Скачайте Studio Next, сборка 20](index.html?lang=ru#studio-setup) для macOS 14+ на Apple Silicon, Windows x64 или Linux x64. Сверьте SHA-256, распакуйте архив и откройте приложение. Для первого запуска потребуется 5 ГиБ свободного места и до 900 МБ загрузок. У версии для Mac локальная подпись без нотариального заверения Apple. Сборка для Linux проверена под эмуляцией x86-64. Экспериментальную сборку для Windows на этой системе ещё не запускали.
+[Скачайте Studio Next, сборка 21 (предварительная версия)](index.html?lang=ru#studio-setup) для macOS 14+ на Apple Silicon, Windows x64 или Linux x64. Сверьте SHA-256, распакуйте архив и откройте приложение. Для первого запуска потребуется 5 ГиБ свободного места и до 900 МБ загрузок. При обрыве установщик повторит загрузку. У версии для Mac локальная подпись без нотариального заверения Apple. Сборка для Linux проверена под эмуляцией x86-64. Экспериментальную сборку для Windows на этой системе ещё не запускали.
 
-[Скачайте Reader](index.html?lang=ru#downloads) для своей системы и процессора. Для загрузки с GitHub нужен интернет. У предварительной версии нет подтверждённой подписи издателя. Перед запуском сверьте контрольную сумму SHA-256.
+[Скачайте Reader 2.0.0 RC 2, сборка 21](index.html?lang=ru#downloads) для своей системы и процессора. Для загрузки с GitHub нужен интернет. У предварительной версии нет подтверждённой подписи издателя. Перед запуском сверьте контрольную сумму SHA-256.
+
+**Разбор двух сборок без интернета.** В строке сравнения в Studio нажмите **Разобрать**. Запишите решение со ссылками на обе сборки и проверьте JSON перед отправкой. Коллега сможет открыть его в Reader, сверить хеши местных копий и сохранить ответ. Нажмите **Загрузить отзыв** в Studio, чтобы прочитать ответ рядом со своим объяснением.
 
 В браузере доступны [карта вызовов](demo/index.html#ru) и [Pixel Lab](demo/index.html#lab-ru). На [главной странице](index.html?lang=ru) можно сравнить версии и решить [задачу](index.html?lang=ru#challenge). Для первого примера выберите небо, измените зелёный канал на 131, введите 158 и проверьте прогноз. Сравните шаг деления с исходным кодом и снимком компилятора. Для сохранения используйте **Отчёт .md**. На карте увеличьте количество товаров до пяти и выберите **shipping**. Из-за бесплатной доставки итог вырастет лишь на 183 цента.
 
