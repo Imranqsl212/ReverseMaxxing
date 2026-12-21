@@ -190,3 +190,8 @@ input[hidden]{display:none}
   .rm-note-matches article{grid-template-columns:minmax(0,1fr)}
   .rm-note-matches article button{justify-self:start;grid-row:3}
 }
+.rm-ai-tasks{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.rm-ai-tasks button{font-size:12px;white-space:normal;text-align:left}
+.rm-ai-scope{display:flex;align-items:center;gap:8px;margin:6px 0}
+.statusbar [data-desktop=quit]{flex:none;font-size:11px;padding:3px 9px}
+.statusbar:has([data-desktop=quit]) .rm-item-status{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}

@@ -5,6 +5,7 @@ Set RMX_SECTION_RESOURCES to the Contents/Resources directory of a local
 classroom build to compare safe 1.5 fields on its four example files.
 """
 import copy
+import hashlib
 import importlib
 import os
 from pathlib import Path
@@ -29,6 +30,9 @@ class SectionData(unittest.TestCase):
                 {"offset":0, "file_size":256}, {"offset":700, "file_size":16}]
         stats = listing.section_statistics(path, rows)
         self.assertEqual([row["entropy"] for row in rows],[8.0,0.0,1.585,0.0,8.0,0.0])
+        first = hashlib.sha256(payload[:256]).hexdigest()
+        self.assertEqual([row["sha256"] for row in rows],
+                         [first,hashlib.sha256(bytes(256)).hexdigest(),None,None,first,None])
         self.assertEqual(stats["entropy"],listing.entropy(payload))
         self.assertEqual(stats["entropy_map"],[
             {"offset":"0x0","size":256,"entropy":8.0},
@@ -44,6 +48,16 @@ class SectionData(unittest.TestCase):
         self.assertEqual(rows[0]["entropy"],rows[1]["entropy"])
         self.assertIsNotNone(rows[2]["entropy"])
         self.assertIsNone(rows[3]["entropy"])
+        self.assertIsNone(rows[3]["sha256"])
+
+    def test_content_change_with_equal_entropy_and_size(self):
+        path = Path(self.enterContext(tempfile.TemporaryDirectory()))/"sample.bin"
+        path.write_bytes(b"beforeerofeb")
+        rows = [{"offset":start,"file_size":6} for start in [0,6]]
+        listing.section_statistics(path, rows)
+        self.assertEqual(rows[0]["entropy"],rows[1]["entropy"])
+        self.assertNotEqual(rows[0]["sha256"],rows[1]["sha256"])
+        self.assertNotIn("sha256",listing.legacy_metadata({"sections":rows})["sections"][0])
 
     def test_wire_view_preserves_file_offsets_sizes_and_raw_addresses(self):
         raw = {"format":"Mach-O","architecture":"x86_64","endianness":"little",

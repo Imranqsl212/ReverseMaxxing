@@ -1,5 +1,7 @@
 # Choose a ReverseMaxxing edition
 
+**[Studio Next · build 20](#studio-setup)** offers local disassembly, pseudocode, control-flow graphs, type information and build comparisons on macOS, Windows and Linux.
+
 **[Reader 2.0.0 RC 1 · build 19](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/v2.0.0-rc.1)** is available for macOS, Windows and Linux. Download the ZIP for the computer that will run Reader. The file you inspect can target another operating system or processor.
 
 ## App packages
@@ -13,6 +15,20 @@
 Reader needs an installed desktop browser. Windows, Linux and Intel Mac builds are experimental. [Native build and browser checks](https://github.com/Imranqsl212/ReverseMaxxing/actions/runs/50803924009/attempts/2) passed for all six platforms, including a retry on Intel Mac. See [requirements and setup](PLATFORMS.md). Check the archive before extracting it into a fresh folder. Keep any existing projects and applications.
 
 ## Studio setup
+
+[Studio Next · build 20](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-next.20) · [SHA-256](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/SHA256SUMS.txt) · [Source ZIP](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-source.zip)
+
+| Download | Open after extraction | Preview status |
+| --- | --- | --- |
+| [macOS 14+ · Apple Silicon](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-Studio-Next-macos-arm64.zip) | `ReverseMaxxing Studio.app` | Tested natively. Local signature, no Apple notarization. |
+| [Windows x64](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-Studio-Next-windows-x86_64.zip) | `ReverseMaxxing-Studio.exe` | Experimental and unsigned. Native Windows launch unverified. |
+| [Linux x86-64](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-Studio-Next-linux-x86_64.tar.gz) | `./ReverseMaxxing-Studio` | Tested in Debian 12 under x86-64 emulation. |
+
+Check the archive against the release checksums before opening it. Extract into a fresh directory. Allow 5 GiB of free space. During the first launch, keep the launcher running while it downloads and verifies up to 900 MB of runtime files. No developer tools are needed for setup. Subsequent launches use the installed copy and local analysis works offline. Keep existing applications and libraries.
+
+Windows and Linux open a local tab in the default browser. Keep the private session link to yourself. On Linux install a browser with `xdg-open` available for automatic launch. The macOS version opens its own window. See [the Russian guide](STUDIO-NEXT.md) and [the SDK](EXTENSIONS.md).
+
+### Previous Studio RC 1 installer
 
 [Download Studio setup for macOS (ZIP)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-rc.1/ReverseMaxxing-Studio-macOS-arm64-Setup.zip) · [Installation instructions and checksums](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-rc.1)
 
@@ -34,17 +50,19 @@ Apple has not notarized this release. Keep existing applications and project lib
 | Windows PowerShell | `Get-FileHash .\ReverseMaxxing-Windows-x64.zip -Algorithm SHA256` and compare with the matching sidecar |
 | Linux | `sha256sum -c ReverseMaxxing-Linux-x64.zip.sha256` |
 
-**Studio.** Compare the output of `shasum -a 256 ReverseMaxxing-Studio-macOS-arm64-Setup.zip` with the checksum on the [Studio release page](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-rc.1). Once setup finishes, check `codesign --verify --deep --strict ReverseMaxxing.app` from the folder containing the assembled application. Local signatures do not verify publisher identity. The Apple Silicon Reader has an ad hoc signature. Windows, Linux and Intel Mac Reader builds are unsigned.
+**Studio Next.** Use the corresponding filename with the same SHA-256 command as above and compare it with the matching line in the [Studio Next checksums](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/SHA256SUMS.txt).
+
+**Previous Studio RC 1.** Compare the output of `shasum -a 256 ReverseMaxxing-Studio-macOS-arm64-Setup.zip` with the checksum on the [Studio release page](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-rc.1). Once setup finishes, check `codesign --verify --deep --strict ReverseMaxxing.app` from the folder containing the assembled application. Local signatures do not verify publisher identity. The Apple Silicon Reader has an ad hoc signature. Windows, Linux and Intel Mac Reader builds are unsigned.
 
 ## Open and quit
 
 - **Reader** — launch `ReverseMaxxing.exe` on Windows or `./ReverseMaxxing` in a terminal in the extracted folder on Mac or Linux. If an extractor lost the executable bit, use `chmod u+x ReverseMaxxing`. Select **Choose file** to inspect a binary or **Explore the map** to open the sample. Save edited projects explicitly. See [Reader sessions, progress and recovery](PLATFORMS.md) for details.
-- **Studio** — after [setup](#studio-setup), open `ReverseMaxxing.app`. Start with a new library or [copy an earlier one](MIGRATION.md). Choose **Museum tickets → admission → Compare C**. Save any edited documents, then use ⌘Q.
+- **Studio Next** — use the [launcher for your platform](#studio-setup). Choose **Museum tickets → admission → Graph → CFG**. Save your edits, then use **Quit Studio** on Windows or Linux, or ⌘Q on the Mac. For Mac libraries see [migration](MIGRATION.md).
 - **Contributors** — unpack `ReverseMaxxing-source.zip` for the full project or `ReverseMaxxing-Reader-source.zip` for the standalone Reader. See [building](BUILD.md), [tests](TESTING.md) and [release scope](RELEASE.md). The two Studio build kits are separate local inputs.
 
 ## По-русски
 
-[Скачайте установщик Studio](#studio-setup) для Mac с Apple Silicon и macOS 14 или новее. Установите Apple Command Line Tools. Сверьте контрольную сумму ZIP на [странице выпуска Studio](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-rc.1) и распакуйте архив в новую папку. В распакованной папке выполните `bash Install.command`. Потребуется 5 ГиБ свободного места и около 887 МБ загрузок. Готовое приложение появится в `~/Applications/ReverseMaxxing Studio 2.0.0 RC 1/`. Установщик один раз скачает зависимости напрямую у поставщиков и соберёт приложение на вашем Mac. Нотариального заверения Apple нет. Оставьте защиту системы включённой.
+[Скачайте Studio Next для вашей платформы](#studio-setup), сверьте SHA-256 и распакуйте архив в новую папку. Откройте приложение или исполняемый файл из таблицы. На первом запуске понадобится до 900 МБ трафика и около 5 ГиБ свободного места. Для установки инструменты разработчика не требуются. После установки можно работать без сети. В Windows и Linux завершайте сеанс кнопкой **Закрыть Studio**. [Руководство по сборке 20](STUDIO-NEXT.md).
 
 Скачайте [Reader для вашей системы](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/v2.0.0-rc.1) и проверьте [контрольную сумму](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.1/SHA256SUMS). Распакуйте ZIP в новую папку. В Windows запустите `ReverseMaxxing.exe`, в macOS и Linux — `./ReverseMaxxing` из этой папки. Для работы без установки откройте [демо](demo/index.html) из распакованной папки и переключите язык кнопкой **RU**. Для знакомства с приложением на Mac выберите в Studio пример с билетами. При переходе на новую версию сначала прочитайте [инструкцию по переносу и возврату](MIGRATION.md). Для Windows, Linux и Mac есть отдельный [Reader](PLATFORMS.md). В таблице выше указаны проверенные платформы и ограничения. Оставьте защиту системы включённой.
 

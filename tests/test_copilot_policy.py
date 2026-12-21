@@ -215,6 +215,38 @@ class Policy(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 await api.mac_ai.codex_answer("auto","","")
 
+    async def test_function_structure_requires_explicit_review_and_is_bounded(self):
+        card = example_card()
+        card.update(type_info={"types":[{"name":"Ticket","kind":"struct","debug":"DWARF",
+                        "members":[{"offset":i,"name":"amount","ref":1,"hidden":"private-meta"} for i in range(10)]},
+                       {"name":"int","kind":"scalar"}],
+                       "variables":[{"role":"parameter","name":"order","ref":0,"source":"imported"}]},
+                    cfg={"nodes":[{"id":str(i),"instructions":["unrelated bytes"]} for i in range(3)],
+                         "edges":[{"source":"0","target":"1"},{"source":"0","target":"2"}]})
+        self.api.store.cache(self.digest, self.card_key, card)
+        guide = await self.client.post("chat", json=self.body(locale="en", message="Types and decisions"))
+        self.assertIn("Ticket", guide.json()["answer"])
+        self.assertIn("3 / 2 / 1", guide.json()["answer"])
+        self.api.store.save_setting("copilot", CLOUD)
+        await self.change(0,False)
+        body = self.body(CLOUD, consent=False, locale="en", privacy_revision=1)
+        initial = (await self.client.post("preview", json=body)).json()
+        self.assertNotIn("Ticket",initial["prompt"])
+        body["include_structure"] = True
+        refused = await self.client.post("chat", json=dict(body,consent=True,approval_id=initial["approval_id"]))
+        self.assertEqual(refused.status_code,409)
+        pending = (await self.client.post("preview", json=body)).json()
+        summary = json.loads(pending["prompt"])["function"]["structure"]
+        self.assertTrue(summary["partial"])
+        self.assertEqual(len(summary["records"][0]["members"]), 8)
+        self.assertEqual(summary["signature"][0]["type"], "Ticket")
+        self.assertNotIn("private-meta",pending["prompt"])
+        self.assertNotIn("unrelated bytes",pending["prompt"])
+        with patch.object(self.api.mac_ai,"codex_answer",return_value="See [L4]") as send:
+            reply = await self.client.post("chat",json=dict(body,consent=True,approval_id=pending["approval_id"]))
+            self.assertEqual(reply.status_code,200,reply.text)
+            self.assertEqual(send.await_args.args[2],pending["prompt"])
+
     async def test_function_review_is_exact_private_and_single_use(self):
         self.api.store.save_setting("copilot", CLOUD)
         body = self.body(CLOUD, consent=False, message="Look at " + "/".join(("", "Users", "classroom", "Documents", "private.txt")),

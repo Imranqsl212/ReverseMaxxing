@@ -2,7 +2,9 @@
 import asyncio
 from collections import deque
 import hashlib
+import os
 import re
+import sys
 from typing import Literal
 from urllib.parse import urlsplit
 
@@ -23,6 +25,7 @@ class Provider(Model):
 
 
 class ChatRequest(Model):
+    include_structure: StrictBool = False
     include_notes: StrictBool = False
     include_listing: StrictBool = False
     approval_id: str | None = Field(None, pattern=r"^[a-f0-9]{32}$")
@@ -77,6 +80,51 @@ def _label(value, limit=100):
         return ""
     clean = re.sub(r"[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]", " ", value)
     return " ".join(clean.split())[:limit]
+
+
+def structure_summary(detail):
+    """Selected function only. Never traverse unrelated symbols or include raw block text."""
+    info = detail.get("type_info") or {}
+    types = info.get("types") or []
+    variables = info.get("variables") or []
+    graph = detail.get("cfg") or {}
+    blocks, edges = graph.get("nodes", []), graph.get("edges", [])
+    outgoing = {}
+    for edge in edges:
+        outgoing.setdefault(edge.get("source"), set()).add(edge.get("target"))
+    result = dict(blocks=len(blocks), edges=len(edges),
+                  decisions=sum(len(targets) > 1 for targets in outgoing.values()),
+                  signature=[], records=[], partial=bool(info.get("partial")))
+
+    def typename(ref):
+        if type(ref) is int and 0 <= ref < len(types):
+            return _label(types[ref].get("name"), 64) or "?"
+        return "?"
+
+    for var in variables:
+        if var.get("role") not in ("return", "parameter"):
+            continue
+        if len(result["signature"]) == 24:
+            result["partial"] = True
+            break
+        origin = var.get("source")
+        result["signature"].append(dict(role=var["role"], name=_label(var.get("name"), 48),
+                                        type=typename(var.get("ref")), source=origin if origin in
+                                        ("analysis","user","imported","inferred") else "unknown"))
+    for item in types:
+        if item.get("kind") not in ("struct", "union"):
+            continue
+        if len(result["records"]) == 4:
+            result["partial"] = True
+            break
+        fields = item.get("members") or []
+        result["partial"] |= len(fields) > 8
+        result["records"].append(dict(name=_label(item.get("name"), 64), kind=item["kind"],
+            debug=item.get("debug") if item.get("debug") in ("DWARF","PDB") else None,
+            members=[dict(name=_label(m.get("name"), 48), type=typename(m.get("ref")),
+                          offset=m.get("offset") if type(m.get("offset")) is int else None)
+                     for m in fields[:8]]))
+    return result
 
 
 def address_of(value):
@@ -388,6 +436,21 @@ def offline_help(config, request, detail):
     if type(size) is int and size >= 0:
         intro.append(tr(f"Function size · {size} B", f"Размер тела функции · {size} Б"))
     parts = ["\n".join(intro)]
+    if request.message == tr("Types and decisions", "Типы и ветвления"):
+        info = structure_summary(detail)
+        parts.append(tr("Blocks / edges / decision points", "Блоки / переходы / ветвления") +
+                     f" · {info['blocks']} / {info['edges']} / {info['decisions']}" if info["blocks"]
+                     else tr("No block graph available.", "Граф блоков недоступен."))
+        for value in info["signature"]:
+            role = tr("Return", "Результат") if value["role"] == "return" else tr("Parameter", "Параметр")
+            origin = {"imported":"импорт", "user":"пользователь", "analysis":"анализ", "inferred":"гипотеза"}
+            parts.append(f"{role} · {value['type']} {value['name']} · " +
+                         tr(value["source"],origin.get(value["source"],"неизвестно")))
+        for row in info["records"]:
+            parts.append(f"{row['kind']} {row['name']} · " + (row["debug"] or tr("unknown origin","источник неизвестен")) +
+                         "".join(f"\n+{m['offset']}  {m['type']} {m['name']}" for m in row["members"]))
+        if not info["signature"] or info["partial"]:
+            parts.append(tr("Type information is incomplete.", "Данные о типах неполны."))
     if request.message not in (tr("What functions does it call?", "Какие функции она вызывает?"), tr("What inputs does it take?", "Какие данные она принимает?")):
         notes = _reading_notes(detail, proof, request.locale)
         if notes:
@@ -515,7 +578,27 @@ async def program_help(graph, kind, message, focus, progress, locale="ru"):
     return "\n".join(lines), refs, {"indexed":total,"links":links,"in_turn":0,"local":True,"evidence":proof}
 
 
+class _SessionKeys:
+    """Desktop browser host keeps keys in memory only until the process exits."""
+    def __init__(self):
+        self.keys = {}
+
+    def get_password(self, service, account):
+        return self.keys.get((service, account))
+
+    def set_password(self, service, account, value):
+        self.keys[service, account] = value
+
+    def delete_password(self, service, account):
+        self.keys.pop((service, account), None)
+
+
+_session_keys = _SessionKeys()
+
+
 def vault():
+    if sys.platform != "darwin" or os.environ.get("RMX_BROWSER_STUDIO") == "1":
+        return _session_keys
     from keyring.backends.macOS import Keyring
     return Keyring()
 

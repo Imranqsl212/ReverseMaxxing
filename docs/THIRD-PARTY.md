@@ -1,10 +1,18 @@
-# Components and provenance · ReverseMaxxing 2.0.0 RC 1
+# Components and provenance · ReverseMaxxing
 
 [Русский раздел](#проверка-компонентов-на-mac) · [Project notices](../NOTICE.md) · [Build instructions](BUILD.md) · [Reader guide](PLATFORMS.md)
 
 The [MIT license](../LICENSE) covers the owner's contributions, including the authorized project-storage code adapted from 1.5. Third-party files keep their terms. Treat **Studio and its two input kits as local review artifacts**. The browser demo and Reader can be built without them. No model weights, provider keys or saved projects are required.
 
-## Studio setup for Apple Silicon
+## Studio Next launchers · build 20
+
+The [release archives](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-next.20) include the Studio core, examples, report SDK and the Go launcher. Each archive carries `GO-LICENSE.txt`, the original project notices, the MIT texts for React, React DOM and Scheduler in `licenses/` and the two font notices in `shared/fonts/`.
+
+On macOS the installer also includes the native UI and a locally compiled helper from the Ghidra 12.1.4 decompiler sources. Its archive carries `GHIDRA-LICENSE.txt`, `HELPER-NOTICE.txt` with the Bison parser exception and `GPL_3.html`. See the [build script](../port/decompiler.py) and [pinned helper digest](../tools/studio/build_next.py). Windows and Linux obtain their helper from the verified upstream Ghidra archive during setup.
+
+Java, Python, the complete Ghidra distribution, Python wheels and WebAssembly language runtimes are downloaded separately. See the [base download list](../tools/studio/downloads.json) and [Windows and Linux overrides](../tools/studio/platforms.json). The assembler writes the selected list to `Contents/Resources/licenses/studio-downloads.json`. The installed app and offline build kits remain local review artifacts.
+
+## Studio RC 1 setup for Apple Silicon
 
 The [public installer](../tools/studio/README.md) includes the native arm64 executable, the local service, the interface and the project examples. React, React DOM and Scheduler retain their MIT texts. The two WOFF2 subsets retain their OFL notices. The installer excludes the assembled Java, Python, Ghidra and WebAssembly trees, compiled Ghidra helper and both offline input kits. [Vendor URLs and SHA-256 values](../tools/studio/downloads.json) describe what is fetched separately during setup.
 

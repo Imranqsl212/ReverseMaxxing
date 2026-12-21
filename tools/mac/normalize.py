@@ -1,11 +1,13 @@
 """Make the embedded interpreter relocatable before signing a local copy."""
 import ast
 import csv
+import hashlib
 import io
 from pathlib import Path
 import subprocess
 import sys
 
+STANDALONE_LIBRARY = '341fde8a7ba1a0ad46549807d20b73769b43c04c516e8feb4d66a0d42c887dcc'
 EXCLUDED = ('__pycache__', '*.pyc', 'bin', '.lock', 'uv_cache.json', 'direct_url.json', '.DS_Store')
 
 
@@ -44,6 +46,12 @@ for _k, _v in build_time_vars.items():
         build_time_vars[_k] = _v.replace("/opt/reversemaxxing/python", _sys.base_prefix)
 ''')
     lib = runtime/'lib/libpython3.12.dylib'
+    if standalone:
+        # The pinned python-build-standalone library already uses @rpath.
+        # Reject even a slightly different binary before skipping developer tools.
+        if hashlib.sha256(lib.read_bytes()).hexdigest() != STANDALONE_LIBRARY:
+            raise ValueError('Unreviewed standalone Python dylib')
+        return
     install = '@rpath/'+lib.name
     current = subprocess.check_output(['/usr/bin/otool','-D',lib],text=True).splitlines()
     if current[-1] != install:

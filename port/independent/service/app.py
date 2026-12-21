@@ -1,6 +1,7 @@
-"""Single-user workspace API. Only the native host can bootstrap an API session."""
+"""Single-user workspace API. The local Studio host bootstraps the API session."""
 import asyncio
 from contextlib import asynccontextmanager
+import os
 import re
 import secrets
 import time
@@ -23,7 +24,7 @@ from .workspace import (AssemblyChange, WorkspaceViewChange, PipelineViewChange,
 
 ORIGINS = []
 MAX_UPLOAD = 128 * 1024 * 1024
-FUNCTION_SCHEMA_VERSION = "rmx-studio-v4"
+FUNCTION_SCHEMA_VERSION = "rmx-studio-v5"
 store = Store()
 tasks = {}
 subscribers: set[asyncio.Queue] = set()
@@ -110,14 +111,14 @@ editor.mount(app,api,ORIGINS,TOKEN)
 
 @api.get("/health")
 def health():
-    return {"version": "2.0.0", "channel": "RC 1", "build": 19, "status": "ok", "engine": "Ghidra 12.1.4"}
+    return {"version": "2.0.0", "channel": "Next", "build": 20, "status": "ok", "engine": "Ghidra 12.1.4"}
 
 
 @api.get("/engines")
 def component_report():
     result = components.report(debug_session.RES)
     from pathlib import Path
-    lldb = any(Path(folder, "usr/bin/lldb").is_file() for folder in (
+    lldb = os.environ.get("RMX_BROWSER_STUDIO") != "1" and any(Path(folder, "usr/bin/lldb").is_file() for folder in (
         "/Library/Developer/CommandLineTools","/Applications/Xcode.app/Contents/Developer"))
     result.append(dict(id="lldb",name="Apple LLDB",version="Command Line Tools" if lldb else None,
                        installed=lldb,available=lldb,bundled=False,

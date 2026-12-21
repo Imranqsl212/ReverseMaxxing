@@ -2,6 +2,40 @@
 
 [Russian Mac build notes](#сборка-reversemaxxing-200-rc-1-для-mac) · [Test commands](TESTING.md) · [Components](THIRD-PARTY.md)
 
+## Studio Next build 20
+
+See the [preview guide in Russian](STUDIO-NEXT.md) and the [report SDK](EXTENSIONS.md). This preview is separate from the published RC 1 archives. An Apple Silicon maintainer machine builds all three launchers. Use the locked Mac and editor inputs described below with the usual Mac build tools, Python 3.12 and Go 1.23 or later. Keep the uncompressed build directory including the parser notices in `build/cpp`. Choose fresh output directories each time.
+
+```sh
+python3.12 -IB tools/package_source.py --check
+bash port/rebuild.sh /path/to/ReverseMaxxing-macOS-inputs.zip --output build/next20 --headless
+(cd tools/studio/launcher && go test -count=1 ./...)
+python3.12 -IB tools/studio/build_next.py build/next20/ReverseMaxxing.app build/next-launchers
+python3.12 -IB tools/studio/check_next.py build/next-launchers
+```
+
+The builder verifies the signed input, staged service and UI, catalog and exact Mac helper digest. A compiler change may require reviewing and updating that digest. The generated launchers carry the application core, the platform-specific installer and the vendor manifest. Python, Java, editor engines, Ghidra and wheels come from the pinned vendor downloads. The Mac helper is already compiled. The Linux and Windows helpers come from the checked Ghidra archive. The builder does not publish anything.
+
+Extract the release archive on the target host. Run the launcher with `--install-root` pointing to a new, writable parent directory. `--cache` selects a platform-specific vendor cache. `--install-only` prints the resulting app path. Subsequent launches use the same version directory. Older versions and libraries are kept separately. For an offline test, supply all files in the cache. Test the second launch with a different, empty cache. The archive checker also accepts `--target linux-x86_64 --cache /path/to/linux-cache` or the equivalent for `windows-x86_64` and `macos-arm64`.
+
+```sh
+./ReverseMaxxing-Studio --install-root ./test-runtime --cache ./linux-cache --offline --self-check
+./ReverseMaxxing-Studio --install-root ./test-runtime --cache ./empty --offline --self-check
+```
+
+On Windows use `./ReverseMaxxing-Studio.exe` with the same options. On macOS the launcher is `ReverseMaxxing Studio.app/Contents/MacOS/ReverseMaxxing`. Its self-check exercises native windows and needs a graphical session. The browser self-check uses a temporary profile. It never prints a session URL. The separate `--headless` option on Windows and Linux prints a private link which should stay out of CI logs.
+
+To reproduce the DWARF and CFG check below, use a development machine with Clang, LLD, the browser tools and `RMX_BROWSER` configured. The test compiles a local fixture and reads it as data.
+
+```sh
+mkdir -p build/visit
+clang -target x86_64-linux-gnu -gdwarf-4 -g -fdebug-compilation-dir=. -O0 -c examples/visit.c -o build/visit/visit.o
+ld.lld --entry main -o build/visit/museum build/visit/visit.o
+node tools/desktop-ui.cjs build/next20/ReverseMaxxing.app/Contents/Resources build/visit/museum
+node tools/assistant-structure.cjs build/next20/ReverseMaxxing.app
+node --test tools/extensions.test.mjs tools/flow.test.mjs
+```
+
 ## Browser demo and site
 
 Open [the single HTML file](demo/index.html) from the extracted archive to use the demo. Use Node.js 22+ to verify the demo. Creating the site ZIP also needs Python 3.11+ on your path as `python3`. Run the commands from the project root. Choose a fresh destination each time.

@@ -24,7 +24,8 @@ async function run() {
     await page.addStyleTag({content:readFileSync(join(__dirname,'../port/interface.css'),'utf8')})
     await page.addStyleTag({content:read('app.css').replace(/@font-face\s*\{[^}]*\}/g,'')})
     await page.addStyleTag({content:read('studio.css')})
-    const moduleURL='data:text/javascript;base64,'+Buffer.from(read('studio.js')).toString('base64')
+    const moduleURLFor=source=>'data:text/javascript;base64,'+Buffer.from(source).toString('base64')
+    const moduleURL=moduleURLFor(read('studio.js').replace('./flow.js',moduleURLFor(read('flow.js'))))
     await page.evaluate(async url=>{
       const {mountStudio,unsavedNotes}=await import(url)
       const list=[{name:'admission',address:'0x1000',size:14},{name:'child_fare',address:'0x1100',size:8},{name:'main',address:'0x1200',size:32}]
@@ -89,7 +90,19 @@ async function run() {
         const first=fn.name==='admission'
         return {...fn,pseudocode:first?original:'int '+fn.name+'() { return 150; }',
           line_map:[{line:1,address:fn.address}],
-          instructions:[{address:fn.address,mnemonic:'ret',text:'ret',bytes:'c3'}],
+          cfg:first?{nodes:[{id:'a',address:'0x1000',end:'0x1000',instructions:[{address:'0x1000',text:'ret'}]},
+            {id:'b',address:'0x1001',end:'0x1001',instructions:[{address:'0x1001',text:'nop'}]},
+            {id:'c',address:'0x1002',end:'0x1002',instructions:[{address:'0x1002',text:'ret'}]}],
+            edges:[{source:'a',target:'b',label:'true'},{source:'a',target:'c',label:'false'},
+              {source:'b',target:'a',label:'flow'}]}:undefined,
+          type_info:{types:[{name:'Ticket',kind:'struct',size:16,debug:'DWARF',count:2,
+            members:[{name:'<b>fare</b>',offset:0,size:4,ref:1},{name:'next',offset:8,size:8,ref:2}]},
+            {name:'int',kind:'scalar',size:4},{name:'Ticket *',kind:'pointer',size:8,target:0}],
+            variables:[{role:'parameter',name:'person',ref:2,source:'imported'},
+              {role:'local',name:'price',ref:1,source:'inferred'}]},
+          instructions:[{address:fn.address,mnemonic:'ret',text:'ret',bytes:'c3'},
+            ...(first?[{address:'0x1001',mnemonic:'nop',text:'nop',bytes:'90'},
+              {address:'0x1002',mnemonic:'ret',text:'ret',bytes:'c3'}]:[])],
           operations:[{address:fn.address,opcode:'RETURN',text:'RETURN value'}],calls:first?['0x1100']:[],imports:[]}
       }
       const host=document.querySelector('main')
@@ -254,16 +267,53 @@ async function run() {
     assert.match(await text('.rms-listing'),/ret/)
     await click('В редактор')
     await click('Сохранить как…')
-    assert.deepEqual((await actions()).slice(-2),[['edit','museum.asm','ret'],['download','museum.asm','ret']])
+    assert.deepEqual((await actions()).slice(-2),[['edit','museum.asm','ret\nnop\nret'],['download','museum.asm','ret\nnop\nret']])
     await click('P-code')
     assert.match(await text('.rms-listing'),/RETURN/)
     await click('Graph')
     assert.match(await text('.rms-board'),/student/)
+    await click('CFG · 3')
+    assert.equal(await page.locator('.rms-flow-edge').count(),3)
+    assert.equal(await page.locator('.rms-flow-edge[data-loop=true]').count(),1)
+    await capture('flow')
+    const transform=()=>page.locator('.rms-flow-view > g').getAttribute('transform')
+    const initial=await transform()
+    await click('Увеличить')
+    assert.notEqual(await transform(),initial)
+    await click('Весь граф')
+    const beforePan=await transform()
+    const box=await page.locator('.rms-flow-view').boundingBox()
+    await page.mouse.move(box.x+4,box.y+4)
+    await page.mouse.down()
+    await page.mouse.move(box.x+24,box.y+24,{steps:4})
+    await page.mouse.up()
+    assert.notEqual(await transform(),beforePan)
+    await click('Весь граф')
+    await page.locator('.rms-flow-node[data-index="1"]').click()
+    assert.match(await text('.rms-flow-selection'),/0x1001/)
+    await page.getByLabel('Основной блок').selectOption('0')
+    await click('B3 · Нет')
+    assert.match(await text('.rms-flow-selection'),/0x1002/)
+    await click('Открыть в ASM')
+    assert.match(await text('.rms-listing-row.rms-highlight'),/0x1002/)
     await click('Info')
+    await click('Типы')
+    assert.match(await text('.rms-type-details'),/DWARF/)
+    assert.match(await text('.rms-type-details'),/\+0x8/)
+    assert.equal(await page.locator('.rms-types b').count(),0)
+    await capture('types')
+    await page.locator('.rms-type-members button').last().click()
+    assert.match(await text('.rms-type-details'),/Указывает на/)
+    await click('Предыдущий тип')
+    await page.locator('.rms-types input').fill('price')
+    assert.match(await text('.rms-type-variables'),/Предположение Ghidra/)
+    assert.equal(await page.locator('.rms-type-row').count(),1)
+    await click('Файл')
     assert.match(await text('.rms-info'),/ELF/)
     assert.match(await text('.rms-file-details'),/LIEF fixture/)
     assert.match(await text('.rms-file-details'),/2\.4056 бит/)
-    assert.equal(await page.locator('.rms-records').count(),5)
+    assert.equal(await page.locator('.rms-records:not([data-group=blocks])').count(),5)
+    assert.equal(await page.locator('.rms-records[data-group=blocks]').count(),1)
     assert.equal(await page.locator('.rms-records[data-group=profile]').count(),1)
     await page.locator('.rms-records[data-group=symbols] summary').click()
     const symbolQuery=page.getByLabel('Фильтр · Символы')

@@ -10,9 +10,17 @@
 
 ## Descargar Studio
 
-[![Descargar el instalador de Studio para macOS con Apple Silicon (ZIP)](assets/studio-setup.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-rc.1/ReverseMaxxing-Studio-macOS-arm64-Setup.zip)
+**Studio Next · Compilación 20** incluye un grafo interactivo de flujo de control, vistas de tipos y estructuras y una comparación de versiones con [informes personalizados](docs/EXTENSIONS.md).
 
-**macOS 14+ · Apple Silicon**. Instala primero las Apple Command Line Tools. El instalador descarga las dependencias una sola vez desde los servidores de sus proveedores y prepara Studio en tu Mac. Apple no ha notarizado esta versión. [Instrucciones de instalación y sumas de comprobación](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-rc.1)
+[![Descargar Studio Next para Windows x64 (ZIP)](assets/studio-next-windows-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-Studio-Next-windows-x86_64.zip) [![Descargar Studio Next para macOS Apple Silicon (ZIP)](assets/studio-next-macos-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-Studio-Next-macos-arm64.zip) [![Descargar Studio Next para Linux x64 (tar.gz)](assets/studio-next-linux-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-Studio-Next-linux-x86_64.tar.gz)
+
+[Notas de la versión](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-next.20) · [SHA-256](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/SHA256SUMS.txt) · [Código fuente de la compilación 20](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-source.zip)
+
+Extrae el archivo y ejecuta el programa de tu plataforma. La primera vez, Studio descarga y verifica hasta 900 MB de dependencias. Reserva 5 GiB de espacio libre. No necesitas herramientas de desarrollo. Después podrás analizar archivos sin conexión.
+
+- **Windows x64** · `ReverseMaxxing-Studio.exe` abre una pestaña local del navegador. Esta compilación experimental no está firmada y aún no se ha ejecutado en Windows.
+- **macOS 14+ · Apple Silicon** · `ReverseMaxxing Studio.app` abre una ventana nativa. La aplicación tiene una firma local y no cuenta con la certificación de Apple.
+- **Linux x64** · `./ReverseMaxxing-Studio` abre una pestaña local del navegador. El servicio se ha probado en Debian 12 con emulación x86-64.
 
 ## Descargar Reader
 
@@ -35,7 +43,7 @@ Abre una copia del ejecutable de Reader en el propio Reader. Selecciona una secc
 
 **Compilar Reader.** Instala Go 1.26.4 y Python 3.12 o posterior. Desde la raíz del proyecto, ejecuta `python3 portable/release_test.py` en macOS o Linux, o `python portable/release_test.py` en Windows. El ZIP se genera en `build/portable/`. Consulta las [pruebas para x64 y ARM64](docs/PLATFORMS.md).
 
-**Privacidad.** No compartas la dirección de sesión de Reader. Studio empieza en modo local. Antes de consultar un modelo, revisa el contenido y el destinatario. Un proyecto exportado puede incluir los archivos originales. [↗](PRIVACY.md)
+**Privacidad.** No compartas los enlaces de sesión de Reader ni de Studio. Studio empieza en modo local. Antes de consultar un modelo, revisa el contenido y el destinatario. Un proyecto exportado puede incluir los archivos originales. [↗](PRIVACY.md)
 
 <details>
 <summary><strong>Ejemplo adicional en el navegador · Pixel Lab</strong></summary>

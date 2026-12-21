@@ -5,6 +5,7 @@ One worker owns one newly launched child. Session state is temporary.
 The local library retains event types, timestamps and counters only.
 """
 import asyncio
+import os
 import sqlite3
 from typing import Literal
 
@@ -160,6 +161,8 @@ class Manager:
         return self.sessions[key]
 
     async def create(self, bid, *, editor=False):
+        if os.environ.get("RMX_BROWSER_STUDIO") == "1":
+            raise HTTPException(501, "LLDB requires the native macOS edition of Studio.")
         async with self.lock:
             if editor and self.editor in self.sessions:
                 await self.finish(self.editor)

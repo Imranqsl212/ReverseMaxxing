@@ -12,4 +12,6 @@ The illustrated landscape is generated from the project’s own [Pixel Lab palet
 
 Reader binaries built from this source include code from the Go toolchain. Its packaging script checks the matching license and includes it in the output archive. Build tools and external libraries must be obtained under their own terms. The [component guide](docs/THIRD-PARTY.md) lists requirements, version pins, artifact inventories and unresolved questions.
 
+Studio Next launchers include the Go runtime and copies of the React and font notices. The Apple Silicon launcher includes a compiled Ghidra decompiler helper, its Apache 2.0 license and parser notices. See the [component guide](docs/THIRD-PARTY.md#studio-next-launchers--build-20) for the per-platform contents.
+
 The public source does not contain the Studio app, its Python and Java runtimes, LIEF binaries, Ghidra distribution or WebAssembly editor kits. Do not redistribute evaluation bundles on the basis of this repository’s MIT license.

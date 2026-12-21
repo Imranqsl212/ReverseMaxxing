@@ -16,6 +16,12 @@ import tempfile
 
 
 _ROOT = Path(__file__).resolve().parent.parent
+# CPython does not search PATH for imported extension dependencies. Keep this
+# handle alive while JPype uses the C++ runtime shipped in the private JRE.
+_WINDOWS_DLLS = (
+    "import os; "
+    "_java_bin = os.add_dll_directory(os.path.join(os.environ['JAVA_HOME'], 'bin')); "
+)
 _START = (
     "import importlib,sys; "
     "sys.path[:0] = sys.argv[1:3]; "
@@ -77,6 +83,26 @@ def _classpath_path(path):
     return text.isascii() and os.pathsep not in text
 
 
+def _windows_classpath(path):
+    """Keep the ASCII spelling returned by Windows. resolve() expands it again."""
+    if _classpath_path(path):
+        return path
+    import ctypes
+    from ctypes import wintypes
+    short = ctypes.WinDLL("kernel32", use_last_error=True).GetShortPathNameW
+    short.argtypes = (wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD)
+    short.restype = wintypes.DWORD
+    text = os.fspath(path)
+    size = short(text, None, 0)
+    if 0 < size <= 32768:
+        buffer = ctypes.create_unicode_buffer(size)
+        if 0 < short(text, buffer, size) < size and _classpath_path(buffer.value):
+            return Path(buffer.value)
+    # NTFS may have 8.3 name generation disabled. Leave user data where it is.
+    raise RuntimeError("No ASCII path for the Java classpath. Restart Studio with "
+                       "--install-root pointing to a writable ASCII folder without semicolons.")
+
+
 def _runtime_paths(packages, env, work):
     """JPype requires ASCII for both JARs with Ghidra's system class loader.
 
@@ -86,6 +112,10 @@ def _runtime_paths(packages, env, work):
     """
     global _links
     ghidra = Path(env["GHIDRA_INSTALL_DIR"])
+    if os.name == "nt":
+        packages = _windows_classpath(packages)
+        env["GHIDRA_INSTALL_DIR"] = str(_windows_classpath(ghidra))
+        return packages
     if os.name != "posix" or all(map(_classpath_path, (packages, ghidra))):
         return packages
     # Ghidra writes to XDG_CACHE_HOME/ghidra. A link in that location
@@ -115,11 +145,16 @@ async def _start():
     ) if key in os.environ}
     env.update(HOME=work, TMPDIR=work, TEMP=work, TMP=work, XDG_CONFIG_HOME=work,
                XDG_CACHE_HOME=work, LANG="en_US.UTF-8")
+    startup = _START
+    if os.name == "nt":
+        startup = _WINDOWS_DLLS + startup
+        env.update(USERPROFILE=work, APPDATA=work, LOCALAPPDATA=work,
+                   PATHEXT=".COM;.EXE;.BAT;.CMD")
     try:
         packages = _runtime_paths(packages, env, work)
         _process = await asyncio.create_subprocess_exec(
-            sys.executable, "-IBS", "-X", "utf8", "-c", _START, str(_ROOT), str(packages),
-            __package__ + ".engine_worker", cwd=work, env=env, start_new_session=True,
+            sys.executable, "-IBS", "-X", "utf8", "-c", startup, str(_ROOT), str(packages),
+            __package__ + ".engine_worker", cwd=work, env=env, start_new_session=os.name == "posix",
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
         )

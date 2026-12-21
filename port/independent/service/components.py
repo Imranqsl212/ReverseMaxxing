@@ -12,6 +12,7 @@ from pathlib import Path, PurePosixPath
 import plistlib
 import re
 import stat
+import sys
 import threading
 from xml.parsers.expat import ExpatError
 
@@ -46,6 +47,7 @@ REQUIRED = {
             "assistant.css", "interface.js", "interface.css", "example.js", "shell.css", "editor.js",
             "editor.css", "worksheet.js", "playground.js", "playground.css", "pipeline.js", "pipeline.css",
             "playground-lab.js", "playground-lab.css", "review.js", "reading.js",
+            "flow.js", "extensions.js", "extensions.css", "release-diff.js",
             "arithmetic.js", "arithmetic.css", "debug.js", "debug.css", "findbytes.js",
             "runtime.js", "runtime-worker.js", "lessons.js", "form.svg", "mark.svg")) + tuple(
         "reversemaxxing/" + name + ".py" for name in (
@@ -53,9 +55,44 @@ REQUIRED = {
             "storage", "editor_runs", "workspace", "debug_session", "lesson_worker", "debug_compat",
             "__init__", "assembly", "config", "core15", "listing", "message_review", "models",
             "note_exchange", "pipeline_store", "program_worker", "project_io", "scripts",
-            "source_check", "study_sheet", "text_search")),
+            "source_check", "study_sheet", "text_search", "type_info")),
 }
 EXECUTABLES = {REQUIRED["ghidra"][1], REQUIRED["python"][0], REQUIRED["java"][0]}
+_MAC_REQUIRED = REQUIRED.copy()
+_DESKTOP = None
+
+
+def configure_desktop(target, resources):
+    """Select the same required files in the installer and in its local server.
+
+    Keep macOS as the default for the existing bundle exporter, including
+    cross-platform audit tests that intentionally inspect an Apple bundle.
+    """
+    global _DESKTOP
+    if target not in ("windows-x86_64", "linux-x86_64"):
+        raise ValueError("Unsupported Studio desktop target")
+    if not Path(resources).is_dir():
+        raise ValueError("Expected a Studio resources directory")
+    _DESKTOP = target
+    windows = target == "windows-x86_64"
+    REQUIRED.update(_MAC_REQUIRED)
+    helper = "win_x86_64/decompile.exe" if windows else "linux_x86_64/decompile"
+    REQUIRED["ghidra"] = (_GHIDRA + "application.properties", _DECOMPILER + "os/" + helper,
+                          *REQUIRED["ghidra"][2:])
+    jpype = "_jpype.cp312-win_amd64.pyd" if windows else "_jpype.cpython-312-x86_64-linux-gnu.so"
+    REQUIRED["pyghidra"] = ("packages/pyghidra/__init__.py", "packages/" + jpype)
+    REQUIRED["lief"] = ("packages/lief/_lief.pyd" if windows else "packages/lief/_lief.so",
+                        "packages/lief/__init__.py")
+    REQUIRED["java"] = ("jre/bin/java.exe" if windows else "jre/bin/java", "jre/release",
+                        "jre/lib/modules", "jre/bin/server/jvm.dll" if windows else "jre/lib/server/libjvm.so")
+    REQUIRED["python"] = (("python/python.exe", "python/python312.dll", "python/Lib/encodings/__init__.py")
+                          if windows else ("python/bin/python3.12", "python/lib/libpython3.12.so.1.0",
+                                           "python/lib/python3.12/encodings/__init__.py"))
+    REQUIRED["studio"] += ("desktop.py", "web/desktop.js")
+    EXECUTABLES.clear()
+    EXECUTABLES.update((REQUIRED["ghidra"][1], REQUIRED["python"][0], REQUIRED["java"][0]))
+
+
 DESCRIPTIONS = {
     "ghidra": ("Ghidra", ["decompile", "functions", "p-code", "parameters", "xref", "cfg", "High P-code", "local symbols"]),
     "pyghidra": ("PyGhidra", ["JVM", "Ghidra API"]),
@@ -101,6 +138,9 @@ def application(root):
 
 def _version(root, key):
     paths = REQUIRED[key]
+    if key == "python" and _DESKTOP:
+        # The desktop entry point runs under the interpreter in this tree.
+        return ".".join(map(str, sys.version_info[:3]))
     if key == "studio":
         return application(root)["version"]
     if key in ("pyghidra", "lief"):
@@ -143,7 +183,7 @@ def _present(root, name):
             return False
         info = path.lstat()
         return (stat.S_ISREG(info.st_mode) and info.st_size > 0
-                and (name not in EXECUTABLES or bool(info.st_mode & 0o111)))
+                and (name not in EXECUTABLES or _DESKTOP == "windows-x86_64" or bool(info.st_mode & 0o111)))
     except (OSError, RuntimeError):
         return False
 
@@ -183,8 +223,53 @@ def _raise(error):
     raise error
 
 
+def _windows_files(root, expected):
+    """The Windows release contains regular files and no reparse points.
+
+    Windows has no fwalk or POSIX execute bits. Use a canonical kind for the
+    three designated launchers on both the builder and the installed host.
+    """
+    root = Path(root).resolve(strict=True)
+    files = {}
+    folders = [root]
+    while folders:
+        folder = folders.pop()
+        if folder.resolve(strict=True) != folder:
+            raise ValueError("Unexpected link in desktop runtime")
+        for path in folder.iterdir():
+            name = path.relative_to(root).as_posix()
+            if not _relative(name) or ":" in name:
+                raise ValueError("Invalid desktop file name")
+            info = path.lstat()
+            if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+                raise ValueError("Unexpected link in desktop runtime")
+            if stat.S_ISDIR(info.st_mode):
+                folders.append(path)
+                continue
+            if name == MANIFEST:
+                continue
+            if expected is not None and name not in expected:
+                files[name] = {}
+                continue
+            if not stat.S_ISREG(info.st_mode) or path.resolve(strict=True) != path:
+                raise ValueError("Unsupported file in desktop runtime")
+            with path.open("rb") as source:
+                before = os.fstat(source.fileno())
+                if not stat.S_ISREG(before.st_mode) or not os.path.samestat(info, before):
+                    raise ValueError("Desktop file changed before scan")
+                digest = hashlib.file_digest(source, "sha256").hexdigest()
+                after = os.fstat(source.fileno())
+                if before.st_size != after.st_size or before.st_mtime_ns != after.st_mtime_ns:
+                    raise ValueError("Desktop file changed during scan")
+            files[name] = dict(kind="executable" if name in EXECUTABLES else "file",
+                               size=after.st_size, sha256=digest)
+    return files
+
+
 def scan(root, expected=None):
     """Inventory files and relative links. Do not follow links or open unexpected devices."""
+    if _DESKTOP == "windows-x86_64":
+        return _windows_files(root, expected)
     files, links = {}, {}
     for folder, dirs, names, fd in os.fwalk(root, follow_symlinks=False, onerror=_raise):
         # fwalk reports links to directories among dirs even with follow_symlinks=False.

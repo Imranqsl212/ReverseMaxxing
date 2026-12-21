@@ -6,6 +6,14 @@
 
 [Website and challenge privacy](docs/site/PRIVACY.md) covers hosting requests and the shared challenge URL.
 
+### Studio Next preview
+
+Windows and Linux use a browser on the same computer. The browser can keep history and a temporary session in the open tab. Choose **Quit Studio** to stop the local service. API keys for this mode stay in server memory until the session ends. Report extensions are JSON definitions. Comparison exports contain file names, hashes, symbols and locations. The optional model context can include type names, fields and branch counts. Check the request preview before sending it. First launch downloads runtime files from the vendors listed in the Studio download manifests.
+
+### Предпросмотр Studio Next
+
+В Windows и Linux Studio открывается в браузере на том же компьютере. Браузер может сохранять историю посещений и временный сеанс во вкладке. Кнопка **Закрыть Studio** останавливает локальную службу. Ключ API хранится в её памяти до конца сеанса. Расширения отчётов хранятся в виде JSON. В экспорт сравнения входят имена файлов, хеши, символы и адреса. Имена типов, поля и число ветвлений попадают в запрос к модели по выбору. Проверьте запрос перед отправкой. При первом запуске Studio загружает компоненты с сайтов поставщиков.
+
 ## Where data goes
 
 | Edition | What runs | What remains |

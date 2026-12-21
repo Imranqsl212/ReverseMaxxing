@@ -1,5 +1,12 @@
 # Changes
 
+## [Studio Next · build 20](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-next.20)
+
+- [Download Studio](docs/DOWNLOADS.md#studio-setup) for macOS on Apple Silicon, Windows x64 or Linux x86-64. Windows and Linux use a local browser tab. The launchers download and verify the runtime on first use. No developer tools are required for setup.
+- Navigate basic blocks in **Graph → CFG** and inspect parameters, structures, field offsets and type provenance in **Info → Types**.
+- [Compare two builds and create a report](docs/EXTENSIONS.md) with the JSON report SDK. Review optional type and branch context before sending a function question to a model.
+- The Windows launcher is experimental. Linux service tests ran under x86-64 emulation. Reader stays on build 19.
+
 ## [Studio 2.0.0 RC 1 · build 19](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-rc.1)
 
 - [Install Studio](docs/DOWNLOADS.md#studio-setup) on macOS 14+ with Apple Silicon and Apple Command Line Tools. The setup ZIP includes the native interface. The installer retrieves 55 pinned files directly from their providers, checks file sizes and SHA-256, and assembles a separate application on the Mac.

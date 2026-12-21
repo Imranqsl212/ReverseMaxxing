@@ -79,7 +79,9 @@ button,.btn,.link {font-weight:520}
 .studio span span {margin-left:auto}
 .studio svg {width:16px}
 .studio a:hover :is(span span,svg) {color:var(--accent)}
-.hero__note {font-size:.92rem;color:var(--muted);margin-top:16px;max-width:48ch}
+.hero__note {font-size:.92rem;color:var(--muted);margin-top:8px;max-width:48ch}
+.hero__note .link {display:flex}
+.hero__note svg {width:17px;height:17px}
 #pixel-lab .story>.link {margin-top:22px}
 .hero .wrap,#pixel-lab .wrap,#map .wrap,#challenge .wrap,.closing__cta {
   display:grid;grid-template-columns:43fr 57fr;gap:clamp(36px,4.35vw,64px);align-items:center
@@ -185,6 +187,8 @@ video:focus,video:focus-within {outline:3px solid var(--accent);outline-offset:4
 .downloads__platform .btn {justify-content:space-between;min-width:0;padding:11px 16px;font-size:.9375rem}
 .downloads__platform svg {color:var(--accent);width:18px;height:18px}
 .downloads__platform .studio-installer {grid-column:span 2}
+.downloads__platform p {grid-column:1/-1;color:var(--muted);font-size:.875rem}
+#setup-windows {color:#fed1a5}
 .downloads__links {display:flex;flex-wrap:wrap;gap:0 24px;margin-top:12px;font-size:.9375rem}
 .install {align-items:baseline}
 .install h3 {grid-column:1/span 4}

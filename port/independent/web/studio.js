@@ -1,3 +1,4 @@
+import {buildFlow,showFlow,showTypes} from './flow.js'
 const uiText=(en,ru)=>globalThis.document?.documentElement?.lang==='en'?en:ru
 // SPDX-License-Identifier: MIT
 // Local, read-only program viewer. Imported names, listings and labels are text.
@@ -74,6 +75,7 @@ function rows(container,entries,render,step=220) {
   append()
 }
 
+const inspectionUI={uiText,div,el,span,button,rows,byteSize}
 const tabNames=['Source','ASM','P-code','Graph','Sections','Strings','Bytes','Search','Info']
 const defaultDock=()=>({order:[...tabNames],hidden:[],pinned:null,position:'right',split:42,rail:true})
 const validTabs=values=>Array.isArray(values)&&values.length<=tabNames.length&&
@@ -2138,6 +2140,7 @@ export function mountStudio(host,ctx) {
     drawStatus()
   }
   function stopPanel(target) {
+    target.querySelector('.rms-board')?.stopFlow?.()
     const slot={Bytes:'bytes',Strings:'strings',Search:'lookup',Graph:'callers'}[target.getAttribute('aria-label')]
     if(slot)requests.get(slot)?.abort()
     target.removeAttribute('aria-label')
@@ -2483,18 +2486,21 @@ export function mountStudio(host,ctx) {
   function graph(panel){
     const calls=Array.from(new Set(items(detail.calls)))
     const imports=Array.from(new Set(items(detail.imports)))
-    const blocks=items(detail.blocks)
+    const model=buildFlow(detail)
+    const blocks=model.nodes
     const body=div('graph')
     const board=div('board')
     const toolbar=div('switch')
     const direct=button('button',uiText("Calls · ",'Вызовы · ')+calls.length,drawCalls)
-    const flow=button('button',uiText("Blocks · ",'Блоки · ')+blocks.length,()=>drawFlow(0))
+    const flow=button('button','CFG · '+blocks.length,drawFlow)
+    flow.title=uiText("Control flow graph",'Граф потока управления')
     flow.disabled=!blocks.length
     const incoming=button('button',uiText("Called by",'Кто вызывает'),drawCallers)
     toolbar.append(direct,incoming,flow)
     body.append(toolbar,board)
     panel.append(body)
     async function drawCallers(){
+      board.stopFlow?.()
       const signal=request('callers')
       pressed(incoming,true)
       pressed(direct,false)
@@ -2517,6 +2523,7 @@ export function mountStudio(host,ctx) {
       }catch(e){if(!signal.aborted)board.replaceChildren(empty(uiText("Graph unavailable",'Граф недоступен'),e.message,drawCallers))}
     }
     function drawCalls(){
+      board.stopFlow?.()
       requests.get('callers')?.abort()
       pressed(incoming,false)
       pressed(direct,true)
@@ -2535,50 +2542,19 @@ export function mountStudio(host,ctx) {
       },80)
       if(!calls.length&&!imports.length)links.append(div('muted',uiText("No direct calls recorded.",'Прямые вызовы не записаны.')))
     }
-    function drawFlow(index) {
+    function drawFlow(){
       requests.get('callers')?.abort()
+      board.stopFlow?.()
       pressed(incoming,false)
       pressed(direct,false)
       pressed(flow,true)
       board.replaceChildren()
-      const chooser=el('select','input')
-      chooser.setAttribute('aria-label',uiText("Main block",'Основной блок'))
-      const positions=new Map()
-      blocks.forEach((block,i)=>{
-        const option=el('option',null,number(i+1)+' · '+block.address)
-        option.value=i
-        chooser.append(option)
-        positions.set(addressKey(block.address),i)
-      })
-      chooser.value=index
-      chooser.onchange=()=>drawFlow(Number(chooser.value))
-      const current=blocks[index]
-      const info=div('origin',chooser,span('address',current.address+' — '+current.end))
-      const links=div('links')
-      const targets=items(current.successors)
-      board.append(info,links)
-      rows(links,targets,address=>{
-        const i=positions.get(addressKey(address))
-        const title=i===undefined?uiText("Outside the list",'За пределами списка'):uiText("Block ",'Блок ')+number(i+1)
-        const item=button('target',title,()=>drawFlow(i))
-        item.disabled=i===undefined
-        item.append(span('address',address))
-        return div('link-row',icon('chevron'),item)
-      },80)
-      if(!targets.length)links.append(div('muted',uiText("No recorded branches.",'Нет записанных переходов.')))
-      const start=addressKey(current.address),end=addressKey(current.end)
-      if(!start||!end)return
-      const code=items(detail.instructions).filter(row=>{
-        const key=addressKey(row.address)
-        return key&&BigInt(key)>=BigInt(start)&&BigInt(key)<=BigInt(end)
-      })
-      if(code.length){
-        const list=div('block-list')
-        board.append(list)
-        rows(list,code,row=>div('block-line',span('address',row.address),span('operands',row.text)))
-      }
+      board.stopFlow=showFlow(board,model,address=>{
+        lineTarget=addressKey(address)
+        switchTab('ASM')
+      },inspectionUI)
     }
-    if(!calls.length&&blocks.length)drawFlow(0)
+    if(!calls.length&&blocks.length)drawFlow()
     else drawCalls()
   }
 
@@ -2725,6 +2701,21 @@ export function mountStudio(host,ctx) {
         render()
       }
       info.append(group)
+    }
+    if(detail){
+      const types=div('types-panel')
+      const fileButton=button('button',uiText('File','Файл'),()=>toggle(false))
+      const typesButton=button('button',uiText('Types','Типы'),()=>toggle(true))
+      const current=detail
+      function toggle(on){
+        pressed(fileButton,!on)
+        pressed(typesButton,on)
+        info.hidden=on
+        types.hidden=!on
+        if(on&&!types.childElementCount)showTypes(types,current,inspectionUI)
+      }
+      toggle(false)
+      panel.append(div('type-switch',fileButton,typesButton),types)
     }
     panel.append(info)
   }

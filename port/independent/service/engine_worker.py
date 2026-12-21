@@ -13,6 +13,7 @@ import tempfile
 
 from .program_worker import read_program_part
 from .listing import search_listing
+from .type_info import describe_types
 
 
 _LIMIT = 128 << 20
@@ -418,8 +419,15 @@ class Document:
         if fn is None:
             raise InvalidDocument("No function begins at this address.")
         listing, operations, clipped, locations, refs = _listing(self.program, fn)
+        type_info = None
+
+        def describe(high):
+            nonlocal type_info
+            type_info = describe_types(fn, high)
+            return _source_details(high, listing, locations)
+
         code = read_program_part(self.program, self.decompiler, [key], True, line_map=True,
-                                 describe=lambda high:_source_details(high, listing, locations))[0]
+                                 describe=describe)[0]
         edges = self.guide([key], False)[0]
         try:
             blocks, partial = _blocks(self.program, fn.getBody())
@@ -434,6 +442,7 @@ class Document:
             "high_operations": code.get("high_operations", []), "locals": code.get("locals", []),
             "profile_clipped": bool(code.get("profile_clipped")), "high_available": bool(code.get("high_available")),
             "cfg": code.get("cfg", {"nodes":[], "edges":[]}),
+            "type_info": type_info or describe_types(fn, None),
             "line_map": code.get("line_map", []), "skipped_lines": code.get("skipped_lines", 0),
             "calling_convention": _label(fn.getCallingConventionName() or ""),
             "language": _label(self.program.getLanguageID()),

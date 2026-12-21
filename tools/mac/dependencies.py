@@ -115,7 +115,7 @@ def assert_sources(files):
               **{"web/" + p.name: p for p in (port / "independent/web").iterdir()
                  if p.suffix in (".js", ".css", ".html") and p.name not in ("react.js", "runtime-worker.js")},
               **{"reversemaxxing/" + name: port / name for name in ("program.py", "program_worker.py", "mac_ai.py")},
-              **{name: port / name for name in ("server.py", "library.py", "migrate.py", "bridge.js")},
+              **{name: port / name for name in ("server.py", "library.py", "migrate.py", "bridge.js", "desktop.py")},
               **{"web/" + name: port / name for name in
                  ("mark.svg", "interface.js", "example.js", "interface.css", "shell.css", "guide.css", "assistant.css")},
               **{"web/fonts/" + p.name: p for p in (ROOT / "shared/fonts").iterdir() if p.is_file()},
@@ -142,11 +142,16 @@ def dependency_rows(resources, build, files):
     for key, version in {"ghidra": "12.1.4", "python": "3.12.15", "java": "21.0.12.1"}.items():
         if installed[key]["version"] != version:
             raise ValueError("Unexpected runtime version: " + key)
-    rows = installed_python(resources, pins(ROOT / "port/requirements.txt"))
+    expected = pins(ROOT / "port/requirements.txt")
+    python_notice = "python/lib/python3.12/LICENSE.txt"
+    if (resources / "python/python.exe").is_file():
+        expected["colorama"] = "0.4.6"
+        python_notice = "python/LICENSE.txt"
+    rows = installed_python(resources, expected)
     for key, name, license_name, notice, origin in (
             ("ghidra", "Ghidra", "Apache-2.0 + component notices", "engines/ghidra/LICENSE", "application.properties"),
             ("java", "Java", "GPL-2.0 + Classpath Exception", "jre/legal/java.base/LICENSE", "jre/release"),
-            ("python", "CPython", "PSF + component notices", "python/lib/python3.12/LICENSE.txt", "CPython sysconfig"),
+            ("python", "CPython", "PSF + component notices", python_notice, "CPython runtime"),
             ("wasi", "Runno WASI", "MIT", "licenses/editor/runno-LICENSE", "editor.lock.json")):
         row = installed[key]
         rows.append((name, row["version"], license_name, row["path"], notice, origin))

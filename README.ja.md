@@ -10,9 +10,17 @@
 
 ## Studio をダウンロード
 
-[![macOS 用の Studio インストーラをダウンロード（Apple Silicon、ZIP）](assets/studio-setup.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-rc.1/ReverseMaxxing-Studio-macOS-arm64-Setup.zip)
+**Studio Next · ビルド 20** では、制御フローグラフを操作し、型や構造体のフィールドを確認できます。2 つのビルドを比較して[独自のレポート](docs/EXTENSIONS.md)も作成できます。
 
-**macOS 14 以降 · Apple Silicon**。先に Apple Command Line Tools をインストールしてください。セットアップ時に依存ファイルを各提供元から一度だけダウンロードし、Mac 上で Studio を構築します。このリリースは Apple の公証を受けていません。 [インストール手順とチェックサム](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-rc.1)
+[![Windows x64 用 Studio Next をダウンロード（ZIP）](assets/studio-next-windows-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-Studio-Next-windows-x86_64.zip) [![macOS Apple Silicon 用 Studio Next をダウンロード（ZIP）](assets/studio-next-macos-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-Studio-Next-macos-arm64.zip) [![Linux x64 用 Studio Next をダウンロード（tar.gz）](assets/studio-next-linux-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-Studio-Next-linux-x86_64.tar.gz)
+
+[リリースノート](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-next.20) · [SHA-256](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/SHA256SUMS.txt) · [ビルド 20 のソースコード](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-source.zip)
+
+アーカイブを展開し、お使いの環境に合ったファイルを起動してください。初回は最大 900 MB の依存ファイルをダウンロードして検証します。5 GiB の空き容量を確保してください。開発ツールは不要です。セットアップ後はオフラインで解析できます。
+
+- **Windows x64** · `ReverseMaxxing-Studio.exe` でブラウザーのタブにローカル画面を開きます。実験版のため署名はなく、Windows 上での動作は未確認です。
+- **macOS 14 以降 · Apple Silicon** · `ReverseMaxxing Studio.app` でネイティブウインドウを開きます。ローカル署名済みで、Apple の公証は受けていません。
+- **Linux x64** · `./ReverseMaxxing-Studio` でブラウザーのタブにローカル画面を開きます。サービスは x86-64 エミュレーション環境の Debian 12 で検証しました。
 
 ## Reader をダウンロード
 
@@ -35,7 +43,7 @@ Reader 自身の実行ファイルのコピーを開き、セクションを選�
 
 **Reader のビルド。** Go 1.26.4 と Python 3.12 以降を用意します。プロジェクトのルートで、macOS と Linux では `python3 portable/release_test.py`、Windows では `python portable/release_test.py` を実行します。ZIP は `build/portable/` に生成されます。[x64 と ARM64 の検証状況](docs/PLATFORMS.md) をご確認ください。
 
-**プライバシー。** Reader のセッション URL は共有しないでください。Studio は初期設定ではローカルで動作します。モデルに送信する前に内容と送信先を確認してください。書き出したプロジェクトには元のファイルが含まれる場合があります。 [↗](PRIVACY.md)
+**プライバシー。** Reader と Studio のセッション URL は共有しないでください。Studio は初期設定ではローカルで動作します。モデルに送信する前に内容と送信先を確認してください。書き出したプロジェクトには元のファイルが含まれる場合があります。 [↗](PRIVACY.md)
 
 <details>
 <summary><strong>ブラウザーで試せる追加の例 · Pixel Lab</strong></summary>

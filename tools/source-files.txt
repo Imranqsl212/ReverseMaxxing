@@ -40,6 +40,9 @@ assets/playground.png
 assets/pseudocode.png
 assets/reader.png
 assets/receipt-map.png
+assets/studio-next-linux-x64.svg
+assets/studio-next-macos-arm64.svg
+assets/studio-next-windows-x64.svg
 assets/studio-setup.svg
 assets/studio.gif
 assets/studio.png
@@ -48,6 +51,7 @@ docs/BENCHMARKS.md
 docs/BUILD.md
 docs/COMPATIBILITY.md
 docs/DOWNLOADS.md
+docs/EXTENSIONS.md
 docs/LAUNCH.md
 docs/MAP.md
 docs/MIGRATION.md
@@ -58,6 +62,7 @@ docs/README.md
 docs/README.ru.md
 docs/RELEASE.md
 docs/RELEASE_READINESS.ru.md
+docs/STUDIO-NEXT.md
 docs/TESTING.md
 docs/THIRD-PARTY.md
 docs/demo/index.html
@@ -93,6 +98,8 @@ docs/site/media/walkthrough.mp4
 docs/site/site.css
 docs/site/site.js
 examples/README.md
+examples/build-health.json
+examples/visit.c
 port/Info.plist
 port/assistant.css
 port/bridge.js
@@ -109,6 +116,7 @@ port/compare_versions.py
 port/compile.sh
 port/decompiler.py
 port/demo.c
+port/desktop.py
 port/documents.swift
 port/example.js
 port/form.py
@@ -142,6 +150,7 @@ port/independent/service/source_check.py
 port/independent/service/storage.py
 port/independent/service/study_sheet.py
 port/independent/service/text_search.py
+port/independent/service/type_info.py
 port/independent/service/workspace.py
 port/independent/stage.py
 port/independent/tickets.c
@@ -152,9 +161,13 @@ port/independent/web/arithmetic.js
 port/independent/web/boot.js
 port/independent/web/debug.css
 port/independent/web/debug.js
+port/independent/web/desktop.js
 port/independent/web/editor.css
 port/independent/web/editor.js
+port/independent/web/extensions.css
+port/independent/web/extensions.js
 port/independent/web/findbytes.js
+port/independent/web/flow.js
 port/independent/web/index.html
 port/independent/web/lessons.js
 port/independent/web/pipeline.css
@@ -165,6 +178,7 @@ port/independent/web/playground.css
 port/independent/web/playground.js
 port/independent/web/react.js
 port/independent/web/reading.js
+port/independent/web/release-diff.js
 port/independent/web/review.js
 port/independent/web/runtime-worker.js
 port/independent/web/runtime.js
@@ -231,6 +245,7 @@ tests/test_assembly.py
 tests/test_components.py
 tests/test_copilot_policy.py
 tests/test_debug.py
+tests/test_desktop.py
 tests/test_editor_runs.py
 tests/test_independent_engine.py
 tests/test_independent_storage.py
@@ -242,10 +257,12 @@ tests/test_scripts.py
 tests/test_sections.py
 tests/test_source_inventory.py
 tests/test_text_search.py
+tests/test_type_info.py
 tests/test_workspace.py
 tools/acceptance-ui.cjs
 tools/arithmetic-ui.cjs
 tools/arithmetic.test.mjs
+tools/assistant-structure.cjs
 tools/benchmark.mjs
 tools/brand.cjs
 tools/browser/package-lock.json
@@ -255,9 +272,12 @@ tools/build-demo.mjs
 tools/capture-demo.cjs
 tools/check-lessons.mjs
 tools/demo-ui.cjs
+tools/desktop-ui.cjs
 tools/editor-ui.cjs
 tools/editor.test.mjs
 tools/excluded.sha256
+tools/extensions.test.mjs
+tools/flow.test.mjs
 tools/launch.test.mjs
 tools/lesson-corpus.mjs
 tools/lesson-proof-ui.cjs
@@ -306,8 +326,15 @@ tools/studio-ui.cjs
 tools/studio/Install.command
 tools/studio/README.md
 tools/studio/assemble.py
+tools/studio/build_next.py
+tools/studio/check_next.py
 tools/studio/downloads.json
+tools/studio/launcher/go.mod
+tools/studio/launcher/main.go
+tools/studio/launcher/main_test.go
+tools/studio/launcher/payload.txt
 tools/studio/package.py
+tools/studio/platforms.json
 tools/studio/setup.py
 tools/test_public_check.py
 tools/transfer-fixture.mjs

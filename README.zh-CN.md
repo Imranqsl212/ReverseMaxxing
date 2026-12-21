@@ -10,9 +10,17 @@
 
 ## 下载 Studio
 
-[![下载适用于 macOS 的 Studio 安装包（Apple Silicon，ZIP）](assets/studio-setup.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-rc.1/ReverseMaxxing-Studio-macOS-arm64-Setup.zip)
+**Studio Next · 构建版本 20** 支持交互式控制流图、类型和结构体查看，还可以对比两个构建版本并生成[自定义报告](docs/EXTENSIONS.md)。
 
-**macOS 14 及以上版本 · Apple Silicon**。请先安装 Apple Command Line Tools。安装程序会一次性从各提供方下载所需的依赖项，在你的 Mac 上构建 Studio。此版本未经过 Apple 公证。 [安装步骤和校验值](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-rc.1)
+[![下载适用于 Windows x64 的 Studio Next（ZIP）](assets/studio-next-windows-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-Studio-Next-windows-x86_64.zip) [![下载适用于 macOS Apple Silicon 的 Studio Next（ZIP）](assets/studio-next-macos-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-Studio-Next-macos-arm64.zip) [![下载适用于 Linux x64 的 Studio Next（tar.gz）](assets/studio-next-linux-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-Studio-Next-linux-x86_64.tar.gz)
+
+[发行说明](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-next.20) · [SHA-256](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/SHA256SUMS.txt) · [构建版本 20 源码](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-source.zip)
+
+解压后，启动对应平台的程序。首次启动时，Studio 会下载并验证最多 900 MB 的依赖项。请预留 5 GiB 可用空间。安装无需开发工具，之后可离线分析本地文件。
+
+- **Windows x64** · `ReverseMaxxing-Studio.exe` 在浏览器标签页中打开本地界面。此实验版未签名，尚未在 Windows 上运行验证。
+- **macOS 14 及以上版本 · Apple Silicon** · `ReverseMaxxing Studio.app` 打开原生窗口。应用已在本地签名，未经过 Apple 公证。
+- **Linux x64** · `./ReverseMaxxing-Studio` 在浏览器标签页中打开本地界面。服务已在模拟 x86-64 的 Debian 12 环境中测试。
 
 ## 下载 Reader
 
@@ -35,7 +43,7 @@ Reader 2.0.0 RC 1 没有经过验证的发布者签名。请选择与操作系�
 
 **构建 Reader。** 安装 Go 1.26.4 和 Python 3.12 或更高版本。在项目根目录下，macOS 和 Linux 用户运行 `python3 portable/release_test.py`，Windows 用户运行 `python portable/release_test.py`。ZIP 文件会生成在 `build/portable/` 目录中。请查看 [x64 和 ARM64 的测试范围](docs/PLATFORMS.md)。
 
-**隐私。** 请勿分享 Reader 的会话地址。Studio 默认仅在本地运行。使用模型前，请核对发送内容和接收方。导出的项目可能包含原始文件。 [↗](PRIVACY.md)
+**隐私。** 请勿分享 Reader 或 Studio 的会话地址。Studio 默认仅在本地运行。使用模型前，请核对发送内容和接收方。导出的项目可能包含原始文件。 [↗](PRIVACY.md)
 
 <details>
 <summary><strong>浏览器中的附加示例 · Pixel Lab</strong></summary>

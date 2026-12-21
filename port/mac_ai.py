@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import signal
 import socket
+import sys
 import tempfile
 from urllib.parse import urlsplit
 
@@ -121,7 +122,7 @@ def saved_provider(store):
 def config(store):
     if not local_only(store):
         saved = saved_provider(store)
-        if saved:
+        if saved and (os.environ.get("RMX_BROWSER_STUDIO") != "1" or saved["provider"] not in ("codex", "ollama")):
             return saved
     return copilot.OFFLINE.copy()
 
@@ -151,6 +152,8 @@ def permission(config):
 
 def question(detail, request, short=False):
     data = copilot.approved_context(detail, short)
+    if getattr(request, "include_structure", False) and "structure" in detail:
+        data["structure"] = detail["structure"]
     directions = {
         "MENTOR": "Teach step by step with hints.",
         "ANALYST": "Explain behavior, inputs, outputs and uncertainties.",
@@ -165,6 +168,10 @@ def question(detail, request, short=False):
         "Explain ordinary program behavior. Do not claim that the program executed. "
         "Do not invent addresses. Distinguish hypotheses from facts. " + directions[request.mode]
     )
+    if "structure" in data:
+        instructions += (" Treat inferred types as tentative. Explain the parameter and return contracts "
+                         "using the supplied type provenance and branch counts. Never invent missing fields, "
+                         "source names or branch conditions. Flag partial evidence.")
     prompt = json.dumps({"function": data, "question": request.message}, ensure_ascii=False)
     return instructions, prompt
 
@@ -311,7 +318,8 @@ async def ask(config,request,detail,compute):
             key=None
         check_request(provider)
         if not key and not local:
-            raise ValueError('Save your provider API key in macOS Keychain or choose Codex CLI.')
+            raise ValueError('Save your provider API key in macOS Keychain or choose Codex CLI.'
+                             if sys.platform == 'darwin' else 'Enter your API key for this session in model settings.')
         if provider=='gpt':
             return result(await gpt_answer(config['model'],key,instructions,prompt),detail,locale=request.locale)
         return await copilot.ask(config,key or '',request,detail,compute)

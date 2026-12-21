@@ -1,4 +1,12 @@
-# ReverseMaxxing 2.0.0 RC 1 · build 19
+# ReverseMaxxing releases
+
+## Studio Next · build 20
+
+[Release files and SHA-256](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-next.20) · [Download by platform](DOWNLOADS.md#studio-setup) · [Compare builds and extend reports](EXTENSIONS.md)
+
+Three launchers cover macOS on Apple Silicon, Linux x86-64 and Windows x64. The Mac launcher opens a native window. Windows and Linux open the local service in an installed browser. The launchers verify the runtime downloads during setup. Keep the assembled runtime and private build inputs out of the release. See [packaging and checks](BUILD.md#studio-next-build-20).
+
+## ReverseMaxxing 2.0.0 RC 1 · build 19
 
 **[Download Reader](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/v2.0.0-rc.1)** · [Installation](DOWNLOADS.md) · [Changes](../CHANGELOG.md) · [Русский отчёт](RELEASE_READINESS.ru.md)
 

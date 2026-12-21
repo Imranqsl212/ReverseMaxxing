@@ -1,0 +1,1 @@
+The release builder places the checked platform payload and Go license in the temporary build directory.

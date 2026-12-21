@@ -473,6 +473,8 @@ class ProgramGuide:
             raise ValueError("Check the function and destination before previewing.")
         short = config["provider"] == "ollama"
         card = copilot.approved_context(detail, short)
+        if spec.include_structure:
+            card["structure"] = copilot.structure_summary(detail)
         if not spec.include_notes:
             card.pop("annotation", None)
         if not spec.include_listing:

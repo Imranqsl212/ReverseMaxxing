@@ -222,7 +222,7 @@ final class ReverseMaxxing: NSObject, NSApplicationDelegate, NSWindowDelegate, W
             let rect = NSRect(x:0, y:0, width:min(1490,visible.width-30), height:min(960,visible.height-58))
             window = NSWindow(contentRect:rect,styleMask:[.titled,.closable,.resizable,.miniaturizable],
                               backing:.buffered,defer:false)
-            window.title = "ReverseMaxxing 2.0 RC 1 · " + libraryTitle
+            window.title = "ReverseMaxxing 2.0 Next · " + libraryTitle
             window.titlebarAppearsTransparent = true
             window.titlebarSeparatorStyle = .none
             window.minSize = NSSize(width:900,height:610)
@@ -287,7 +287,7 @@ final class ReverseMaxxing: NSObject, NSApplicationDelegate, NSWindowDelegate, W
         if newMenu == nil || previous != russian {
             buildMenu()
             updateEditorMenu()
-            window?.title = "ReverseMaxxing 2.0 RC 1 · " + libraryTitle
+            window?.title = "ReverseMaxxing 2.0 Next · " + libraryTitle
         }
     }
     private let defaultProfile = "StudioRCLibrary"
@@ -660,7 +660,7 @@ final class ReverseMaxxing: NSObject, NSApplicationDelegate, NSWindowDelegate, W
     }
     @objc func about() {
         NSApp.orderFrontStandardAboutPanel(options:[.applicationName:"ReverseMaxxing Studio",
-            .applicationVersion:"2.0 RC 1",.version:"19 · macOS · Apple Silicon", .credits:NSAttributedString(string:"Author · Imransql212\nStudio · Codex · Ollama\nGhidra 12.1.4 · LIEF 0.16.6")])
+            .applicationVersion:"2.0 Next",.version:"20 · macOS · Apple Silicon", .credits:NSAttributedString(string:"Author · Imransql212\nStudio · Codex · Ollama\nGhidra 12.1.4 · LIEF 0.16.6")])
     }
     @objc func helpGuide() {
         let alert = NSAlert()
@@ -1031,8 +1031,8 @@ final class ReverseMaxxing: NSObject, NSApplicationDelegate, NSWindowDelegate, W
             updateEditorMenu()
             replyHandler(true,nil)
         case "setting":
-            guard let key = body["key"] as? String, ["rmx-display-v1","rmx-workspace-v1","rmx-reading-v1"].contains(key),
-                  let value = body["value"] as? String, value.utf8.count < 8192 else {
+            guard let key = body["key"] as? String, ["rmx-display-v1","rmx-workspace-v1","rmx-reading-v1","rmx-reports-v1"].contains(key),
+                  let value = body["value"] as? String, value.utf8.count < (key == "rmx-reports-v1" ? 262144 : 8192) else {
                 replyHandler(nil,"Invalid preference"); return
             }
             if settings[key] != value {

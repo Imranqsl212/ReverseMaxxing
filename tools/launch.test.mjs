@@ -40,20 +40,39 @@ for (const file of guides) test(file + ' maps each Reader download button to the
   assert.ok(guide.includes('](' + repo + '/releases/tag/v2.0.0-rc.1)'))
 })
 
-for (const file of guides) test(file + ' keeps Studio setup separate from the six Reader ZIPs', () => {
+const nextTag = 'studio-v2.0.0-next.20'
+const nextRelease = repo + '/releases/download/' + nextTag + '/'
+const studioDownloads = [
+  ['windows-x64', 'windows-x86_64.zip', 'Windows', 'x64', 'ZIP'],
+  ['macos-arm64', 'macos-arm64.zip', 'macOS', 'Apple Silicon', 'ZIP'],
+  ['linux-x64', 'linux-x86_64.tar.gz', 'Linux', 'x64', 'tar.gz'],
+]
+
+for (const file of guides) test(file + ' links all three Studio Next packages, sources and checksums', () => {
   const guide = text(file)
-  const url = repo + '/releases/download/studio-v2.0.0-rc.1/ReverseMaxxing-Studio-macOS-arm64-Setup.zip'
-  const buttons = [...guide.matchAll(/\[!\[([^\]]+)\]\(assets\/studio-setup\.svg\)\]\(([^)]+)\)/g)]
-  assert.equal(buttons.length, 1)
-  const [, alt, href] = buttons[0]
-  assert.equal(href, url)
-  for (const label of ['Studio', 'macOS', 'Apple Silicon', 'ZIP']) assert.ok(alt.includes(label), alt)
-  const svg = text('assets/studio-setup.svg')
-  for (const label of ['Studio', 'Apple Silicon']) assert.ok(svg.includes('>' + label + '<'))
-  assert.doesNotMatch(svg, /<(?:script|image|foreignObject)\b|\bhref=|url\(/i)
-  assert.ok(guide.includes('](' + repo + '/releases/tag/studio-v2.0.0-rc.1)'))
-  assert.ok(guide.includes('Apple Command Line Tools'))
-  assert.ok(guide.includes('macOS 14'))
+  const buttons = [...guide.matchAll(/\[!\[([^\]]+)\]\((assets\/studio-next-[^)]+)\)\]\(([^)]+)\)/g)]
+  assert.equal(buttons.length, studioDownloads.length)
+  for (const [button, archive, platform, cpu, format] of studioDownloads) {
+    const icon = 'assets/studio-next-' + button + '.svg'
+    const match = buttons.find(([, , name]) => name === icon)
+    assert.ok(match, icon)
+    const [, alt, , url] = match
+    assert.equal(url, nextRelease + 'ReverseMaxxing-Studio-Next-' + archive)
+    const svg = text(icon)
+    for (const label of ['Studio Next', platform, cpu]) {
+      assert.ok(alt.includes(label), alt)
+      assert.ok(svg.includes('>' + label + '<'), icon)
+    }
+    assert.ok(alt.includes(format), alt)
+    assert.doesNotMatch(svg, /<(?:script|image|foreignObject)\b|\bhref=|url\(/i)
+  }
+  for (const href of [repo + '/releases/tag/' + nextTag, nextRelease + 'SHA256SUMS.txt', nextRelease + 'ReverseMaxxing-source.zip']) {
+    assert.ok(guide.includes('](' + href + ')'), href)
+  }
+  for (const term of ['macOS 14','ReverseMaxxing Studio.app','ReverseMaxxing-Studio.exe','./ReverseMaxxing-Studio','Debian 12']) {
+    assert.ok(guide.includes(term), term)
+  }
+  assert.doesNotMatch(guide, /studio-setup\.svg|\/download\/studio-v2\.0\.0-rc\.1\//)
 })
 
 for (const file of guides) test(file + ' has a complete language switcher, lesson and offline path', () => {

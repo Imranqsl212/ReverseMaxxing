@@ -3,7 +3,7 @@
 import argparse
 import hashlib
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import shutil
 import stat
 import struct
@@ -15,7 +15,7 @@ import zipfile
 from archives import write_zip, sha256
 
 LOCK = Path(__file__).with_name('editor.lock.json')
-ASSETS = json.loads(LOCK.read_text())
+ASSETS = json.loads(LOCK.read_bytes())
 REFERENCE_SHA256 = "6cbce5a85c246618de6d8ad9359c2a9b5c2e9e52a8de80aee6242dd6ba4e8867"
 MAX_MEMBER = 64 * 1024 * 1024
 # These build products are extracted or transformed from source archives.
@@ -125,7 +125,7 @@ def filesystem(archive, output):
     with tarfile.open(archive) as tar:
         for entry in tar:
             if entry.isfile():
-                path = Path(entry.name)
+                path = PurePosixPath(entry.name)
                 if path.is_absolute() or '..' in path.parts:
                     raise ValueError(entry.name)
                 items.append(('/' + path.as_posix(), tar.extractfile(entry).read()))

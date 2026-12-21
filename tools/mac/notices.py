@@ -90,6 +90,8 @@ def inventory(resources):
         return items
 
     python = sorted((root / "python/lib").glob("python*/LICENSE.txt"))
+    if (root / "python/python.exe").is_file():
+        python = [root / "python/LICENSE.txt"]
     if not python:
         raise ValueError("Missing CPython LICENSE.txt under python/lib")
     legal = root / "jre/legal"

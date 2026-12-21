@@ -10,9 +10,17 @@
 
 ## Скачать Studio
 
-[![Скачать установщик Studio для macOS на Apple Silicon (ZIP)](assets/studio-setup.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-rc.1/ReverseMaxxing-Studio-macOS-arm64-Setup.zip)
+**Studio Next · Сборка 20** показывает граф переходов, типы и смещения полей. Сравнивайте две версии программы и создавайте [собственные отчёты](docs/EXTENSIONS.md). [Обзор семи обновлений](docs/STUDIO-NEXT.md)
 
-**macOS 14+ · Apple Silicon**. Сначала установите Apple Command Line Tools. Установщик один раз скачает зависимости напрямую у поставщиков и соберёт Studio на вашем Mac. Нотариального заверения Apple нет. [Инструкция по установке и контрольные суммы](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-rc.1)
+[![Скачать Studio Next для Windows x64 (ZIP)](assets/studio-next-windows-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-Studio-Next-windows-x86_64.zip) [![Скачать Studio Next для macOS Apple Silicon (ZIP)](assets/studio-next-macos-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-Studio-Next-macos-arm64.zip) [![Скачать Studio Next для Linux x64 (tar.gz)](assets/studio-next-linux-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-Studio-Next-linux-x86_64.tar.gz)
+
+[О выпуске](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-next.20) · [SHA-256](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/SHA256SUMS.txt) · [Исходники сборки 20](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-source.zip)
+
+Распакуйте архив и запустите файл для своей системы. При первом запуске Studio скачает и проверит до 900 МБ зависимостей. Оставьте 5 ГиБ свободного места. Инструменты разработчика для установки не нужны. Затем локальный анализ работает без интернета.
+
+- **Windows x64** · `ReverseMaxxing-Studio.exe` откроет локальную вкладку браузера. Сборка экспериментальная, без подписи. Запуск в Windows ещё не проверяли.
+- **macOS 14+ · Apple Silicon** · `ReverseMaxxing Studio.app` откроет отдельное окно. У приложения локальная подпись без нотариального заверения Apple.
+- **Linux x64** · `./ReverseMaxxing-Studio` откроет локальную вкладку браузера. Службу проверили в Debian 12 с эмуляцией x86-64.
 
 ## Скачать Reader
 
@@ -27,7 +35,7 @@
 
 ## С чего начать
 
-**Studio** · На Mac с Apple Silicon и macOS 14 или новее доступны статический анализ с Ghidra и LIEF, дизассемблирование, декомпиляция и граф вызовов. При желании можно подключить ИИ. [↗](docs/BUILD.md)
+**Studio Next** · Откройте встроенный пример с билетами в музей и выберите функцию. В **Graph → CFG** можно проследить переходы, а в **Info → Типы** посмотреть восстановленные типы. Для анализа Studio использует Ghidra и LIEF. [Сборка из исходников](docs/BUILD.md#studio-next-build-20)
 
 **Reader** · На Windows, Linux и macOS можно просмотреть заголовки, секции и символы, поставить закладку, переименовать адрес в проекте и обменяться заметками. В Reader нет декомпилятора. [↗](docs/PLATFORMS.md)
 
@@ -35,7 +43,7 @@
 
 **Сборка Reader.** Установите Go 1.26.4 и Python 3.12 или новее. В корне проекта выполните `python3 portable/release_test.py` на macOS или Linux, на Windows используйте `python portable/release_test.py`. Полученный ZIP находится в `build/portable/`. [Проверки на x64 и ARM64](docs/PLATFORMS.md).
 
-**Приватность.** Не пересылайте адрес сеанса Reader. Изначально Studio работает локально. Перед обращением к модели проверьте получателя и текст запроса. Экспорт проекта может включать исходные файлы. [↗](PRIVACY.md)
+**Приватность.** Не пересылайте ссылки на сеансы Reader и Studio. Изначально Studio работает локально. Перед обращением к модели проверьте получателя и текст запроса. Экспорт проекта может включать исходные файлы. [↗](PRIVACY.md)
 
 <details>
 <summary><strong>Дополнительный пример в браузере · Pixel Lab</strong></summary>

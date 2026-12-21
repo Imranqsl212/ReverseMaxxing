@@ -64,7 +64,7 @@ export function createProgramGuide(React, store, api, queries, Mark, Bot, downlo
     }
   }
   const usePrivacy=()=>React.useSyncExternalStore(watchPrivacy,()=>privacy)
-  const cloudAllowed=(p,revision=p.revision)=>p.ready&&!p.saving&&!p.local_only&&p.revision===revision
+  const cloudAllowed=(p,revision=p.revision)=>!globalThis.rmxDesktop&&p.ready&&!p.saving&&!p.local_only&&p.revision===revision
   async function changePrivacy(localOnly,revision){
     if(!privacy.ready||privacy.saving||revision!==privacy.revision)return
     ++sequence
@@ -84,12 +84,12 @@ export function createProgramGuide(React, store, api, queries, Mark, Bot, downlo
     const p=usePrivacy(),[confirm,setConfirm]=useState(null)
     const confirmOpen=p.ready&&p.local_only&&!p.saving&&confirm===p.revision
     const text=p.saving?uiText("Changing mode…",'Меняем режим…'):!p.ready?p.error||uiText("Checking settings…",'Проверяем режим…'):
-      p.local_only?uiText("Local only · models off",'Только на Mac · модели отключены'):uiText("Models allowed",'Модели разрешены')
+      p.local_only?uiText("Local only · models off",globalThis.rmxDesktop?'Только локально · модели отключены':'Только на Mac · модели отключены'):uiText("Models allowed",'Модели разрешены')
     return h('div',{className:'vg-policy','data-copilot':'privacy','data-area':area,
       'data-local-only':p.ready&&!p.saving?String(p.local_only):'unknown'},
       h('div',{className:'vg-policy-bar'},h('strong',{role:'status'},text),
         p.error&&btn(uiText("Retry",'Повторить'),refreshPrivacy),
-        p.ready&&!confirmOpen&&btn(p.local_only?uiText("Allow models…",'Разрешить модели…'):uiText("Local only",'Только на Mac'),
+        p.ready&&!confirmOpen&&btn(p.local_only?uiText("Allow models…",'Разрешить модели…'):uiText("Local only",globalThis.rmxDesktop?'Только локально':'Только на Mac'),
           ()=>p.local_only?setConfirm(p.revision):changePrivacy(true,p.revision),
           {'data-copilot':'privacy-toggle',disabled:p.saving,title:uiText("This setting covers the whole library and both Assistant tabs",'Один режим для всей библиотеки и обеих вкладок Assistant')})),
       confirmOpen&&h('div',{className:'vg-confirm'},
@@ -175,7 +175,7 @@ export function createProgramGuide(React, store, api, queries, Mark, Bot, downlo
             store.getState().navigate(address)
           }
         }
-        data.ask=node=>{
+        if(!globalThis.rmxDesktop)data.ask=node=>{
           if(store.getState().binaryId!==id)return close()
           const msg=uiText("Explain in simple terms what this function does · ",'Объясни простыми словами, что делает функция ')+node.name+' ('+node.address+uiText("). Show how sample inputs change the result. Separate what the code shows from assumptions.",'). Покажи на примере, как входные данные влияют на результат. Отдели факты из кода от предположений.')
           const draft=drafts.get(id)||''
@@ -183,7 +183,7 @@ export function createProgramGuide(React, store, api, queries, Mark, Bot, downlo
           if(draft&&!window.confirm(uiText("Add this question to the current draft?",'Добавить вопрос к существующему черновику?')))return
           drafts.set(id,draft?draft+'\n'+msg:msg)
           if(cloudAllowed(privacy))cloudFiles.add(id)
-          else store.getState().set({notice:uiText("Draft saved on this Mac. Select Codex to view it. Nothing has been sent.",'Черновик сохранён на этом Mac. Он будет виден при выборе Codex. Ничего не отправлено.')})
+          else store.getState().set({notice:uiText("Draft saved on this computer. Select Codex to view it. Nothing has been sent.",'Черновик сохранён на этом компьютере. Он будет виден при выборе Codex. Ничего не отправлено.')})
           close();navigate(id,node.address)
           window.dispatchEvent(new CustomEvent('rmx-draft',{detail:id}))
         }
@@ -248,7 +248,7 @@ export function createProgramGuide(React, store, api, queries, Mark, Bot, downlo
     fill:'none',strokeWidth:1.75,strokeLinejoin:'round',strokeLinecap:'round','aria-hidden':true},
     h('path',{d:shapes[name]}))
   const methodLabels=()=>({
-    index:[uiText("Local only",'Только на Mac'),uiText("Create a project and call graph. The code stays on this computer.",'Создаст проект и граф вызовов. Код останется на этом компьютере.')],
+    index:[uiText("Local only",globalThis.rmxDesktop?'Только локально':'Только на Mac'),uiText("Create a project and call graph. The code stays on this computer.",'Создаст проект и граф вызовов. Код останется на этом компьютере.')],
     overview:[uiText("Codex overview",'Обзор с Codex'),uiText("One ChatGPT request with function names, relationships and selected code.",'Один запрос в ChatGPT с именами, связями и кодом основных функций.')],
     full:[uiText("Whole program with Codex",'Вся программа с Codex'),uiText("Send code and relationships for all functions to ChatGPT in batches. Pause and resume at any time.",'Код всех найденных функций и связи отправляются в ChatGPT по частям. Разбор можно остановить и продолжить.')]
   })
@@ -300,7 +300,7 @@ export function createProgramGuide(React, store, api, queries, Mark, Bot, downlo
       (ready?methods:['index']).map(key=>h('div',{key,'data-intake':key,className:zone===key?'over':''},
         h(Method,{mode:key}))),
       h('div',{className:'vg-drop-hint'},ready?uiText("Codex uses your ChatGPT quota. The file itself stays on your Mac.",'При анализе с Codex расходуется лимит ChatGPT. Сам файл остаётся на Mac.'):
-        uiText("Import and mapping run on this Mac. No data goes to a model.",'Импорт и построение карты выполняются на этом Mac. Передачи модели не будет.')))
+        uiText("Import and mapping run on this computer. No data goes to a model.",'Импорт и построение карты выполняются на этом компьютере. Передачи модели не будет.')))
   }
   function OpenButton({primary=false,label=uiText("Choose file",'Выбрать файл')}={}){
     const policy=usePrivacy()
@@ -554,7 +554,7 @@ export function createProgramGuide(React, store, api, queries, Mark, Bot, downlo
     return h('article',{className:'vg-message '+t.role,'data-copilot':local&&!me&&!card?'program-answer':undefined},
       h('header',null,
         h('strong',null,me?uiText("You",'Вы'):local?(card?uiText("Function guide",'Справка по функции'):uiText("File guide",'Справка по файлу')):card?uiText("Model · function",'Модель · функция'):t.kind?'Codex':'Assistant'),
-        !me&&t.kind&&h('small',null,local?uiText("On this Mac",'На этом Mac'):proof?uiText("Interpretation · AI",'Гипотеза · ИИ'):uiText("Unchecked archive",'Архив без сверки')),
+        !me&&t.kind&&h('small',null,local?uiText("On this computer",'На этом компьютере'):proof?uiText("Interpretation · AI",'Гипотеза · ИИ'):uiText("Unchecked archive",'Архив без сверки')),
         stamp&&h('time',{title:stamp.toLocaleString(document.documentElement.lang)},stamp.toLocaleTimeString(document.documentElement.lang,{hour:'2-digit',minute:'2-digit'}))),
       h('div',{className:'vg-body'},refs.length?textWithLinks(t.content,nodes,id,refs,proof,inline):t.content),
       inline.error&&h('p',{role:'alert',className:'vg-proof-warn'},inline.error),
@@ -590,6 +590,7 @@ export function createProgramGuide(React, store, api, queries, Mark, Bot, downlo
     const contents=payload.function?[
       uiText("Selected function",'Выбранная функция'),
       listing&&uiText("Listing and links",'Листинг и связи'),
+      payload.function.structure&&uiText('Types and decisions','Типы и ветвления'),
       payload.function.annotation&&uiText("Your note",'Ваша заметка')
     ]:[uiText("Index entries · ",'Имён в индексе · ')+(payload.file?.function_index?.length||0),
       uiText("Excerpts · ",'Фрагменты · ')+(payload.excerpts?.length||0)]
@@ -602,7 +603,7 @@ export function createProgramGuide(React, store, api, queries, Mark, Bot, downlo
         h('p',null,contents.filter(Boolean).join(' · ')),
         h('p',{className:history?'vg-review-warning':''},history?
           uiText("Includes previous model messages or summaries. Read the context below.",'Включены прежние сообщения моделей или сводки. Проверьте контекст ниже.'):
-          uiText("No previous conversations. The original file stays on this Mac.",'Без истории переписки. Исходный файл остаётся на этом Mac.')),
+          uiText("No previous conversations. The original file stays on this computer.",'Без истории переписки. Исходный файл остаётся на этом компьютере.')),
         preview.more&&h('p',null,uiText("You will review the next part separately.",'Следующую часть нужно будет проверить отдельно.')),
         preview.redacted&&h('p',{className:'vg-review-warning'},uiText("Some local paths or private values were hidden. Check for anything else you want to keep private.",'Некоторые локальные пути или личные данные скрыты. Проверьте остальной текст.')),
         h('div',{className:'vg-review-row'},h('h3',null,uiText("Question and context",'Вопрос и контекст')),
@@ -787,7 +788,7 @@ export function createProgramGuide(React, store, api, queries, Mark, Bot, downlo
           allowHistory(false)
           setError('')
           setModel(model)
-        }},h('option',{value:'offline'},uiText("Offline guide",'Локальная справка')),h('option',{value:'codex',disabled:!cloudAllowed(policy)},'Codex · ChatGPT')),
+        }},h('option',{value:'offline'},uiText("Offline guide",'Локальная справка')),!globalThis.rmxDesktop&&h('option',{value:'codex',disabled:!cloudAllowed(policy)},'Codex · ChatGPT')),
       selected&&btn([glyph('function',14),h('span',{key:'name'},selected.name)],()=>navigate(id,focus),
         {className:'vg-current',title:uiText("Current selection · ",'В коде сейчас ')+selected.name+' · '+focus}),
       offline?h('div',{className:'vg-controls'},
@@ -819,7 +820,7 @@ export function createProgramGuide(React, store, api, queries, Mark, Bot, downlo
       !offline&&h('label',{className:'vg-history-opt'},h('input',{type:'checkbox',checked:includeHistory,disabled:waiting,
         'data-copilot':'program-history',onChange:e=>allowHistory(e.target.checked)}),
         uiText("Include this file's model history and summaries once",'Один раз добавить историю моделей и сводки этого файла')),
-      h('small',null,offline?uiText("The graph is processed locally without AI. Questions and guide entries stay in file history and are excluded from Codex requests.",'Граф обрабатывается на этом Mac без ИИ. Запрос и справка хранятся в истории файла и исключены из запросов к Codex.'):
+      h('small',null,offline?uiText("The graph is processed locally without AI. Questions and guide entries stay in file history and are excluded from Codex requests.",'Граф обрабатывается на этом компьютере без ИИ. Запрос и справка хранятся в истории файла и исключены из запросов к Codex.'):
         uiText("Review the question, code excerpts and links before each send to Codex.",'Перед каждой отправкой в Codex проверьте вопрос, фрагменты кода и связи.')+
         (includeHistory?uiText(" Previous model questions and answers, including Ollama, will also be shared.",' Также будут переданы прошлые вопросы и ответы моделей, включая Ollama.'):uiText(" Earlier conversations and summaries are excluded.",' Прежняя переписка и сводки не добавляются.'))))
     return h('section',{className:'vg '+(side?'vg-side':'vg-wide'),'aria-label':uiText("Program assistant",'Помощник по программе')},

@@ -1,4 +1,4 @@
-"""Stage the pinned Ghidra runtime, C++ sources and Python wheel for macOS."""
+"""Stage the pinned Ghidra runtime, C++ sources and Python wheel for Studio."""
 import hashlib
 from pathlib import Path
 import shutil
@@ -32,7 +32,9 @@ def selected_files(source):
     source = source.expanduser().resolve(strict=True)
     digest = hashlib.sha256()
     files = []
-    for path in sorted(source.rglob('*')):
+    # The lock was created with POSIX ordering. WindowsPath comparisons fold
+    # case, which would change the digest for exactly the same files.
+    for path in sorted(source.rglob('*'), key=lambda p: p.relative_to(source).parts):
         if path.is_symlink():
             raise ValueError(f'Unexpected symlink in engine inputs: {path}')
         if not path.is_file() or path.name == '.DS_Store':

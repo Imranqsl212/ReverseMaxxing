@@ -5,6 +5,7 @@ Only search_listing runs in the Ghidra process. File offsets and virtual
 addresses stay separate, including for older projects whose offsets are hex.
 """
 from collections import Counter
+import hashlib
 import math
 import mmap
 import re
@@ -44,12 +45,15 @@ def section_statistics(path, sections):
             if span not in seen:
                 if length > remaining:
                     row["entropy"] = None
+                    row["sha256"] = None
                     continue
                 # A memory view avoids copying an entire large section.
                 with memoryview(data)[start:start + length] as part:
-                    seen[span] = entropy(part)
+                    seen[span] = entropy(part), hashlib.sha256(part).hexdigest()
                 remaining -= length
-            row["entropy"] = seen[span]
+            row["entropy"], digest = seen[span]
+            # A prefix or zero-fill region is not proof of equal stored contents.
+            row["sha256"] = digest if length and length == row["file_size"] else None
     total = -sum(n / size * math.log2(n / size) for n in counts.values())
     return {"entropy": round(total, 4), "entropy_map": chunks}
 

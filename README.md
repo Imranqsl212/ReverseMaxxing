@@ -10,13 +10,21 @@ English · [Русский](README.ru.md) · [简体中文](README.zh-CN.md) · 
 
 [![Studio on macOS showing the function list, pseudocode, comparison with known C and disassembly of a bundled ELF](assets/studio.gif)](assets/studio.png)
 
-**Studio for macOS** provides disassembly and decompilation. **Reader for Windows, Linux and macOS** inspects file structure and symbols, and lets you annotate addresses. The browser demo opens a sample map without uploading a binary.
+**Studio** disassembles and decompiles binaries. **Reader** inspects file structure and symbols and lets you annotate addresses. Both editions run locally on macOS, Windows and Linux. The browser demo opens a sample map without uploading a binary.
 
 ## Download Studio
 
-[![Studio setup for macOS on Apple Silicon (ZIP)](assets/studio-setup.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-rc.1/ReverseMaxxing-Studio-macOS-arm64-Setup.zip)
+**Studio Next · Build 20** adds an interactive control-flow graph, type and structure views, and side-by-side build comparisons with [custom reports](docs/EXTENSIONS.md).
 
-**macOS 14+ · Apple Silicon**. Install Apple Command Line Tools first. During one-time setup, your Mac downloads dependencies directly from their providers and builds Studio locally. Apple has not notarized this release. [Setup instructions and checksums](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-rc.1)
+[![Download Studio Next for Windows x64 (ZIP)](assets/studio-next-windows-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-Studio-Next-windows-x86_64.zip) [![Download Studio Next for macOS Apple Silicon (ZIP)](assets/studio-next-macos-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-Studio-Next-macos-arm64.zip) [![Download Studio Next for Linux x64 (tar.gz)](assets/studio-next-linux-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-Studio-Next-linux-x86_64.tar.gz)
+
+[Release notes](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-next.20) · [SHA-256](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/SHA256SUMS.txt) · [Build 20 source](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.20/ReverseMaxxing-source.zip)
+
+Extract the archive and open the launcher for your platform. First launch downloads and verifies up to 900 MB of dependencies. Allow 5 GiB of free space. No developer tools are required. Local analysis works offline after setup.
+
+- **Windows x64** · `ReverseMaxxing-Studio.exe` opens a local browser tab. This experimental build is unsigned and has not been run on Windows.
+- **macOS 14+ · Apple Silicon** · `ReverseMaxxing Studio.app` opens a native window. The app is signed locally and has not been notarized by Apple.
+- **Linux x64** · `./ReverseMaxxing-Studio` opens a local browser tab. The service was tested on Debian 12 under x86-64 emulation.
 
 ## Download Reader
 
@@ -38,6 +46,8 @@ A function name, a selected address and the reasoning behind a note belong toget
 | Inspect PE, ELF and single-architecture Mach-O | Local static analysis | Headers, sections and symbols |
 | Navigate functions and calls | Recovered functions and call relationships | Symbols, user labels and imported maps |
 | Read disassembly, P-code and decompiled pseudocode | Yes | — |
+| Explore control flow, types and fields | Yes | — |
+| Compare builds and export custom reports | Yes | — |
 | Bookmark, rename and annotate addresses | Yes | Yes |
 | Exchange project copies or review selected notes | Yes | Yes |
 | Ask about selected code | Optional model after review | — |
@@ -57,9 +67,9 @@ Studio uses Ghidra and LIEF. Generated pseudocode is an interpretation of machin
 | Linux, x64 or ARM64 | `python3 portable/release_test.py` | `./ReverseMaxxing` |
 | Windows, x64 or ARM64 | `python portable/release_test.py` | `ReverseMaxxing.exe` |
 
-Reader opens your installed browser on loopback. Keep its session URL private. The [release checks](https://github.com/Imranqsl212/ReverseMaxxing/actions/runs/50803924009/attempts/2) built and exercised the extracted program in a browser on all six targets. These hosted tests cover the example workflows on the listed runners. They do not cover every OS version or desktop configuration. Check [platform requirements](docs/PLATFORMS.md) and [package status](docs/DOWNLOADS.md) before installing.
+Reader opens your installed browser on loopback. Keep Reader and Studio browser session URLs private. The [release checks](https://github.com/Imranqsl212/ReverseMaxxing/actions/runs/50803924009/attempts/2) built and exercised the extracted program in a browser on all six targets. These hosted tests cover the example workflows on the listed runners. They do not cover every OS version or desktop configuration. Check [platform requirements](docs/PLATFORMS.md) and [package status](docs/DOWNLOADS.md) before installing.
 
-**Studio** runs on Apple Silicon with macOS 14 or later. See the [setup guide](docs/DOWNLOADS.md#studio-setup) or the [source build instructions](docs/BUILD.md).
+**Studio Next.** Open the bundled **Museum tickets** example and select a function. Choose **Graph → CFG** to follow branches or **Info → Types** to inspect recovered types. [Source build instructions](docs/BUILD.md#studio-next-build-20)
 
 ### Inspect a local file
 
@@ -87,7 +97,7 @@ In the bundled **Museum tickets** project, open `admission` and select **Compare
 
 ## Where your data goes
 
-The demo works in a tab. Reader processes selected files on this computer. Studio starts in **Local only** mode. Optional connections include Ollama, OpenAI, OpenAI-compatible endpoints, Anthropic and a local Codex CLI installation. Review the content and destination before sending anything. Exported projects can contain original files. A project copy omits conversation history. [Privacy](PRIVACY.md) · [Migration](docs/MIGRATION.md)
+The demo works in a tab. Reader processes selected files on this computer. Studio starts in **Local only** mode. You can connect OpenAI, OpenAI-compatible endpoints or Anthropic. macOS also supports Ollama and Codex CLI. On Windows and Linux, API keys stay in memory for the current session. Review the content and destination before sending anything. Exported projects can contain original files. A project copy omits conversation history. [Privacy](PRIVACY.md) · [Migration](docs/MIGRATION.md)
 
 <details>
 <summary><strong>Architecture and measured performance</strong></summary>
@@ -96,7 +106,7 @@ The demo works in a tab. Reader processes selected files on this computer. Studi
 flowchart TD
     Lessons["Shared lessons and call map"] --> Demo["Standalone HTML"]
     Lessons --> Reader["Reader in a browser"]
-    Lessons --> Studio["Studio · AppKit and WebKit"]
+    Lessons --> Studio["Studio · native Mac window or browser"]
     Reader <-->|loopback| Go["Go file reader"]
     Reader <-->|v2 project JSON| Studio
     Studio <-->|loopback| Service["Python service"]

@@ -17,8 +17,15 @@ const release = repo+'/releases/tag/v2.0.0-rc.1'
 const files = repo+'/releases/download/v2.0.0-rc.1/'
 const readerPackages = ['Reader-macOS','Windows','Linux'].flatMap(system=>
   ['arm64','x64'].map(arch=>files+'ReverseMaxxing-'+system+'-'+arch+'.zip'))
-const studioRelease = repo+'/releases/tag/studio-v2.0.0-rc.1'
-const studioSetup = repo+'/releases/download/studio-v2.0.0-rc.1/ReverseMaxxing-Studio-macOS-arm64-Setup.zip'
+const studioTag = 'studio-v2.0.0-next.20'
+const studioRelease = repo+'/releases/tag/'+studioTag
+const studioFiles = repo+'/releases/download/'+studioTag+'/'
+const studioSetups = [
+  ['macos-arm64.zip','macOS 14+','Apple Silicon','ARM64','ZIP'],
+  ['windows-x86_64.zip','Windows','x64','ZIP'],
+  ['linux-x86_64.tar.gz','Linux','x64','TAR.GZ']
+].map(([file,...labels])=>[studioFiles+'ReverseMaxxing-Studio-Next-'+file,labels])
+const studioLinks = [studioFiles+'SHA256SUMS.txt',studioRelease,studioFiles+'ReverseMaxxing-source.zip']
 const directory = process.env.RMX_SITE_DIR
 const local = pathToFileURL(resolve(directory || join(__dirname,'../docs/site'),'index.html')).href
 const shots = process.env.RMX_SHOTS
@@ -191,7 +198,7 @@ async function links(page, source) {
     document.querySelector('[property="og:image"]').content
   ])))
   const explicitLinks = new Set([publicPage, repo, ...docs.map(name=>repo+'/blob/main/'+name),
-    release,files+'SHA256SUMS',...readerPackages,studioRelease,studioSetup])
+    release,files+'SHA256SUMS',...readerPackages,...studioLinks,...studioSetups.map(([url])=>url)])
   for (const name of docs) assert.ok(statSync(join(__dirname,'..',name)).isFile())
   for (const link of explicitLinks) assert.ok(refs.includes(link), 'Expected project destination '+link)
   for (const ref of refs) {
@@ -279,18 +286,25 @@ async function faqAndDownloads(page) {
   await page.waitForFunction(()=>document.activeElement.id==='downloads')
   const packages=page.locator('#downloads .btn')
   assert.equal(await packages.count(),6)
-  await page.locator('.editions [href="#studio-setup"]').click()
+  await page.locator('.hero [href="#studio-setup"]').click()
   await page.waitForURL(url=>url.hash==='#studio-setup')
+  await page.waitForFunction(()=>document.activeElement.id==='studio-setup')
   const setup=page.locator('#studio-setup .btn')
-  assert.equal(await setup.count(),1)
-  assert.equal(await setup.getAttribute('href'),studioSetup)
-  assert.equal(await page.locator('#studio-setup .link').getAttribute('href'),studioRelease)
+  assert.equal(await setup.count(),studioSetups.length)
+  assert.deepEqual(await page.locator('#studio-setup .link').evaluateAll(links=>links.map(a=>a.href)),studioLinks)
   for(const language of ['en','ru']){
-    const name=await setup.getAttribute('aria-label')
-    assert.equal(await setup.innerText(),language==='en'?'Studio setup (ZIP)':'Установщик Studio (ZIP)')
-    assert.ok(name.startsWith(language==='en'?'Download Studio setup':'Скачать установщик Studio'))
-    for(const item of ['macOS','Apple Silicon','ARM64','ZIP']) assert.ok(name.includes(item))
-    assert.ok((await setup.boundingBox()).height>=44)
+    for(const [i,[url,labels]] of studioSetups.entries()){
+      const button=setup.nth(i)
+      const name=await button.getAttribute('aria-label')
+      assert.equal(await button.getAttribute('href'),url)
+      assert.ok(name.startsWith(language==='en'?'Download Studio Next':'Скачать Studio Next'))
+      for(const label of labels)assert.ok(name.includes(label))
+      assert.equal(await button.innerText(),labels[1]+' · '+labels.at(-1))
+      assert.ok((await button.boundingBox()).height>=44)
+      const description=await button.getAttribute('aria-describedby')
+      assert.ok(await page.locator('#'+description).isVisible())
+    }
+    assert.match(await page.locator('#setup-windows').innerText(),language==='en'?/not been run/:/не проверен/)
     for(const item of await packages.all()){
       const name=await item.getAttribute('aria-label')
       const url=await item.getAttribute('href')
@@ -381,7 +395,7 @@ async function menuAndPlayback(page) {
     })
     assert.ok(visible,'Header clears '+id+' title')
   }
-  for (const id of ['editions','downloads','map','pixel-lab','privacy']) {
+  for (const id of ['editions','studio-setup','map','pixel-lab','privacy']) {
     if (narrow) await toggle.click()
     const anchor = page.locator('#navigation [href="#'+id+'"]')
     await anchor.focus()
@@ -479,9 +493,11 @@ async function keyboardEntry(page,source) {
   await page.waitForURL(url=>url.hash==='#top')
   await active('main')
   await key('Tab')
-  await active('.hero [data-lesson]')
+  await active('.hero [href="#studio-setup"]')
   await key('Tab')
-  await active('.hero .btn--secondary')
+  await active('.hero [href="#downloads"]')
+  await key('Tab')
+  await active('.hero [data-lesson]')
   const downloadLinks=await page.locator('#downloads a, #studio-setup a').evaluateAll(list=>list.map(a=>'#'+a.closest('section').id+' [href="'+a.href+'"]'))
   for(const selector of ['.studio a','.editions [href="#studio-setup"]','.editions [href="#downloads"]',
     '.editions a[href*="demo/index.html"]',...downloadLinks,
@@ -558,10 +574,10 @@ async function touchAndFallback(browser,source) {
       await page.screenshot({path:join(shots,'touch-375-ru.png'),scale:'css'})
     }
     await touch('.nav__toggle')
-    await touch('#navigation [href="#downloads"]')
-    await page.waitForURL(url=>url.hash==='#downloads')
-    await page.waitForFunction(()=>Math.abs(document.getElementById('downloads').getBoundingClientRect().top-document.querySelector('.nav').offsetHeight-24)<2)
-    assert.equal(await page.locator('#downloads-title').innerText(),'Скачать Reader')
+    await touch('#navigation [href="#studio-setup"]')
+    await page.waitForURL(url=>url.hash==='#studio-setup')
+    await page.waitForFunction(()=>Math.abs(document.getElementById('studio-setup').getBoundingClientRect().top-document.querySelector('.nav').offsetHeight-24)<2)
+    assert.equal(await page.locator('#setup-title').innerText(),'Скачать Studio Next')
     assert.equal(await page.locator('.nav__toggle').getAttribute('aria-expanded'),'false')
     await touch('.nav__toggle')
     await touch('#navigation [href="#pixel-lab"]')

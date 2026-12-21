@@ -55,7 +55,7 @@ function assetReferences(html) {
     .replace('<link rel="canonical" href="https://imranqsl212.github.io/ReverseMaxxing/">','')
     .replace(/<a\b[^>]*? href="https:\/\/github\.com\/Imranqsl212\/ReverseMaxxing(?:\/blob\/main\/(?:docs\/(?:README|BUILD)|CONTRIBUTING)\.md)?"[^>]*>/g,'')
     .replace(/<a\b[^>]*? href="https:\/\/github\.com\/Imranqsl212\/ReverseMaxxing\/releases\/(?:tag|download)\/v2\.0\.0-rc\.1[^"]*"[^>]*>/g,'')
-    .replace(/<a\b[^>]*? href="https:\/\/github\.com\/Imranqsl212\/ReverseMaxxing\/releases\/(?:tag\/studio-v2\.0\.0-rc\.1|download\/studio-v2\.0\.0-rc\.1\/ReverseMaxxing-Studio-macOS-arm64-Setup\.zip)"[^>]*>/g,'')
+    .replace(/<a\b[^>]*? href="https:\/\/github\.com\/Imranqsl212\/ReverseMaxxing\/releases\/(?:tag|download)\/studio-v2\.0\.0-next\.20[^"]*"[^>]*>/g,'')
 }
 
 test('Sharing uses one fixed project URL. Only deliberate navigation may leave the page',()=>{
@@ -100,11 +100,11 @@ test('Studio leads the page and the browser opens the map with an explicit scope
   assert.ok(html.indexOf('id="editions"')<html.indexOf('id="pixel-lab"'))
 })
 
-test('Main navigation prioritizes Reader downloads and the call map, with challenge and playback inside Pixel Lab',()=>{
+test('Main navigation prioritizes Studio Next downloads and the call map, with challenge and playback inside Pixel Lab',()=>{
   const html=readFileSync(join(root,'docs/site/index.html'),'utf8')
   const nav=html.match(/<nav\b[^>]*>([\s\S]*?)<\/nav>/)[1]
   const targets=[...nav.matchAll(/href="#([^"]+)"/g)].map(match=>match[1])
-  assert.deepEqual(targets,['editions','downloads','map','pixel-lab','privacy'])
+  assert.deepEqual(targets,['editions','studio-setup','map','pixel-lab','privacy'])
   for(const id of [...targets,'challenge','video']) assert.equal(html.split('id="'+id+'"').length,2)
   assert.match(html,/<section id="build"[^>]*>[\s\S]*?python3 portable\/release_test\.py/)
   const lab=html.match(/<section id="pixel-lab"[^>]*>([\s\S]*?)<\/section>/)[1]
@@ -129,18 +129,24 @@ test('Reader offers one direct ZIP per system and processor, plus versioned chec
   assert.doesNotMatch(section,/\sdownload[= ]/)
 })
 
-test('Studio links its own setup ZIP and describes the one-time install in both languages',()=>{
+test('Studio Next offers three installers, release details, checksums and source in both languages',()=>{
   const html=readFileSync(join(root,'docs/site/index.html'),'utf8')
-  assert.match(html,/href="#studio-setup"/)
+  const hero=html.match(/<section class="hero"[^>]*>([\s\S]*?)<\/section>/)[1]
+  assert.match(hero,/class="btn btn--primary" href="#studio-setup"[^>]*>\s*<span[^>]*>Download Studio Next</)
+  assert.ok(html.indexOf('id="studio-setup"')<html.indexOf('id="downloads"'))
   const setup=html.match(/<section id="studio-setup"[^>]*>([\s\S]*?)<\/section>/)[1]
   const prefix='https://github.com/Imranqsl212/ReverseMaxxing/releases/'
+  const files=prefix+'download/studio-v2.0.0-next.20/'
   assert.deepEqual([...setup.matchAll(/<a\b[^>]*href="([^"]+)"/g)].map(m=>m[1]),[
-    prefix+'download/studio-v2.0.0-rc.1/ReverseMaxxing-Studio-macOS-arm64-Setup.zip',
-    prefix+'tag/studio-v2.0.0-rc.1'
+    files+'ReverseMaxxing-Studio-Next-macos-arm64.zip',
+    files+'ReverseMaxxing-Studio-Next-windows-x86_64.zip',
+    files+'ReverseMaxxing-Studio-Next-linux-x86_64.tar.gz',
+    files+'SHA256SUMS.txt',prefix+'tag/studio-v2.0.0-next.20',files+'ReverseMaxxing-source.zip'
   ])
-  for(const label of ['macOS 14+', 'Apple Silicon', 'dependencies directly from their providers',
-    'напрямую у поставщиков', 'notarized', 'Нотариального заверения Apple нет']) assert.ok(setup.includes(label),label)
-  assert.equal(setup.split('Apple Command Line Tools').length,3)
+  for(const label of ['Build 20','Сборка 20','macOS 14+','Apple Silicon','notarized','заверения Apple',
+    'not been run on Windows','Запуск в Windows не проверен','x86-64 emulation','под эмуляцией x86-64',
+    '900 MB','900 МБ','5 GiB','5 ГиБ']) assert.ok(setup.includes(label),label)
+  assert.doesNotMatch(html,/Apple Command Line Tools|studio-v2\.0\.0-rc\.1|Studio on an Apple Silicon Mac/)
   assert.doesNotMatch(setup,/\sdownload[= ]/)
 })
 

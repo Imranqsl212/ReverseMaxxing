@@ -305,7 +305,8 @@ function mountResultMap(host, initial, options = {}) {
         t('Исходный чек — 857¢. Изменения действуют только в модели расчёта.','The original total is 857¢. Changes apply only to this example model.')
       panel.append(el('p','hint',tip))
     }else if(options.studio){
-      const actions=div('studio-actions',ctl('code',t('Открыть в Studio','Open in Studio'),()=>options.studio(n.address),'studio'),
+      const actions=div('studio-actions',ctl('code',t('Открыть в Studio','Open in Studio'),()=>options.studio(n.address),'studio'))
+      if(options.ask)actions.append(
         ctl('book',t('Подготовить вопрос Codex','Draft a Codex question'),()=>options.ask(n),'ask'),
         el('p','hint',t('Вы сможете проверить вопрос до отправки.','You can review the question before sending.')))
       panel.insertBefore(actions,panel.querySelector('.filebar'))

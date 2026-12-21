@@ -14,6 +14,7 @@ const paths = {
   debug:'M8 5h8v4H8z M7 9h10v6a5 5 0 0 1-10 0z M3 9l4 2 M3 15h4 M17 11l4-2 M17 15h4 M12 12v7',
   translate:'M3 6h17l-4-4 M21 18H4l4 4 M10 10l-2 2 2 2 M14 10l2 2-2 2',
   emulate:'M6 3l14 9-14 9z',
+  extensions:'M3 4h7v16H3z M14 4h7v16h-7z M5 8h3m8 0h3M5 12h3m8 4h3',
   playground:'M2 9l10-5 10 5-10 5z M6 11v5q6 6 12 0v-5 M22 9v7',
   pad:'M3 5h18v14H3z M7 9l3 3-3 3 M13 15h4',
   notes:'M19 6V3H5l8 9-8 9h14v-3',
@@ -41,7 +42,9 @@ const russianLabels = Object.freeze({
   'Assembly to C':'Ассемблер и C',
   'Emulation & analysis':'Пошаговый разбор',
   'Debug session':'Отладка',
-  'Write and run code locally':'Запуск кода на этом Mac',
+  'Build comparison':'Сравнение сборок',
+  'Compare files and run report extensions':'Сравнение файлов и расширения отчётов',
+  'Write and run code locally':'Запуск кода на этом компьютере',
   'Convert, preview and export bytes':'Просмотр, преобразования и экспорт',
   'Read arithmetic as C':'Арифметика на языке C',
   'Trace register arithmetic':'Расчёт по шагам',
@@ -59,6 +62,7 @@ const russianLabels = Object.freeze({
   'Show tab labels':'Показать названия',
   'Hide tab labels':'Скрыть названия',
   'Display settings':'Внешний вид',
+  'Binary analysis':'Анализ бинарных файлов',
   'Binary analysis for macOS':'Анализ бинарных файлов на Mac',
   'Choose file':'Выбрать файл',
   'Open a program':'Открыть программу',
@@ -99,7 +103,7 @@ const russianLabels = Object.freeze({
   'Create a project or drop a binary anywhere in this window.':'Создайте проект или перетащите программу в окно.',
   'Create a project':'Создать проект',
   'Projects':'Проекты',
-  'Local files, annotations and conversations':'Файлы, заметки и переписка на этом Mac',
+  'Local files, annotations and conversations':'Файлы, заметки и переписка на этом компьютере',
   'Opening project…':'Открываем проект…',
   'Restore from file':'Из файла проекта',
   'Open portable project file':'Открыть переносимый проект',
@@ -148,11 +152,13 @@ export function createInterface(React,store,display,invoke,api,canMove,guide) {
   }
   function Insignia(){return h('div',{className:'rm-badge','aria-hidden':true},h(Mark,{size:35}))}
   const pages = {
+    extensions:'Build comparison',
     home:'Start', projects:'Library', workspace:'Studio', copilot:'Assistant',
     playground:'Playground',pad:'Reading guide',notes:'Script editor',bytes:'Data pipeline',engines:'Components',
     translate:'Assembly to C',emulate:'Emulation & analysis',debug:'Debug session'
   }
   const descriptions = {
+    extensions:'Compare files and run report extensions',
     playground:'Try a lesson and check your answer',notes:'Write and run code locally',bytes:'Convert, preview and export bytes',
     translate:'Read arithmetic as C',emulate:'Trace register arithmetic',
     debug:'Step through a program in LLDB',pad:'Look up ARM64 and x86 instructions',
@@ -174,6 +180,7 @@ export function createInterface(React,store,display,invoke,api,canMove,guide) {
       return ()=>events.forEach(key=>window.removeEventListener(key,dismiss))
     },[])
     const tab=id=>{
+      if(id==='debug'&&window.rmxDesktop)return null
       const name=label(pages[id]),help=label(descriptions[id])
       const go=()=>{
         tools.current.open=false
@@ -243,7 +250,7 @@ export function createInterface(React,store,display,invoke,api,canMove,guide) {
       h('div',{className:'rm-spread'},
         h('div',{className:'rm-desk'},
           h('section',{className:'rm-headline'},
-            h('div',{className:'rm-kicker'},h('i',null),label('Binary analysis for macOS')),
+            h('div',{className:'rm-kicker'},h('i',null),label(globalThis.rmxDesktop?'Binary analysis':'Binary analysis for macOS')),
             h('h1',null,'Reverse',h('span',null,'Maxxing')),
             h('p',null,label('Inspect binaries locally, follow calls between functions and annotate addresses.'))),
           h('section',{className:'rm-open','aria-label':label('Open a program')},

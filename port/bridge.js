@@ -3,7 +3,7 @@
     if (location.origin !== __ORIGIN__ || window !== top) return;
     const native = (op, args = {}) => window.webkit.messageHandlers.rmx.postMessage({op, ...args});
     const listeners = new Map(), callbacks = new Map();
-    const settings = new Set(['rmx-display-v1', 'rmx-workspace-v1', 'rmx-reading-v1']);
+    const settings = new Set(['rmx-display-v1', 'rmx-workspace-v1', 'rmx-reading-v1', 'rmx-reports-v1']);
     for (const [k,v] of Object.entries(__SETTINGS__)) {
         if (settings.has(k)) localStorage.setItem(k,v);
     }

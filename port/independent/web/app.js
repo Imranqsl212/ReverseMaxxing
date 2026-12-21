@@ -14,6 +14,7 @@ import {worksheetLanguages,createWorksheet,checkWorksheet} from './worksheet.js'
 import {mountLearningLab} from './playground-lab.js'
 import {ReviewNotes,SearchNotes} from './review.js'
 import {readingList} from './reading.js'
+import {createExtensions} from './extensions.js'
 import * as studio from './studio.js'
 const {mountStudio}=studio
 
@@ -52,7 +53,7 @@ const saved=key=>{try{return JSON.parse(localStorage.getItem(key))||{}}catch{ret
 const uiText=(en,ru)=>document.documentElement.lang==='en'?en:ru
 const locale=document.documentElement.lang==='ru'?'ru':'en'
 let prefs={intro:false,motion:true,navigation:locale,codeSize:13,...saved('rmx-display-v1'),locale}
-const sessionViews=new Set(['playground','notes','bytes','translate','emulate'])
+const sessionViews=new Set(['playground','notes','bytes','translate','emulate','extensions'])
 const titles=new Map(),titleCounts=new Map(),lastFiles=new Map()
 let indexedProjects
 function indexProjects(projects){
@@ -159,6 +160,7 @@ function selectBinary(id){
 const queries={invalidateQueries({queryKey}){if(queryKey[0]==='projects')refresh()}}
 function Mark(props){return h(ui.Mark,props)}
 const guide=createProgramGuide(React,store,api,queries,Mark,Mark,download)
+const Extensions=createExtensions(React,{api,download,notify})
 const canMove=()=>prefs.motion&&!matchMedia('(prefers-reduced-motion: reduce)').matches
 const ui=createInterface(React,store,{getState:()=>prefs},invoke,api,canMove,guide)
 const show=modal=>set({modal,palette:false,noteQuery:''})
@@ -326,7 +328,7 @@ function Workspace({document}) {
   const pending=['queued','analyzing','importing'].includes(item.status)
   return h(guide.Workspace,null,item.status==='ready'?h(Studio,{binary:item,key:item.id}):
     h('div',{className:'rm-center'},h(Mark,{state:pending?'working':'idle',size:48}),
-      h('h2',null,item.name),h('p',null,pending?uiText("Ghidra is reading the file on this Mac…",'Ghidra изучает файл на этом Mac…'):item.error||uiText("Analysis stopped",'Анализ остановлен')),
+      h('h2',null,item.name),h('p',null,pending?uiText("Ghidra is reading the file on this computer…",'Ghidra изучает файл на этом компьютере…'):item.error||uiText("Analysis stopped",'Анализ остановлен')),
       pending&&state.job?.binary_id===item.id&&state.job.status==='running'&&
         h('progress',{max:100,value:state.job.progress,'aria-label':uiText("Analysis progress",'Ход анализа')}),
       pending&&btn(uiText("Stop analysis",'Остановить анализ'),async()=>{
@@ -487,7 +489,7 @@ function Search(){
     ['Receipt demo',()=>guide.showMap(true)],['Provider settings',()=>show('provider')],
     ['Display settings',()=>show('display')],['Assistant',()=>set({view:'copilot'})],
     ['Script editor',()=>set({view:'notes'})],['Data pipeline',()=>set({view:'bytes'})],
-    ['Debug session · LLDB',()=>set({view:'debug'})],['Assembly to C',()=>set({view:'translate'})],
+    ...(!window.rmxDesktop?[['Debug session · LLDB',()=>set({view:'debug'})]]:[]),['Assembly to C',()=>set({view:'translate'})],
     ['Emulation & analysis',()=>set({view:'emulate'})],['Reading guide',()=>set({view:'pad'})],
     ['Mac demo',()=>invoke('macDemo')],['Museum tickets',()=>invoke('example')],
     ['Byte map',()=>invoke('byteMap')],['Callers',()=>invoke('callers')],
@@ -569,14 +571,16 @@ function Display(){
       reading.setEnabled(e.target.checked)
       update({...options})
       set({revision:state.revision+1})
-    }}),uiText("Remember the last function in each recent project on this Mac",'Запоминать последнюю функцию недавних проектов на этом Mac')),
+    }}),uiText("Remember the last function in each recent project on this computer",'Запоминать последнюю функцию недавних проектов на этом компьютере')),
     ...[['intro',uiText("Intro animation",'Заставка')],['motion',uiText("Motion",'Анимации')]].map(([key,text])=>h('label',{key},
       h('input',{type:'checkbox',checked:options[key],onChange:e=>change(key,e.target.checked)}),text)),
     btn(uiText("Done",'Готово'),close,{className:'primary'}))
 }
 const providerOptions=()=>({
-  codex:['Codex CLI','auto','Codex CLI · ChatGPT'],
-  ollama:['Ollama','qwen2.5-coder:1.5b','Ollama · on this Mac'],
+  ...(!window.rmxDesktop?{
+    codex:['Codex CLI','auto','Codex CLI · ChatGPT'],
+    ollama:['Ollama','qwen2.5-coder:1.5b','Ollama · on this computer']
+  }:{}),
   gpt:['OpenAI Responses','','https://api.openai.com/v1'],
   openai:['OpenAI-compatible','','https://api.openai.com/v1'],
   anthropic:['Anthropic','','https://api.anthropic.com/v1'],
@@ -618,22 +622,23 @@ function Provider(){
       onChange:e=>{if(!policy.local_only||e.target.value==='offline')update(defaults(e.target.value))}},
       ...Object.entries(providers).map(([id,[label]])=>h('option',{value:id,key:id,disabled:policy.local_only&&id!=='offline'},label))),
     value.provider==='offline'
-      ?h('p',{'data-copilot':'offline-info'},uiText("The offline guide uses the function summary and code on this Mac. It works without a model or a key.",'Справка строится по карточке функции и строкам кода на этом Mac. Для неё не нужны модель и ключи.'))
+      ?h('p',{'data-copilot':'offline-info'},uiText("The offline guide uses the function summary and code on this computer. It works without a model or a key.",'Справка строится по карточке функции и строкам кода на этом компьютере. Для неё не нужны модель и ключи.'))
       :field('model',uiText("Model",'Модель')),
     policy.local_only&&providers[policy.saved_provider]&&h('p',{'data-copilot':'saved-provider'},
       uiText("Saved choice · ",'Сохранённый выбор · ')+providers[policy.saved_provider][0]+uiText(". It is temporarily disabled. Local-only mode preserves your settings and keys.",'. Он временно отключён. Включение локального режима не изменяет настройки и ключи.')),
     !['ollama','codex','offline'].includes(value.provider)&&h(Fragment,null,
       field('endpoint',uiText("Endpoint",'Адрес'),'url',{readOnly:value.provider==='gpt'}),
-      field('api_key',uiText("New key for macOS Keychain",'Новый ключ для Связки ключей macOS'),'password',{required:false}),
+      field('api_key',window.rmxDesktop?uiText('API key for this session only','Ключ API только для этого сеанса'):uiText("New key for macOS Keychain",'Новый ключ для Связки ключей macOS'),'password',{required:false}),
       h('label',null,h('input',{type:'checkbox',checked:!!value.remove_key,onChange:e=>update({...value,remove_key:e.target.checked})}),uiText("Remove the saved key for this endpoint",'Удалить сохранённый ключ этого адреса'))),
     h('p',null,policy.local_only?uiText("Local-only mode blocks model requests, CLI launches and key changes in both Assistant tabs.",'Запросы к моделям, запуск CLI и операции с ключами заблокированы для обеих вкладок Assistant.'):
+      window.rmxDesktop?uiText("Model settings apply to one function. Whole-program help runs locally.",'Настройки модели действуют для одной функции. Справка по программе работает локально.'):
       uiText("These settings send no code. In Whole program you can choose separately between the offline guide and Codex.",'Настройка не отправляет код. Во вкладке «Вся программа» выбор между локальной справкой и Codex выполняется отдельно.')),
     h('button',{className:'primary','data-copilot':'save',disabled:saving},policy.local_only?uiText("Done",'Готово'):uiText("Save",'Сохранить'))))
 }
 const guideTopics=()=>[uiText("Explain simply",'Объясни простыми словами'),uiText("What inputs does it take?",'Какие данные она принимает?'),uiText("What functions does it call?",'Какие функции она вызывает?')]
 const functionDrafts=new Map()
 function FunctionChat(){
-  const helpTopics=guideTopics()
+  const helpTopics=[...guideTopics(),uiText('Types and decisions','Типы и ветвления')]
   const {binaryId,functionAddress,revision}=store()
   const policy=guide.usePrivacy()
   const settings=useRead(policy.ready&&!policy.saving?'/copilot/config?revision='+policy.revision:null,revision)
@@ -656,16 +661,33 @@ function FunctionChat(){
   const [mode,choose]=useState('MENTOR')
   const history=useRead(binaryId&&'/copilot/program/'+binaryId+'/history?before='+cursor,answer).data
   const [withNotes,addNotes]=useState(false),[withListing,addListing]=useState(false)
+  const [withStructure,addStructure]=useState(false)
+  const tasks=[
+    uiText('Document the interface','Описать интерфейс'),
+    uiText('Explain branches','Объяснить ветвления'),
+    uiText('Suggest readable names','Предложить имена')
+  ]
+  function draftTask(index){
+    const questions=[
+      uiText('Document the parameters, return value and any record fields. Separate imported types from deductions. Cite the source lines for each conclusion.',
+        'Опиши параметры, результат и поля структур. Отдели импортированные типы от предположений. Подкрепи выводы ссылками на строки.'),
+      uiText('Which decisions change the output? Summarize the alternatives in a table, citing the matching pseudocode lines. Flag any missing evidence.',
+        'Какие условия меняют результат? Составь таблицу вариантов со ссылками на строки псевдокода. Укажи пробелы в данных.'),
+      uiText('Propose clear names for the function and its parameters. Give the current name, suggested name and evidence for each. Do not change the project.',
+        'Предложи понятные имена функции и параметров. Для каждого укажи прежнее имя, новое имя и обоснование. Не меняй проект.')
+    ]
+    edit(questions[index]);choose('ANALYST')
+  }
   const [review,setReview]=useState(null),[ticket,track]=useState(null)
   const active=useRef(null)
   useEffect(()=>{
-    addNotes(false);addListing(false);setReview(null)
+    addNotes(false);addListing(false);addStructure(false);setReview(null)
   },[target?.provider,target?.endpoint,target?.model,policy.revision])
   const submit=async(approval=null)=>{
     if(!target||busy||!policy.ready||policy.saving||(!offline&&policy.local_only))return
     const body={binary_id:binaryId,address:functionAddress,locale:uiText('en','ru'),
       message:offline?helpTopics[topic]:message,mode:offline?'MENTOR':mode,recipient:target,
-      privacy_revision:policy.revision,include_notes:withNotes,include_listing:withListing}
+      privacy_revision:policy.revision,include_notes:withNotes,include_listing:withListing,include_structure:withStructure}
     sending(true)
     try {
       if(!offline&&!approval){
@@ -679,8 +701,8 @@ function FunctionChat(){
       }
       const response=await send('/copilot/chat',{...body,consent:true})
       if(!offline&&functionDrafts.get(id)===message)functionDrafts.delete(id)
-      page(0);reply({...target,text:response.answer,proof:response.evidence})
-      addNotes(false);addListing(false)
+      page(0);reply({...target,text:response.answer,proof:response.evidence,question:body.message})
+      addNotes(false);addListing(false);addStructure(false)
     }catch(e){if(!approval||active.current)notify(e)}
     finally{active.current=null;track(null);sending(false)}
   }
@@ -696,20 +718,25 @@ function FunctionChat(){
       ()=>show('provider'),{'data-copilot':'provider',disabled:busy}),
     context&&h('details',{'data-copilot':'local-review',onToggle:e=>toggleClassic(e.currentTarget.open)},
       h('summary',null,uiText("Local 1.5 preview",'Локальный просмотр 1.5')),
-      h('p',null,uiText("Detailed summary with bytes, instructions and links. It stays on this Mac. Check the separate model preview before sending a question.",'Расширенная карточка с байтами, инструкциями и ссылками. Остаётся на этом Mac. Перед отправкой вопроса проверьте отдельный предпросмотр для модели.')),
+      h('p',null,uiText("Detailed summary with bytes, instructions and links. It stays on this computer. Check the separate model preview before sending a question.",'Расширенная карточка с байтами, инструкциями и ссылками. Остаётся на этом компьютере. Перед отправкой вопроса проверьте отдельный предпросмотр для модели.')),
       showClassic&&(classic.data?h('pre',{'data-copilot':'local-data'},JSON.stringify(classic.data,null,2)):
         h('p',null,classic.error?.message||uiText("Reading function data…",'Читаем данные функции…')))),
     context&&offline&&h(Fragment,null,
       h('p',null,uiText("The guide uses the summary, references and available Source and ASM lines. Select a line in the answer to inspect it in Studio.",'Справка использует карточку, связи и доступные строки Source и ASM. Нажмите на строку в ответе, чтобы проверить её в Studio.')),
       h('select',{'aria-label':uiText("Guide topic",'Раздел справки'),'data-copilot':'offline-topic',value:topic,onChange:e=>setTopic(Number(e.target.value))},
         ...helpTopics.map((label,index)=>h('option',{value:index,key:index},label))),
-      h('p',null,uiText("These questions and answers stay in local file history. They are excluded from model requests.",'Эти вопросы и ответы сохраняются в истории файла на Mac и исключены из контекста моделей.')),
+      h('p',null,uiText("These questions and answers stay in local file history. They are excluded from model requests.",'Эти вопросы и ответы сохраняются в локальной истории файла и исключены из контекста моделей.')),
       btn(busy?uiText("Opening…",'Открываю…'):uiText("Show guide and save in history",'Показать справку и сохранить в истории'),()=>submit(),
         {className:'primary','data-copilot':'offline-ask',disabled:busy})),
     context&&target&&!offline&&h(Fragment,null,
+      h('div',{className:'rm-ai-tasks'},...tasks.map((title,index)=>btn(title,()=>draftTask(index),
+        {key:title,'data-ai-task':index,disabled:busy||!!review}))),
       h('select',{value:mode,disabled:busy,'aria-label':uiText("Explanation style",'Стиль объяснения'),onChange:e=>choose(e.target.value)},
         h('option',{value:'MENTOR'},uiText("Step by step",'По шагам')),h('option',{value:'ANALYST'},uiText("Detailed",'Подробно')),h('option',{value:'SPEEDRUN'},uiText("Brief",'Кратко'))),
       h('textarea',{rows:4,value:message,maxLength:12000,disabled:busy,'aria-label':uiText("Question about the function",'Вопрос о функции'),onChange:e=>edit(e.target.value)}),
+      h('label',{className:'rm-ai-scope'},h('input',{type:'checkbox',checked:withStructure,disabled:busy||!!review,
+        'data-copilot':'include-structure',onChange:e=>addStructure(e.target.checked)}),
+        uiText('Include types, record fields and branch counts','Добавить типы, поля структур и число ветвлений')),
       target.provider!=='ollama'&&h('div',{className:'vg-include'},
         h('label',null,h('input',{type:'checkbox',checked:withListing,disabled:busy,'data-copilot':'include-listing',onChange:e=>addListing(e.target.checked)}),
           uiText("Include listing, operations and links",'Добавить листинг, операции и связи')),
@@ -723,6 +750,10 @@ function FunctionChat(){
     answer&&answer.provider===target?.provider&&answer.endpoint===target.endpoint&&answer.model===target.model&&h('div',{className:'vg-current-answer'},
       !offline&&h('strong',null,uiText("Model response · interpretation",'Ответ модели · гипотеза')),
       h('pre',{'data-copilot':offline?'offline-answer':'answer'},answer.text),
+      btn(uiText('Save review as JSON','Сохранить разбор в JSON'),()=>download('studio-review.json',
+        JSON.stringify({schema:'rmx-function-review-v1',address:functionAddress,question:answer.question,
+          provider:answer.provider,model:answer.model,answer:answer.text,evidence:answer.proof},null,2)).catch(notify),
+        {'data-copilot':'save-review'}),
       h(guide.Evidence,{proof:answer.proof,id:binaryId,expanded:true})),
     history?.turns.length>0&&h('details',null,h('summary',null,uiText("Shared file history",'Общая история файла')),
       cursor>0&&btn(uiText("Latest messages",'К последним сообщениям'),()=>page(0)),
@@ -912,7 +943,7 @@ function Utility({view}) {
         return code?code+'   '+(Object.hasOwn(instructions,code)?instructions[code]:uiText("No reference entry",'Нет в справочнике')):''
       }).join('\n')))
   }else{
-    content=h(Fragment,null,h('h1',null,uiText("Components",'Компоненты')),h('p',null,'ReverseMaxxing 2.0 RC 1 · Apple Silicon'),
+    content=h(Fragment,null,h('h1',null,uiText("Components",'Компоненты')),h('p',null,window.rmxDesktop?'ReverseMaxxing Studio Next · x86-64':'ReverseMaxxing Studio Next · Apple Silicon'),
       h(ComponentDiagnostics),
       h('h3',null,uiText("Editor languages",'Языки редактора')),languages.error?h(ReadError,{error:languages.error,retry:languages.refetch}):
         h('div',null,...(languages.data?.runtimes||[]).map(r=>h('p',{key:r.language,
@@ -924,8 +955,8 @@ function Utility({view}) {
             ({ok:uiText(" · Verified · 100",' · Проверено · 100'),failed:uiText(" · Sample failed",' · Ошибка примера'),running:uiText(" · Checking…",' · Проверяем…')})[checked[r.language]])))),
       btn(active?uiText("Stop checks",'Остановить проверку'):uiText("Check editor runtimes",'Проверить среды редактора'),probe,{'data-runtime':'check'}),
       h('p',null,uiText("Seven examples read 65 and must print 100. Java and Rust use a limited teaching syntax. This check leaves your open tabs alone.",'Семь примеров получают 65 и должны вывести 100. Java и Rust работают в учебном режиме с ограниченным синтаксисом. Открытые вкладки в проверке не участвуют.')),
-      h('h3',null,uiText("External debugger",'Внешний отладчик')),btn(uiText("Open LLDB",'Открыть LLDB'),()=>set({view:'debug'})),
-      h('p',null,uiText("To check Apple Command Line Tools, load the Mac demo in Debug session.",'Для проверки Apple Command Line Tools загрузите Mac demo в разделе Debug session.')),
+      !window.rmxDesktop&&h('h3',null,uiText("External debugger",'Внешний отладчик')),!window.rmxDesktop&&btn(uiText("Open LLDB",'Открыть LLDB'),()=>set({view:'debug'})),
+      !window.rmxDesktop&&h('p',null,uiText("To check Apple Command Line Tools, load the Mac demo in Debug session.",'Для проверки Apple Command Line Tools загрузите Mac demo в разделе Debug session.')),
       h('h3',null,uiText("Optional models",'Модели по выбору')),btn(uiText("Provider settings",'Настройки провайдера'),()=>show('provider')),
       h('p',null,uiText("Licenses in the app package",'Путь к лицензиям в пакете приложения')),h('code',null,'Contents/Resources/THIRD-PARTY.md'))
   }
@@ -1005,18 +1036,22 @@ window.rmBeforeClose=()=>{
   return true
 }
 
+if(window.rmxDesktop)window.addEventListener('beforeunload',e=>{
+  if(!window.rmxDesktop.closing()&&pendingChanges().length){e.preventDefault();e.returnValue=''}
+})
 function Footer({item,notice,displaying}){
   const policy=guide.usePrivacy()
   const status=policy.saving?uiText("Changing mode…",'Меняем режим…'):!policy.ready?policy.error?uiText("Mode unknown",'Режим неизвестен'):uiText("Checking privacy…",'Проверяем режим…'):
-    policy.local_only?uiText("Local only",'Только на Mac'):uiText("Models allowed",'Модели разрешены')
-  const extra=item?[item.name,bytes(item.size),ui.label(item.status)].join('  ·  '):'ReverseMaxxing 2.0 RC 1'
+    policy.local_only?uiText("Local only",window.rmxDesktop?'Только локально':'Только на Mac'):uiText("Models allowed",'Модели разрешены')
+  const extra=item?[item.name,bytes(item.size),ui.label(item.status)].join('  ·  '):'ReverseMaxxing Studio Next'
   return h('footer',{className:'statusbar'},
     btn(status,()=>show('provider'),{className:'rm-top-policy','data-policy':!policy.ready||policy.saving?'unknown':
       policy.local_only?'offline':'allowed',title:uiText("Privacy and model settings",'Приватность и настройки моделей')}),
     !displaying&&h(RetryPreferences),
     h('span',{role:'status','aria-live':'polite',className:'rm-notice'},notice&&btn(notice,
       ()=>set({notice:null}),{className:'notification',title:notice+uiText(" · Select to dismiss",' · Нажмите, чтобы скрыть')})),
-    h('span',{className:'rm-item-status',title:extra},extra))
+    h('span',{className:'rm-item-status',title:extra},extra),
+    window.rmxDesktop&&btn(uiText('Quit Studio','Закрыть Studio'),()=>window.rmxDesktop.quit(),{'data-desktop':'quit'}))
 }
 
 function App(){
@@ -1047,6 +1082,8 @@ function App(){
       onImport:actions.import,review:()=>show('review'),findNotes:()=>show('findNotes'),restore:{isPending:s.restoring,mutate:restore},bytes,
       Status:({value})=>h('span',null,ui.label(value)),Loading:({children})=>h('div',{className:'rm-center'},children),Problem:ReadError});break
     case 'workspace':page=h(Workspace,{document});break
+    case 'extensions':page=h(Extensions,{key:s.projectId||'none',files:all,projectId:s.projectId,binaryId:s.binaryId,
+      openLibrary:()=>set({view:'projects'}),addFile:actions.import});break
     case 'copilot':page=h(guide.Copilot,null,h(FunctionChat,{key:s.binaryId+'-'+s.functionAddress}));break
     default:page=tools[s.view]?h(Tool,{view:s.view,key:[s.view,s.projectId,s.binaryId].join(':')}):h(Utility,{view:s.view,key:s.view})
   }
