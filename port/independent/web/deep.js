@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import {prepareFiles,importDeep,queryURL,projectURL,post,firstView,timeline,move,verifyReport,
   selections,targetOf,sameTarget,focusIndex,adjacentPage,catalogNavigation,recentViews,canonicalRva,catalogURL,catalogCoverage,previewDetails,
-  loaderImport,routeNodes,validRangePage,symbolNames} from './deep-model.js'
+  loaderImport,routeNodes,validRangePage,symbolNames,bindingEvidence} from './deep-model.js'
 import {createInspector} from './deep-inspector.js'
 import {createQuestions,callLookup} from './deep-questions.js'
 import {createClasses,supportsClasses} from './deep-classes.js'
@@ -159,6 +159,16 @@ const comparisonMessages={
   'Bindings are still pending.':'Связи ещё проверяются.',
   'Only this function and its direct import bindings were checked.':
     'Проверены только эта функция и её прямые связи с импортом.',
+  'A recorded call leads to different provider locations in these builds.':
+    'У записанного вызова разные цели в этих сборках.',
+  'Open both destinations and compare the same inputs at the recorded call site.':
+    'Откройте обе цели и сравните результаты на одних и тех же входах в месте вызова.',
+  'Check unresolved calls and confirm both provider locations.':
+    'Проверьте неразрешённые вызовы и уточните адреса в обеих сборках.',
+  'Some call paths or destinations could not be checked completely.':
+    'Некоторые пути вызовов или их цели не удалось проверить полностью.',
+  'Up to two calls and an explicit import thunk were checked. Runtime effects are unknown.':
+    'Проверка охватывает до двух вызовов и явно отмеченный переходник импорта. Последствия при выполнении неизвестны.',
   'One candidate shares the symbol, namespace and architecture.':
     'У одного кандидата совпадают символ, пространство имён и архитектура.',
   'Open the pair for the body and data-flow comparison.':'Откройте пару, чтобы сравнить тела и зависимости данных.',
@@ -1255,6 +1265,76 @@ export function createDeep(React,{api,download,notify,uiText:t}){
       h('span',{className:'dpa-warn'},t('The match changed. Refresh the list before inspecting this pair.',
         'Соответствие изменилось. Обновите список перед проверкой этой пары.')),
       button(t('Refresh','Обновить'),refresh))
+    let links
+    try{links=bindingEvidence(data,{path,other,before,after})}
+    catch{
+      return h('div',tag('dependency-error',{role:'alert',className:'dpa-actions'}),
+        h('span',{className:'dpa-warn'},t('The reported call path does not match this pair. Its links are hidden.',
+          'Не удалось сверить путь вызовов с этой парой. Ссылки скрыты.')),
+        button(t('Retry','Повторить проверку'),retry))
+    }
+    const current=t('Current build','Текущая сборка'),peer=t('Other build','Вторая сборка')
+    function destination(change,left){
+      const target=targetOf(left?change.before:change.after)
+      const side=left?current:peer
+      const {module,rva}=target
+      // Two modules can have the same name and the same RVA. Show enough
+      // of both module IDs to distinguish them, even for a shared prefix.
+      let count=12
+      const a=change.before.module,b=change.after.module
+      if(a!==b)while(count<64&&a.slice(0,count)===b.slice(0,count))count+=4
+      const text='ID '+module.slice(0,count)+' · RVA '+rva
+      return button(h(Fragment,null,h('small',null,side),h('span',null,text)),
+        ()=>left?visit(target):openOther(other,target),
+        tag(left?'dependency-before':'dependency-after',{className:'dpa-ref','data-module':module,'data-rva':rva,
+          'data-project':left?path.slice(6):other,title:module+' · RVA '+rva,
+          'aria-label':[side,t('Open destination','Открыть цель'),text].join(' · ')}))
+    }
+    function site(edge,i){
+      const source=targetOf(edge.source)
+      const kind=i===2?t('Import thunk','Переходник импорта'):label(edge.kind)
+      const image=source.module===before.module&&before.module_name?before.module_name:'ID '+source.module.slice(0,12)
+      const text='RVA '+edge.site
+      return h('li',{key:edge.id},i>0&&h('span',{'aria-hidden':true},'→'),
+        button(h(Fragment,null,h('span',null,text),h('small',null,kind,' · ',image)),
+          ()=>visit(source,edge.site),tag('dependency-site',{className:'dpa-ref',
+            'data-module':source.module,'data-rva':source.rva,'data-site':edge.site,'data-project':path.slice(6),
+            title:source.module+' · RVA '+source.rva,'aria-label':[current,kind,image,text].join(' · ')})))
+    }
+    function providers(){
+      const limits={
+        'dependency-time':['Time limit reached.','Истекло время проверки.'],
+        'dependency-bound':['The function or call limit was reached.','Достигнут лимит функций или вызовов.'],
+        'example-bound':['Only the first four differences are shown.','Показаны первые четыре различия.'],
+        'uncertain-thunk':['An import thunk could not be verified.','Не удалось подтвердить переходник импорта.'],
+        'shared-entry-unavailable':['No verified common entry.','Не удалось подтвердить общую точку входа.'],
+        'multiple-targets':['A site has multiple targets.','У одного места вызова несколько целей.'],
+        'unresolved-link':['Some calls have no verified destination.','У части вызовов цель не подтверждена.']
+      }
+      const {examined,nodes,different,changes,limit_keys:keys}=links
+      return h(Fragment,null,
+        h('header',tag('dependency-summary',{className:'dpa-fact','data-status':links.status,'data-local':links.local_status,
+          'data-examined':examined,'data-different':different,'data-scope':links.scope}),
+          h('div',{className:'dpa-head'},
+            h('strong',null,t('Direct bindings','Прямые связи'),' · ',status(links.local_status)),
+            h('small',null,t('Functions','Функции'),' ',number(nodes),' · ',t('Sites examined','Рассмотрено переходов'),
+              ' ',number(examined),' · ',t('Different targets','Различий целей'),' ',number(different))),
+          links.status==='same'&&h('p',null,examined?
+            t('The checked calls lead to the same locations.','У проверенных вызовов совпадают адреса и модули.'):
+            t('No calls recorded at this entry.','В этой функции вызовы не зафиксированы.')),
+          !!keys.length&&h('p',{className:'dpa-warn'},
+            links.status==='unknown'&&h('strong',null,t('Call paths','Пути вызовов'),' · ',status('unknown'),' '),
+            keys.map(code=>
+            Object.hasOwn(limits,code)?t(...limits[code]):code).join(' '))),
+        ...changes.map((change,index)=>h('section',tag('dependency-change',{className:'dpa-edge',key:change.call.id}),
+          h('h4',null,t('Call path in the current build','Путь вызовов в текущей сборке'),
+            changes.length>1&&' · '+number(index+1)),
+          h('ol',{className:'dpa-chain'},...[...change.path,change.call].map(site)),
+          h('p',null,change.before.module===change.after.module?
+            t('Different addresses in one module','Разные адреса в одном модуле'):
+            t('Different provider modules','Разные модули поставщика')),
+          h('div',null,destination(change,true),destination(change,false)))))
+    }
     function cell(side,item){
       const left=side==='before'
       const target=left?before:data.after
@@ -1271,21 +1351,26 @@ export function createDeep(React,{api,download,notify,uiText:t}){
     return h('div',{className:'dpa-match-detail','data-status':data.status,'data-support':data.support?.status,
       'data-replay':data.replay?.status},
       h('div',{className:'dpa-head'},
-        h('strong',null,t('Recorded differences','Наблюдаемые различия')),status(data.status)),
+        h('strong',null,links?t('Static call paths','Статические пути вызовов'):
+          t('Recorded differences','Наблюдаемые различия')),status(data.status)),
       data.replay?.status==='absent'&&h('small',null,t(
         'This comparison uses recorded operations. No outputs from paired runs were supplied.',
         'Сверяются записанные операции. Результаты парных запусков не предоставлены.')),
       !!data.evidence?.length&&h('p',null,reasons(data.evidence,data.evidence_keys)),
       !!data.conflicts?.length&&h('p',{className:'dpa-warn'},reasons(data.conflicts)),
+      links&&providers(),
       data.differences?.length?data.differences.map(item=>h('section',{key:item.kind,'data-difference':item.kind},
         h('h4',null,difference(item.kind)),h('div',null,cell('before',item),cell('after',item)))):
-        h('p',{className:'dpa-dim'},t('No examples of differences are available.','Примеров различий нет.')),
+        !links&&h('p',{className:'dpa-dim'},t('No examples of differences are available.','Примеров различий нет.')),
       data.support&&h('div',null,
         h('strong',null,t('Additional build','Дополнительная сборка'),' · ',status(data.support.status)),
         ...Object.entries(data.support.agrees_with||{}).map(([key,side])=>h('p',{key},
           difference(key),' · ',side==='before'?t('Agrees with current','Согласуется с текущей'):
             side==='after'?t('Agrees with other','Согласуется со второй'):label('unknown')))),
       !!data.limits?.length&&h('p',{className:'dpa-dim'},reasons(data.limits,data.limit_keys)),
+      links&&!data.limits?.length&&h('p',{className:'dpa-dim'},t(
+        'Only recorded calls and an explicit import thunk were checked. Runtime effects are unknown.',
+        'Проверены только записанные вызовы и явно отмеченный переходник импорта. Последствия при выполнении неизвестны.')),
       support&&!data.support&&h('p',{className:'dpa-dim'},t('No additional build evidence for this pair.',
         'Для этой пары нет данных из дополнительной сборки.')),
       data.suggestion&&h('p',null,t('Next check','Следующая проверка'),' · ',
@@ -1297,8 +1382,8 @@ export function createDeep(React,{api,download,notify,uiText:t}){
     const {data,loading,error,retry}=useRead(other&&queryURL(path+'/compare',{other,cursor:page.cursor,limit:30}),{revision})
     return h('section',{className:'dpa-compare'},
       h('h2',null,t('Compare two builds','Сравнение двух сборок')),
-      h('p',{className:'dpa-dim'},t('The current project is on the left. Review the matching evidence before carrying an observation over to another build.',
-        'Текущий проект слева. Проверьте основания сопоставления, прежде чем переносить вывод на другую сборку.')),
+      h('p',{className:'dpa-dim'},t('The current project is on the left. Open the matching evidence to check call paths before carrying a finding over to another build.',
+        'Текущий проект слева. Откройте основания сопоставления, чтобы сверить пути вызовов перед переносом вывода на другую сборку.')),
       otherProjects.length?h('label',null,t('Other build','Вторая сборка'),
         h('select',tag('other',{value:other,onChange:e=>go({comparison:e.target.value,comparisonPage:{},support:'',match:null})}),
           option('',t('Choose another build','Выберите вторую сборку')),
@@ -1323,7 +1408,11 @@ export function createDeep(React,{api,download,notify,uiText:t}){
             !sameTarget(match,before)&&h(Fragment,null,
               !!evidence?.length&&h('p',null,reasons(evidence,evidence_keys)),
               !!conflicts?.length&&h('p',{className:'dpa-warn'},reasons(conflicts)),
-              !!limits?.length&&state!=='review'&&h('small',null,reasons(limits,limit_keys))),
+              after&&sameTarget(before,after)&&['stable','review'].includes(state)?
+                h('small',tag('dependency-scope'),limits?.length?reasons(limits,limit_keys):
+                  t('Only this function and its direct import bindings were checked.',
+                    'Проверены только эта функция и её прямые связи с импортом.')):
+                !!limits?.length&&state!=='review'&&h('small',null,reasons(limits,limit_keys))),
             !!alternatives?.length&&h('details',null,h('summary',null,t('Alternatives','Варианты')),
               truncated&&h('p',{className:'dpa-warn'},t('Only the first alternatives are shown.','Показана часть вариантов.')),
               ...alternatives.map((row,j)=>h(Reference,{row,key:j,visit:item=>openOther(other,item)}))),

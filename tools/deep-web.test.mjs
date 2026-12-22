@@ -1169,3 +1169,149 @@ test('A quotient may feed a remainder but no cycle or missing return link is acc
   call.path.splice(1)
   assert.deepEqual(current(),[])
 })
+
+function sharedBindingPair(){
+  const point=(module,rva)=>({module,rva})
+  const entry=point(moduleA,'0x10'),middle=point(moduleA,'0x20'),thunk=point(moduleA,'0x30')
+  const before={...entry,address:'0x100010',name:'same'},after={...before}
+  const other='b'.repeat(32)
+  const path=[
+    {id:1,kind:'direct',source:entry,site:'0x14',target:middle},
+    {id:2,kind:'direct',source:middle,site:'0x24',target:thunk}
+  ]
+  const call={id:3,kind:'import',source:thunk,site:thunk.rva}
+  const change={path,call,before:point(moduleB,'0x10'),after:point('3'.repeat(64),'0x10')}
+  const dependencies={status:'review',scope:'two-calls-and-endpoint-thunk',local_status:'stable',local_limits:[],
+    nodes:3,examined:3,different:1,limit_keys:[],changes:[change]}
+  const row={before,after,alternatives:[],truncated:false,status:'review',dependencies}
+  const query=structuredClone({before,after,other,path:projectURL(id)})
+  return {row,query,change,dependencies}
+}
+
+test('A shared function can reach a different provider through two calls and one import thunk',async()=>{
+  const {bindingEvidence}=await import('../port/independent/web/deep-model.js')
+  const {row,query,change,dependencies}=sharedBindingPair()
+  const initial=structuredClone(row)
+  assert.deepEqual(bindingEvidence(row,query),dependencies)
+  assert.deepEqual(row,initial)
+  assert.equal(bindingEvidence({before:row.before,after:row.after},query),null)
+  change.after={module:change.before.module,rva:'0x44'}
+  assert.equal(bindingEvidence(row,query).different,1,'Different locations in a shared provider are distinct')
+  change.path.pop()
+  change.call.source=change.path[0].target
+  change.call.site='0x28'
+  assert.equal(bindingEvidence(row,query).changes[0].path.length,1)
+  change.path[0].kind='import'
+  change.path[0].target.module='4'.repeat(64)
+  assert.equal(bindingEvidence(row,query).changes[0].call.source.module,'4'.repeat(64))
+  change.path=[]
+  change.call.source={module:row.before.module,rva:row.before.rva}
+  dependencies.local_status='review'
+  assert.equal(bindingEvidence(row,query).changes[0].path.length,0)
+})
+
+test('Shared bindings reject a stale selection, invalid ownership and malformed or cyclic paths',async()=>{
+  const {bindingEvidence}=await import('../port/independent/web/deep-model.js')
+  for(const alter of [
+    ({query})=>{query.other=id},
+    ({query})=>{query.path='/deep/invalid'},
+    ({query})=>{query.other='invalid'},
+    ({query})=>{query.before.rva='0x20'},
+    ({query})=>{query.after.address='0x0100010'},
+    ({row})=>{row.before.address='0x300000'},
+    ({row})=>{row.after.module=moduleB},
+    ({row})=>{row.alternatives=[row.before]},
+    ({row})=>{row.truncated=true},
+    ({row})=>{row.status='changed'},
+    ({row})=>{row.dependencies=null},
+    ({dependencies:d})=>{d.scope='transitive'},
+    ({dependencies:d})=>{d.local_status='changed'},
+    ({dependencies:d})=>{d.status='same'},
+    ({dependencies:d})=>{d.nodes=2},
+    ({dependencies:d})=>{d.nodes=17},
+    ({dependencies:d})=>{d.examined=65},
+    ({dependencies:d})=>{d.examined=2},
+    ({dependencies:d})=>{d.different=2},
+    ({dependencies:d})=>{d.changes=[]},
+    ({dependencies:d})=>{d.limit_keys=['shared-entry-unavailable']},
+    ({dependencies:d})=>{d.limit_keys=['example-bound']},
+    ({dependencies:d})=>{d.limit_keys=['dependency-time','dependency-time']},
+    ({dependencies:d})=>{d.limit_keys=Array(50).fill('dependency-time')},
+    ({change})=>{change.call.target=change.before},
+    ({change})=>{change.call.site='0x34'},
+    ({change})=>{change.call.kind='direct'},
+    ({change})=>{change.call.id=2},
+    ({change})=>{change.call.id=Number.MAX_SAFE_INTEGER+1},
+    ({change})=>{change.call.source={module:moduleB,rva:'0x30'}},
+    ({change})=>{change.before.module=moduleA},
+    ({change})=>{change.after.module=moduleA},
+    ({change})=>{change.after=change.before},
+    ({change})=>{change.before.rva='0x10000000000000000'},
+    ({change})=>{change.after=null},
+    ({change})=>{change.path.push(change.path[1])},
+    ({change})=>{change.path[1].source=change.path[0].source},
+    ({change})=>{change.path[1].kind='import'},
+    ({change})=>{change.path[1].site='0x0021'},
+    ({change})=>{change.path[1].site='0xffffffffffffffff'},
+    ({change})=>{change.path[1].computed=true},
+    ({change})=>{change.path[1].computed=null},
+    ({change})=>{change.path[1].status='ambiguous'},
+    ({change})=>{change.path[0].id=0},
+    ({change})=>{change.path[0].source=change.path[0].target},
+    ({change})=>{change.path[1].target.module=moduleB},
+    ({change})=>{
+      change.path[1].target=change.path[0].source
+      change.call.source=change.path[0].source
+      change.call.site=change.call.source.rva
+    }
+  ]){
+    const fixture=sharedBindingPair()
+    alter(fixture)
+    assert.throws(()=>bindingEvidence(fixture.row,fixture.query),error=>['identity','receipt'].includes(error.deepProblem),String(alter))
+  }
+})
+
+test('Provider example caps, shared prefixes and unresolved branches retain their exact scope',async()=>{
+  const {bindingEvidence}=await import('../port/independent/web/deep-model.js')
+  const {row,query,dependencies:d,change}=sharedBindingPair()
+  const check=()=>bindingEvidence(row,query)
+  const call={...change.call,source:change.path[0].target}
+  d.changes=Array.from({length:4},(_,i)=>({...change,path:change.path.slice(0,1),
+    call:{...call,id:3+i,site:'0x'+(36+i*4).toString(16)}}))
+  Object.assign(d,{nodes:2,examined:64,different:32,limit_keys:['example-bound','unresolved-link']})
+  assert.equal(check().changes.length,4)
+  d.changes[1].call.site=d.changes[0].call.site
+  assert.throws(check,tagged('receipt'))
+  d.changes[1].call.site='0x28'
+  d.changes[1].path=[{...d.changes[0].path[0],site:'0x18'}]
+  assert.throws(check,tagged('receipt'))
+  d.changes.push(change)
+  assert.throws(check,tagged('receipt'))
+  Object.assign(d,{nodes:1,examined:0,different:0,changes:[],status:'unknown',limit_keys:['dependency-bound']})
+  row.status='unknown'
+  assert.equal(check().status,'unknown')
+  d.local_status='review'
+  row.status='review'
+  assert.equal(check().local_status,'review')
+  Object.assign(d,{local_status:'stable',nodes:0,limit_keys:['shared-entry-unavailable']})
+  row.status='unknown'
+  assert.equal(check().changes.length,0)
+  d.limit_keys=['dependency-time']
+  assert.equal(check().status,'unknown')
+  d.limit_keys=[]
+  assert.throws(check,tagged('receipt'))
+  Object.assign(d,{nodes:1,status:'same'})
+  row.status='stable'
+  assert.equal(check().examined,0)
+  d.limit_keys=['multiple-targets']
+  assert.throws(check,tagged('receipt'))
+})
+
+test('Russian provider diagnostics keep evidence separate from execution',async()=>{
+  const {comparisonText}=await import('../port/independent/web/deep.js')
+  assert.match(comparisonText('A recorded call leads to different provider locations in these builds.'),/адрес|цели/)
+  assert.match(comparisonText('Some call paths or destinations could not be checked completely.'),/неполн|не удалось/)
+  assert.match(comparisonText('Up to two calls and an explicit import thunk were checked. Runtime effects are unknown.'),
+    /Последствия при выполнении неизвестны/)
+  assert.equal(comparisonText('Future provider diagnostic.'),'Future provider diagnostic.')
+})

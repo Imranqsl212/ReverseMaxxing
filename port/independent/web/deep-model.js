@@ -551,3 +551,68 @@ export function symbolNames(row){
   const display=present(row?.display_name)?row.display_name:originals[0]||row?.rva||''
   return {display,originals,tooltip:[...new Set([display,...originals])].join(' · ')}
 }
+
+// A provider comparison applies only to one shared entry in two selected
+// projects. The server checks ownership in its database snapshot. Validate
+// the returned scope, identities and route before exposing any navigation.
+export function bindingEvidence(data,{path,other,before,after}){
+  if(!Object.hasOwn(data||{},'dependencies'))return null
+  const exact=n=>rva(n)&&canonicalRva(n)===n
+  const point=row=>!!targetOf(row)&&exact(row.rva)
+  const entry=data.before
+  if(typeof path!=='string'||!/^\/deep\/[0-9a-f]{32}$/.test(path)||!projectId(other)||path===projectURL(other)||
+     ![entry,data.after,before,after].every(p=>point(p)&&sameTarget(p,entry)&&p.address===entry.address)||
+     !exact(entry.address)||entry.address.startsWith('-')||
+     !Array.isArray(data.alternatives)||data.alternatives.length||data.truncated!==false)throw fail('identity')
+
+  const links=data.dependencies
+  if(links?.scope!=='two-calls-and-endpoint-thunk')throw fail('receipt')
+  const {local_status:local,local_limits:localLimits,nodes,examined,different,changes,limit_keys:limits}=links
+  const bounded=(value,max)=>Number.isSafeInteger(value)&&value>=0&&value<=max
+  if(!['stable','review'].includes(local)||!Array.isArray(localLimits)||localLimits.length>16||
+     !localLimits.every(text=>typeof text==='string'&&text.length<=1024)||
+     !bounded(nodes,16)||!bounded(examined,64)||!bounded(different,examined)||examined<nodes-1+different||
+     !Array.isArray(changes)||changes.length!==Math.min(4,different)||
+     !Array.isArray(limits)||limits.length>16||new Set(limits).size!==limits.length||
+     !limits.every(text=>typeof text==='string'&&/^[a-z][a-z0-9_-]{0,63}$/.test(text))||
+     (different>4)!==limits.includes('example-bound')||
+     (nodes>0&&limits.includes('shared-entry-unavailable'))||
+     (!nodes&&(examined||!limits.some(code=>['shared-entry-unavailable','dependency-time'].includes(code)))))throw fail('receipt')
+  const status=different?'review':limits.length?'unknown':'same'
+  const combined=local==='review'||different?'review':limits.length?'unknown':'stable'
+  if(links.status!==status||data.status!==combined)throw fail('receipt')
+
+  // Several examples may share the same prefix. A site may not acquire
+  // a second destination or be counted twice as a differing endpoint.
+  const ids=new Map(),sites=new Map(),sources=new Set()
+  const name=ref=>ref.module+':'+ref.rva
+  for(const item of changes){
+    if(!Array.isArray(item?.path)||item.path.length>2||!point(item.before)||!point(item.after)||
+       sameTarget(item.before,item.after))throw fail('receipt')
+    let current=entry
+    const seen=new Set()
+    for(const [i,edge] of [...item.path,item.call].entries()){
+      const last=i===item.path.length
+      if(!point(edge?.source)||!sameTarget(edge.source,current)||seen.has(name(current))||
+         !Number.isSafeInteger(edge.id)||edge.id<1||!exact(edge.site)||
+         (Object.hasOwn(edge,'computed')&&edge.computed!==false)||(Object.hasOwn(edge,'status')&&edge.status!=='linked')||
+         (current.module===entry.module&&!siteAddress(entry,edge.site)))throw fail('receipt')
+      if(last){
+        if(edge.kind!=='import'||edge.target!=null||item.before.module===current.module||
+           item.after.module===current.module||(i===2&&edge.site!==current.rva))throw fail('receipt')
+      }else if(!point(edge.target)||!['direct','import'].includes(edge.kind)||
+        (edge.kind==='direct')!==(edge.target.module===current.module))throw fail('receipt')
+      const source=name(current),site=source+':'+edge.site
+      const signature=site+':'+(last?'end':name(edge.target))
+      if((ids.has(edge.id)&&(last||ids.get(edge.id)!==signature))||
+         (sites.has(site)&&sites.get(site)!==edge.id))throw fail('receipt')
+      sites.set(site,edge.id)
+      ids.set(edge.id,signature)
+      seen.add(source)
+      sources.add(source)
+      current=edge.target
+    }
+  }
+  if(sources.size>nodes||ids.size>examined)throw fail('receipt')
+  return links
+}
