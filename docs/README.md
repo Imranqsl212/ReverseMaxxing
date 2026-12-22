@@ -1,5 +1,7 @@
 # ReverseMaxxing guides
 
+**Source preview 22** · [Deep Analysis, index format and recovery](deep-index.md) · [Two-library exercise](../examples/creaseprint/README.md) · [Mac build](BUILD.md#studio-next-build-22-preview-on-apple-silicon)
+
 **Start with a local binary.** [Download Reader](DOWNLOADS.md#app-packages) or [build it from source](PLATFORMS.md#build-from-source) and inspect a copy of your executable. For assembly and decompiled functions on Apple Silicon, Linux x86-64 or experimental Windows x64, [install Studio](DOWNLOADS.md#studio-setup) or [build it from source](BUILD.md). The [interactive map](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html#en) opens a sample directly in a browser. [По-русски](README.ru.md)
 
 | I want to… | Read |

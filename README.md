@@ -12,6 +12,12 @@ English · [Русский](README.ru.md) · [简体中文](README.zh-CN.md) · 
 
 **Studio** disassembles and decompiles binaries. **Reader** inspects file structure and symbols and lets you annotate addresses. Both editions run locally on macOS, Windows and Linux. The browser demo opens a sample map without uploading a binary.
 
+## Deep Analysis · source preview 22
+
+Choose files or a folder, add the libraries you want to inspect, then start **Deep Analysis**. Open the loader catalog while the engine is working. Pause, reopen a project and continue from saved pages. **Questions → By action** can find candidate import sites from phrases such as *window size* in supported x86-64 ELF projects. Check each candidate against the instructions and the provider before relying on a path.
+
+Try [CreasePrint](examples/creaseprint/README.md) with two small local libraries. See the [index and recovery guide](docs/deep-index.md), [Mac build inputs](docs/BUILD.md#studio-next-build-22-preview-on-apple-silicon) and [Russian walkthrough](docs/DEEP.ru.md). This source preview is separate from the build 21 packages below.
+
 ## Download Studio
 
 **Studio Next · Build 21 · Pre-release** lets you compare builds side by side, inspect control flow, types and structures, and create [custom reports](docs/EXTENSIONS.md). Choose **Review** on a comparison row to capture both locations, your observation and your decision.

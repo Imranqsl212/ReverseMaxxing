@@ -2,6 +2,41 @@
 
 [Russian Mac build notes](#сборка-reversemaxxing-200-rc-1-для-mac) · [Test commands](TESTING.md) · [Components](THIRD-PARTY.md)
 
+## Studio Next build 22 preview on Apple silicon
+
+Use the new source tree for this preview. The release links below describe build 21. The preview keeps the Reader database separate from the [Deep Analysis index](deep-index.md).
+
+Use macOS 14 or later on arm64, Apple Command Line Tools, Python 3.12, Node 22 or later, `ld.lld` and `lld-link`. The two optional GNU binaries are pinned to Apple clang 16.0.0 (clang-1600.0.26.6) with SDK 15.2. The builder rejects different products. Leave room for the expanded runtime, compiler and a separate output ZIP. Keep 8 GiB free beyond these files. On small machines set `RMX_BUILD_JOBS=1`.
+
+For a fully offline build put the following files together in a folder named `Inputs` alongside the extracted source directory. Review their provenance in [Components](THIRD-PARTY.md). The source ZIP does not contain the vendor kits. An ordinary source checkout can run the synthetic tests without installing them.
+
+| File | Expected SHA-256 |
+| --- | --- |
+| ReverseMaxxing-macOS-inputs.zip | `4eaa303b324afe556806601c9181e3f3d772339a1651c28e9d60e18d3fcb0d33` |
+| ReverseMaxxing-editor-inputs.zip | `6cbce5a85c246618de6d8ad9359c2a9b5c2e9e52a8de80aee6242dd6ba4e8867` |
+| ghidra_12.2_PUBLIC_20261016.zip | `2c2cd776db3c1f6a097ba418922378ac3649cadd5e844a6f5f088ae628a7be67` |
+| OpenJDK25U-jdk_aarch64_mac_hotspot_25.0.5.1_2.tar.gz | `248353ea41be39d5d2c1c67c7ce0ae4d1668966aacd0c5308464bc1be42f677b` |
+| capstone-5.0.9-py3-none-macosx_11_0_arm64.whl | `fc269c5082e17d7f9f265cd6980e2fdc6ab572df913951d76db0357e06b8001d` |
+
+Run from the source root. Choose an unused output directory.
+
+```sh
+INPUTS="$PWD/../Inputs"
+export RMX_BUILD_JOBS=1
+export RMX_CAPSTONE_WHEEL="$INPUTS/capstone-5.0.9-py3-none-macosx_11_0_arm64.whl"
+bash port/rebuild.sh "$INPUTS/ReverseMaxxing-macOS-inputs.zip" \
+  --engine-122 "$INPUTS" --gnu-demanglers --output build/preview22 --headless
+APP="$PWD/build/preview22/ReverseMaxxing.app"
+codesign --verify --deep --strict "$APP"
+python3.12 -IB port/check_app.py "$APP"
+codesign --verify --deep --strict "$APP"
+open "$APP"
+```
+
+The Mac builder compiles the decompiler locally. The optional `--gnu-demanglers` switch builds the 2.41 and 2.24 helpers from the locked archive, checks their sources and licenses, and verifies both local signatures before installing the pair. The staged sources, commands and hashes remain in `build/preview22/build/gnu`. Without that switch no GNU helper pair is bundled. Without the wheel the early instruction reader is unavailable. Without `--engine-122` the base engine and its matching runtime are retained. Changing the engine changes the analysis profile.
+
+The [smoke test](../port/check_app.py) starts the local service twice on a private library. It does not test an AppKit window. Local ad hoc signing does not provide an Apple Developer ID or notarization. Keep the assembled application local. See [the Russian guide](DEEP.ru.md) for a first project.
+
 ## Studio Next build 21
 
 Use the [full source archive](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.21/ReverseMaxxing-source.zip) for the prerelease. See [the Russian guide](STUDIO-NEXT.md), [review exchange](REVIEWS.md) and the [report SDK](EXTENSIONS.md). The older RC 1 archives predate this workflow. An Apple Silicon maintainer machine builds all three launchers. Use the locked Mac and editor inputs described below with the usual Mac build tools, Python 3.12 and Go 1.23 or later. Keep the uncompressed build directory including the parser notices in `build/cpp`. Choose fresh output directories each time.

@@ -1,5 +1,7 @@
 # ReverseMaxxing Studio Next и Reader RC 2 · сборка 21
 
+Для локальной сборки 22 доступны [руководство по глубокому анализу](DEEP.ru.md) и [задача с двумя библиотеками](../examples/creaseprint/STUDIO_RU.md). Ниже описаны ранее выпущенные пакеты.
+
 [Установить Studio](DOWNLOADS.md#studio-setup) · [Скачать Reader](DOWNLOADS.md#app-packages) · [Установка](DOWNLOADS.md) · [Практика](PLAYGROUND.md) · [Перенос данных](MIGRATION.md) · [Приватность](../PRIVACY.md) · [Архив проверок RC 1](RELEASE_READINESS.ru.md)
 
 Обе версии предварительные. [Studio Next](STUDIO-NEXT.md) позволяет сравнить две сборки, привязать наблюдения к строкам и подготовить [пакет для рецензента](REVIEWS.md#разбор-двух-сборок). В [Reader RC 2](PLATFORMS.md#русская-инструкция) можно проверить хеши файлов и вернуть автору отзыв.
