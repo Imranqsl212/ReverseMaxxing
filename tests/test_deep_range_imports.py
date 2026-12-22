@@ -12,7 +12,7 @@ from service import deep_engine_plt as plt
 from service import deep_engine_ranges as ranges
 
 
-def drawing(*, base=0x400000, paired=False, overlap=False, duplicate=False, secure=False):
+def drawing(*, base=0x400000, paired=False, overlap=False, duplicate=False, secure=False, stub_frame=False):
     """Add two independent arithmetic FDEs to an inert import declaration."""
     data = bytearray(fixture.image(base=base, duplicate=duplicate, secure_entry=secure))
     header, common = 0x400, 0x440
@@ -33,6 +33,11 @@ def drawing(*, base=0x400000, paired=False, overlap=False, duplicate=False, secu
         fde = 0x460 + 32 * i
         struct.pack_into("<ii", data, header + 12 + 8 * i, offset - header, fde - header)
         struct.pack_into("<IIii", data, fde, 20, fde + 4 - common, offset - fde - 8, len(code))
+    if stub_frame:
+        struct.pack_into("<QQ", data, 64 + 56 * 4 + 32, 36, 36)
+        struct.pack_into("<I", data, header + 8, 3)
+        struct.pack_into("<ii", data, header + 28, stub - header, 0x4a0 - header)
+        struct.pack_into("<IIii", data, 0x4a0, 20, 0x4a4 - common, stub - 0x4a8, 6)
     return bytes(data)
 
 
@@ -105,6 +110,34 @@ class RangeImports(unittest.TestCase):
             self.assertEqual(last["imports"][0]["source_seq"],2)
             self.assertEqual(first["imports"][0]["stub"],last["imports"][0]["stub"])
             self.assertIsNone(last["next"])
+
+    def test_existing_exact_stub_target_remains_direct_in_both_streams(self):
+        self.prepare(drawing(stub_frame=True))
+        with self.reader(enabled=False) as legacy:
+            original, = legacy.batches()
+        with self.reader() as reader:
+            page, = reader.batches()
+        self.assertEqual(page["items"], original["items"])
+        self.assertEqual(page["edges"], original["edges"])
+        destinations = {e["site"]:e["target"] for e in page["edges"]}
+        self.assertEqual(destinations, {"0x600":"0x650","0x605":"0x610","0x610":"0x650"})
+        self.assertEqual([e["site"] for e in page["imports"]], ["0x600","0x610"])
+        self.assertEqual(page["items"][0]["unknown"],0)
+
+    def test_budget_exhaustion_marks_a_whole_row_and_changes_snapshot_identity(self):
+        self.prepare(drawing())
+        with self.reader() as reader:
+            original = reader.summary()
+            original["plt"]["stubs"] = 123
+            self.assertEqual(reader.summary()["plt"]["stubs"],1)
+        for name in ("_TABLE_BYTES", "_STUB_BYTES"):
+            with self.subTest(limit=name), patch.object(ranges,name,1), self.reader() as reader:
+                info = reader.summary()
+                self.assertNotEqual(info["snapshot"],original["snapshot"])
+                self.assertEqual(info["plt"]["omitted"],1)
+                self.assertTrue(info["plt"]["truncated"])
+                self.assertEqual(info["plt"]["reason"], "import-evidence-limit")
+                self.assertFalse(next(reader.batches())["imports"])
 
     def test_conflicting_declaration_invalidation_and_size_limit(self):
         self.prepare(drawing())
