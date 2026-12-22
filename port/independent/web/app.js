@@ -627,6 +627,7 @@ function Search(){
   }
   for(const command of [
     ['Start',actions.home],['New project',create],['Import file',actions.import],
+    ['Deep Analysis',()=>set({view:'deep'})],
     ['Library',()=>set({view:'projects'})],['Pixel Lab',()=>set({view:'pixel'})],
     ['Playground',actions.playground],['Architecture map',()=>guide.showMap(false)],
     ['Receipt demo',()=>guide.showMap(true)],['Provider settings',()=>show('provider')],
@@ -1255,6 +1256,7 @@ function App(){
   const s=store()
   const [term,filter]=useState('')
   const projects=useRead('/projects?compact=true',s.revision)
+  const recentDeep=useRead(s.view==='home'?'/deep/recent':null,s.revision)
   const selection=useRead(s.projectId&&'/projects/'+s.projectId+'?compact=true',s.revision+':'+s.libraryVersion)
   const document=useRead(s.binaryId&&'/binaries/'+s.binaryId,s.revision,true)
   indexProjects(projects.data)
@@ -1272,7 +1274,7 @@ function App(){
   const popups={search:Search,display:Display,create:NewProject,provider:Provider,manifest:Manifest,progress:ProgressTransfer,review:NoteExchange,findNotes:NoteBrowser,pair:PairIntake}
   let page
   switch(s.view){
-    case 'home':page=h(ui.Home,{projects:projects.data,project:selection.data,onCreate:create,onPair:()=>show('pair'),reading,returnToPixel:s.initial?.returnToPixel,
+    case 'home':page=h(ui.Home,{projects:projects.data,recentDeep:recentDeep.data?.active,project:selection.data,onCreate:create,onPair:()=>show('pair'),reading,returnToPixel:s.initial?.returnToPixel,
       error:projects.error,retry:refresh,restore:{isPending:s.restoring,mutate:restore}});break
     case 'pixel':page=h(PixelLab);break
     case 'projects':page=h(ui.Library,{projects,selection,files,total:all.length,query:term,filter:text=>{navigation++;filter(text)},onCreate:create,

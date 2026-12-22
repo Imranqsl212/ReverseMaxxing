@@ -129,6 +129,8 @@ class API(unittest.IsolatedAsyncioTestCase):
 
     async def test_lazy_authenticated_and_bounded(self):
         self.assertIsNone(self.api.deep._runner)
+        self.assertIsNone((await self.call("/recent"))["active"])
+        self.assertIsNone(self.api.deep._runner)
         await self.call(headers={"Authorization": ""}, code=401)
         self.assertIsNone(self.api.deep._runner)
         self.assertEqual((await self.call())["projects"], [])
@@ -161,6 +163,11 @@ class API(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn(value, json.dumps(report))
         self.assertTrue((await self.post(pid + "/verify", json=report))["matches"])
         await self.api.deep.close()
+        recent = (await self.call("/recent"))["active"]
+        self.assertEqual(recent["id"], pid[1:])
+        self.assertEqual(recent["selection"], ref)
+        self.assertEqual(recent["name"], "Local drawing board")
+        self.assertNotIn("private memo", json.dumps(recent))
         self.assertEqual((await self.call(pid))["selection"], ref)
         self.assertEqual((await self.call(pid + "/function", params=ref))["note"]["text"], data["text"])
         changed = declaration("paint.dll", "paint", tag=2)

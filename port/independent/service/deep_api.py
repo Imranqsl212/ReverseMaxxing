@@ -2,6 +2,9 @@
 """Authenticated Studio routes for large local projects. No remote model access."""
 import asyncio
 import json
+from contextlib import closing
+from pathlib import Path
+import sqlite3
 import threading
 from typing import Annotated, Literal
 
@@ -103,12 +106,33 @@ class Service:
             db.execute("BEGIN")
             return method(db, *args, **kwargs)
 
+    def recent(self):
+        """A Home preview must not migrate an index or restart a suspended worker."""
+        path = Path(self.home) / "deep-v1" / "index.sqlite3"
+        if path.parent.is_symlink() or path.is_symlink() or not path.is_file():
+            return None
+        try:
+            with closing(sqlite3.connect(path.absolute().as_uri() + "?mode=ro", uri=True, timeout=.2)) as db:
+                row = db.execute("""SELECT p.id,p.name,p.selected_module,p.selected_rva,p.updated
+                    FROM settings s JOIN projects p ON p.id=s.value WHERE s.key='active'""").fetchone()
+        except sqlite3.Error:
+            # Opening the workspace itself will show any storage or version error.
+            return None
+        if row is not None:
+            return dict(id=row[0], name=row[1], updated=row[4],
+                        selection=dict(module=row[2], rva=row[3]) if row[2] else None)
+        return None
+
     def mount(self, api):
         read = self.read
 
         @api.get("/deep")
         def projects():
             return read(deep_views.projects)
+
+        @api.get("/deep/recent")
+        def recent():
+            return {"active": self.recent()}
 
         @api.post("/deep")
         async def new_project(request: Request):

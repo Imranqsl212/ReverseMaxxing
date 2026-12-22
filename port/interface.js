@@ -211,7 +211,7 @@ export function createInterface(React,store,display,invoke,api,canMove,guide) {
       action('display',label('Display settings'),options))
   }
 
-  function Home({projects,project,onCreate,onPair,restore,error,retry,reading,returnToPixel}) {
+  function Home({projects,project,recentDeep,onCreate,onPair,restore,error,retry,reading,returnToPixel}) {
     const restoreInput=useRef(null)
     const current=store(s=>s.binaryId)
     const [loading,setLoading]=useState('')
@@ -246,6 +246,14 @@ export function createInterface(React,store,display,invoke,api,canMove,guide) {
       glyph('arrow',15)],()=>open(p),{className:'rm-row',key:p.id,title:p.name,disabled:!!loading,
         'data-resume':last?.address})
     }
+    const resumeDeep=recentDeep&&button([
+      h('span',{key:0,className:'rm-tile'},glyph('deep',19)),
+      h('span',{key:1,className:'rm-line'},h('strong',null,recentDeep.name),
+        h('small',null,[ru()?'Продолжить':'Resume',label(pages.deep),
+          recentDeep.selection?.rva&&'RVA '+recentDeep.selection.rva].filter(Boolean).join(' · '))),
+      h('span',{key:2,className:'rm-date'},new Date(recentDeep.updated).toLocaleDateString(ru()?'ru-RU':'en-GB',{day:'numeric',month:'short'})),
+      glyph('arrow',15)],()=>to('deep'),{className:'rm-row',key:'deep-'+recentDeep.id,
+        'data-deep':'resume',title:recentDeep.name,disabled:!!loading})
     const sample=(id,name,format,hotkey)=>button([
       h('span',{key:0,className:'rm-file'},glyph(id==='mac'?'chip':'bytes',23)),
       h('span',{key:1,className:'rm-line'},h('strong',null,label(name)),h('small',null,format)),
@@ -264,7 +272,8 @@ export function createInterface(React,store,display,invoke,api,canMove,guide) {
               button([glyph('deep',18),label(pages.deep)],()=>to('deep'),
                 {className:'rm-deep','data-deep':'open',title:label(descriptions.deep)}),
               onPair&&button([glyph('extensions',18),ru()?'Сравнить сборки':'Compare builds'],onPair,
-                {className:'rm-compare','data-action':'compare-builds'}),
+                {className:'rm-compare','data-action':'compare-builds'})),
+            h('div',{className:'rm-learn'},
               button([glyph('chip',18),label('Pixel Lab')],()=>to('pixel'),
                 {className:'rm-pixel',autoFocus:returnToPixel,title:label('Explore two filters, then save your findings'),'data-action':'pixel'}),
               button([glyph('playground',18),label('Playground')],()=>to('playground'),
@@ -277,8 +286,10 @@ export function createInterface(React,store,display,invoke,api,canMove,guide) {
                 onChange:e=>{const file=e.target.files?.[0];e.target.value='';if(file)restore.mutate(file)}}),
               button([label('Library'),glyph('arrow',15)],()=>to('projects'))),
             error?h('div',{className:'rm-empty',role:'alert'},
-              h('span',null,label('Could not load projects')),button(label('Retry'),retry)):
-            projects?.length?h('div',{className:'rm-recents'},(reading?.first(projects)||projects.slice(0,6)).map(recent)):
+              h('span',null,label('Could not load projects')),button(label('Retry'),retry)):null,
+            projects?.length||recentDeep?h('div',{className:'rm-recents'},resumeDeep,
+              projects&&(reading?.first(projects)||projects.slice(0,6)).map(recent)):
+            !error&&
               h('div',{className:'rm-empty'},glyph('projects',20),
                 h('span',null,projects?label('No recent projects'):label('Loading projects…')),
                 button([glyph('add',15),label('New project')],onCreate))),
