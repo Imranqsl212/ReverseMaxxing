@@ -636,7 +636,7 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
   function Transformation({row,jump,ops,ask}){
     return h('article',{className:'dpa-fact'},
       h('strong',null,name(row.effect)),
-      h('p',null,bits(row.input_bits),' → ',bits(row.output_bits),row.signed!=null&&' · '+sign(row.signed)),
+      h('p',null,'High P-code · ',bits(row.input_bits),' → ',bits(row.output_bits),row.signed!=null&&' · '+sign(row.signed)),
       row.rounding&&h('p',{className:'dpa-good'},t('Rounding','Округление'),' · ',name(row.rounding)),
       row.rounding&&button(t('Check rounding in this function','Проверить округление в функции'),
         ()=>ask('rounding'),tag('ask-conversion',{className:'dpa-link'})),
@@ -692,6 +692,7 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
 
   function Calls({row,jump,ops}){
     return h('article',{className:'dpa-fact'},
+      h('strong',null,t('High P-code call','Вызов в High P-code')),
       h(Site,{row,jump,ops}),
       ...row.arguments.map((arg,i)=>h(Argument,{key:i,arg,jump,ops})),
       row.output_bits&&h('p',null,name('return'),' · ',bits(row.output_bits)),
@@ -770,8 +771,8 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
       h('div',{className:'dpa-tabs',role:'group','aria-label':t('Flow direction','Направление')},
         ...[['backward',t('Inputs','Истоки')],['both',t('Both','Оба')],['forward',t('Uses','Применение')]].map(([id,title])=>
           button(title,()=>show(id),tag('trace-'+id,{key:id,'aria-pressed':id===direction})))),
-      small(t('Dependencies inside this function. Calls and merges can limit what follows from one value.',
-        'Зависимости внутри этой функции. Вызовы и слияния ограничивают выводы об отдельном значении.')),
+      small(t('High P-code tracks values inside this function. A value can be wider than the register written at the linked address. Calls and merges can interrupt the trace.',
+        'High P-code показывает значения внутри функции. Значение может быть шире регистра, в который пишет инструкция по ссылке. Вызовы и слияния могут прервать цепочку.')),
       loading&&busy(),h(Failure,{error,retry}),
       data?.partial&&hint(t('Incomplete trace. ','Неполный путь. ')+data.reasons.join(' · ')),
       data&&!nodes.size&&small(t('No verified dependencies in this direction.','В этом направлении подтверждённых зависимостей нет.')),
@@ -801,8 +802,8 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
         t('Show usage evidence','Показать факты использования')),
       refine&&h(Observations,{packet:body?.observations,path,ops,jump,detail,visit}),
       enabled?h(Fragment,null,
-        small(t('A use describes an operation at a specific address. The original declaration can remain unknown.',
-          'Операции видны по конкретным адресам. Исходное объявление может оставаться неизвестным.')),
+        small(t('High P-code describes how values are used. Expression widths can differ from machine writes. Original declarations can remain unknown.',
+          'High P-code показывает, как используются значения. Ширина выражения может отличаться от ширины записи инструкции. Исходное объявление может оставаться неизвестным.')),
         facts.partial&&hint(t('Evidence is incomplete. ','Данные неполны. ')+facts.reasons.join(' · ')),
         ...groups.map(([key,title,Component])=>facts[key]?.length?
           h(Fold,{key,title:title+' · '+number(facts[key].length),tagName:key},()=>h(Fragment,null,

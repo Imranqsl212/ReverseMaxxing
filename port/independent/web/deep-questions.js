@@ -397,6 +397,9 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
       request.kind==='field'&&data.steps.length>0&&h('p',{className:'dpa-dim'},t(
         'Access sizes come from High P-code. Several machine instructions may contribute to one access. The address links to one of them.',
         'Размер обращения взят из High P-code. Одно обращение может объединять несколько инструкций. Ссылка ведёт к одной из них.')),
+      (request.kind==='return'||request.kind==='rounding')&&data.steps.length>0&&h('p',{className:'dpa-dim'},t(
+        'Widths refer to High P-code values. Check the linked instructions for register writes and memory accesses.',
+        'Ширина относится к значениям High P-code. Сверьте запись в регистр и обращение к памяти по ссылкам на инструкции.')),
       !!data.limits.length&&h('div',{className:'dpa-question-limits'},
         h('strong',null,t('What remains uncertain','Что требует проверки')),
         h('ul',null,...data.limits.map((value,i)=>h('li',{key:i,title:value},prose(data.limit_keys?.[i],value))))),
