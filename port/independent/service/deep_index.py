@@ -14,6 +14,7 @@ import time
 # Version the physical schema separately from the interpretation of observations.
 SCHEMA = 1
 PROFILE = "studio-deep/2"
+COMPACT_SUFFIX = "/compact-900m-v1"
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS projects(

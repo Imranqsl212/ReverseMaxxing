@@ -8,7 +8,7 @@ import time
 import zlib
 
 from . import deep_cpp
-from .deep_index import hexadecimal, pack_cursor, stamp, unpack_cursor
+from .deep_index import COMPACT_SUFFIX, hexadecimal, pack_cursor, stamp, unpack_cursor
 from .deep_store import _active, available, member, one, project
 
 FIELDS = ("known", "successful", "partial", "errors", "skipped", "remaining",
@@ -60,7 +60,9 @@ def status(db, pid):
                                   "files", "bytes", "updated", "revision")}
     resumable = (pr["status"] in ("paused", "error", "cancelled") or bool(blocked)
                  or (pr["status"] == "partial" and not pr["grouped"]))
+    compact = pr["profile"].endswith(COMPACT_SUFFIX)
     return dict(result, **totals, modules=modules, loaded=loaded, blocked=blocked, reused=reused,
+                memory="compact" if compact else "standard", heap_mib=900 if compact else 1800,
                 indexed=bool(modules and indexed and pr["ready"]), ready=bool(pr["ready"]),
                 linked=bool(pr["linked"]), grouped=bool(pr["grouped"]), gaps=gaps, selection=selection,
                 resumable=bool(resumable and pr["ready"]))

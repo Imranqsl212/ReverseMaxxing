@@ -42,6 +42,7 @@ class LocalEngine:
 
     def __init__(self):
         self.calls = []
+        self.memory = []
         self.started = asyncio.Event()
         self.block = self.fail = None
         self.cancelled = 0
@@ -52,6 +53,7 @@ class LocalEngine:
         caller = data == EDITOR
         name = "save" if caller else "paint"
         self.calls.append((name, action))
+        self.memory.append(kwargs.get("compact", False))
         if self.block == self.calls[-1]:
             self.started.set()
             try:
@@ -110,9 +112,10 @@ class API(unittest.IsolatedAsyncioTestCase):
     async def post(self, path, **kwargs):
         return await self.call(path, method="POST", **kwargs)
 
-    async def submit(self, files=DEFAULT, base=None):
+    async def submit(self, files=DEFAULT, base=None, **extra):
         self.runner()
-        selection = dict(name="Local drawing board", files=[dict(path=k, size=len(b)) for k, b in files], base=base)
+        selection = dict(name="Local drawing board", files=[dict(path=k, size=len(b)) for k, b in files],
+                         base=base, **extra)
         pid = "/" + (await self.post("", json=selection))["id"]
         for idx, (_, content) in enumerate(files):
             if content:
@@ -126,6 +129,27 @@ class API(unittest.IsolatedAsyncioTestCase):
         state = await self.call(pid)
         self.assertEqual(state["status"], status, state)
         return state
+
+    async def test_heap_profile_is_pinned_on_creation_and_inherited_only_for_a_compatible_base(self):
+        first = await self.submit(memory="compact")
+        state = await self.finish(first)
+        self.assertEqual((state["memory"], state["heap_mib"]), ("compact", 900))
+        self.assertTrue(self.backend.memory and all(self.backend.memory))
+        old = (await self.call(first + "/modules"))["items"][0]["id"]
+        await self.api.deep.close()
+        self.backend.memory.clear()
+        same = await self.submit(base=first[1:])
+        self.assertEqual((await self.finish(same))["reused"], 2)
+        self.assertEqual(self.backend.memory, [])
+        changed = await self.submit(base=first[1:], memory="standard")
+        result = await self.finish(changed)
+        self.assertEqual((result["memory"], result["heap_mib"], result["reused"]), ("standard", 1800, 0))
+        self.assertTrue(self.backend.memory and not any(self.backend.memory))
+        modules = (await self.call(changed + "/modules"))["items"]
+        self.assertNotIn(old, [x["id"] for x in modules])
+        self.assertEqual((await self.call(first))["memory"], "compact")
+        for invalid in ["--memory", "medium", 900, ["compact"], None]:
+            await self.post("", json=dict(name="Demo", files=[dict(path="a", size=3)], memory=invalid), code=422)
 
     async def test_class_evidence_requires_project_and_snapshot(self):
         pid = await self.submit()

@@ -168,12 +168,19 @@ def _metadata(path):
     return result
 
 
+def _heap_args(compact):
+    if compact:
+        return ("-Xmx900m", "-Xms64m", "-XX:ActiveProcessorCount=2", "-XX:+UseSerialGC",
+                "-XX:MinHeapFreeRatio=10", "-XX:MaxHeapFreeRatio=25")
+    return ("-Xmx1800m", "-XX:ActiveProcessorCount=4")
+
+
 def _start_jvm():
     import pyghidra
     if not pyghidra.started():
         launcher = pyghidra.HeadlessPyGhidraLauncher(install_dir=Path(os.environ["GHIDRA_INSTALL_DIR"]))
         launcher.add_vmargs(
-            "-Djava.awt.headless=true", "-Xmx1800m", "-XX:ActiveProcessorCount=4",
+            "-Djava.awt.headless=true", *_heap_args(os.environ.get("RMX_COMPACT_JVM") == "1"),
             "-Duser.home=" + os.environ["HOME"], "-Djava.io.tmpdir=" + os.environ["TMPDIR"],
         )
         launcher.start()

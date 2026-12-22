@@ -36,6 +36,7 @@ _process = None
 _temporary = None
 _links = None
 _active = None
+_compact = False
 
 # Opt-in smoke diagnostics for a disposable, single-import profile. The
 # worker's stderr stays private. Only these fixed labels can leave the service,
@@ -73,7 +74,7 @@ def _packages():
     # Allow a separately installed PyGhidra in the source-based test suite.
     spec = importlib.util.find_spec("pyghidra")
     if not spec or not spec.origin:
-        raise RuntimeError("PyGhidra 3.1 is unavailable.")
+        raise RuntimeError("The required PyGhidra runtime is unavailable.")
     return Path(spec.origin).resolve().parents[1]
 
 
@@ -186,9 +187,11 @@ def _runtime_paths(packages, env, work):
     return directory / "python-packages"
 
 
-async def _start():
-    global _process, _temporary
-    if _process and _process.returncode is None:
+async def _start(*, compact=False):
+    global _process, _temporary, _compact
+    # JPype cannot change a running VM's heap or processor count. Never
+    # reuse a compact process for legacy Studio or a standard Deep project.
+    if _process and _process.returncode is None and _compact == compact:
         return
     await _stop()
     if not os.environ.get("GHIDRA_INSTALL_DIR"):
@@ -201,6 +204,8 @@ async def _start():
     ) if key in os.environ}
     env.update(HOME=work, TMPDIR=work, TEMP=work, TMP=work, XDG_CONFIG_HOME=work,
                XDG_CACHE_HOME=work, LANG="en_US.UTF-8")
+    if compact:
+        env["RMX_COMPACT_JVM"] = "1"
     startup = _START
     if os.name == "nt":
         startup = _WINDOWS_DLLS + startup
@@ -214,6 +219,7 @@ async def _start():
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
         )
+        _compact = compact
     except (OSError, ValueError, RuntimeError, asyncio.CancelledError):
         await _stop()
         raise
@@ -354,7 +360,8 @@ def _deep_identity(path, digest):
     return ("deep", digest, path, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
 
 
-async def deep(path: Path, digest: str, action: str = "open", *, cursor=None, limit=256, rvas=None) -> dict:
+async def deep(path: Path, digest: str, action: str = "open", *, cursor=None, limit=256, rvas=None,
+               compact=False) -> dict:
     """Read one page from the current or freshly reimported Deep module.
 
     Functions and edges use the opaque next cursor. Bodies return a prefix
@@ -366,6 +373,8 @@ async def deep(path: Path, digest: str, action: str = "open", *, cursor=None, li
         raise ValueError("Expected the file's SHA-256 digest.")
     if action not in ("open", "functions", "edges", "bodies"):
         raise ValueError("Unknown Deep Analysis view.")
+    if type(compact) is not bool:
+        raise ValueError("Choose a supported memory profile.")
     if type(limit) is not int or not 1 <= limit <= 1024:
         raise ValueError("Choose a page of 1 to 1024 items.")
     if cursor is not None and (action not in ("functions", "edges") or not isinstance(cursor, str)
@@ -384,7 +393,7 @@ async def deep(path: Path, digest: str, action: str = "open", *, cursor=None, li
         waited = time.monotonic() - started
         identity = _deep_identity(source, digest)
         spin = time.monotonic()
-        await _start()
+        await _start(compact=compact)
         startup = time.monotonic() - spin
         loaded = identity != _active
         timings = {}

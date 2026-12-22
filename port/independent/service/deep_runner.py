@@ -144,11 +144,11 @@ class Runner:
     async def _page(self, pid, job):
         started = monotonic()
         action = job["action"]
-        params = {}
+        params = {"compact": job["profile"] == self.store.compact_profile}
         if action in ("functions", "edges"):
-            params = {"cursor": job["cursor"], "limit": 768}
+            params.update(cursor=job["cursor"], limit=768)
         elif action == "bodies":
-            params = {"rvas": job["rvas"]}
+            params.update(rvas=job["rvas"])
         try:
             path = self.store.blob(job)
             self.request = asyncio.create_task(self.backend.deep(path, job["sha256"], action, **params))

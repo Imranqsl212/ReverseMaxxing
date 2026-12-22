@@ -9,13 +9,24 @@ from pathlib import Path
 import re
 import sqlite3
 import stat
+import sys
 import threading
 import uuid
 import zlib
 
 from . import deep_catalog, deep_inputs as intake
-from .deep_index import (PROFILE, SCHEMA, SCHEMA_SQL, coverage, dump, hexadecimal,
+from .deep_index import (COMPACT_SUFFIX, PROFILE, SCHEMA, SCHEMA_SQL, coverage, dump, hexadecimal,
                           identity, offset, positions, sort_key, stamp)
+
+
+def _compact_host():
+    if sys.platform != "darwin":
+        return False
+    try:
+        ram = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+    except (AttributeError, ValueError, OSError):
+        return False
+    return 0 < ram <= 8 << 30
 
 
 def one(db, query, *inputs):
@@ -67,6 +78,7 @@ class DeepStore:
         self.blobs = _private_folder(self.root / "objects")
         self.database = self.root / "index.sqlite3"
         self.profile = profile + "/" + engine
+        self.compact_profile = self.profile + COMPACT_SUFFIX
         self.lock = threading.RLock()
         if self.database.is_symlink():
             raise RuntimeError("Choose a local index file.")
@@ -98,7 +110,9 @@ class DeepStore:
             db.execute("""UPDATE projects SET status='paused',reason='Studio closed during analysis.',
                 updated=? WHERE status IN ('running','queued')""", (stamp(),))
 
-    def create(self, name, files, base=None):
+    def create(self, name, files, base=None, memory="standard"):
+        if memory not in ("auto", "compact", "standard"):
+            raise ValueError("Choose auto, compact or standard memory.")
         if not isinstance(name, str) or not 1 <= len(name.strip()) <= 120 or any(ord(c) < 32 for c in name):
             raise ValueError("Use a project name of up to 120 characters.")
         total, largest = intake.validate_selection(files)
@@ -108,12 +122,16 @@ class DeepStore:
         pid = uuid.uuid4().hex
         now = stamp()
         with self.db(True) as db:
+            profile = self.compact_profile if memory == "compact" or memory == "auto" and _compact_host() else self.profile
             if base is not None:
-                if not project(db, base)["ready"]:
+                previous = project(db, base)
+                if not previous["ready"]:
                     raise ValueError("Finish importing the earlier build first.")
+                if memory == "auto" and previous["profile"] in (self.profile, self.compact_profile):
+                    profile = previous["profile"]
             db.execute("""INSERT INTO projects(id,name,base,profile,created,updated,status,phase,bytes,files)
                 VALUES(?,?,?,?,?,?,'uploading','inventory',?,?)""",
-                       (pid, name.strip(), base, self.profile, now, now, total, len(files)))
+                       (pid, name.strip(), base, profile, now, now, total, len(files)))
             db.executemany("""INSERT INTO files(pid,idx,path,size,kind,status) VALUES(?,?,?,?,?,?)""",
                            ((pid, i, f["path"], f["size"], "" if f["size"] else "empty",
                              "waiting" if f["size"] else "inventory") for i, f in enumerate(files)))
@@ -121,7 +139,7 @@ class DeepStore:
         return {"id": pid, "bytes": total, "free": free, "chunk": intake.CHUNK,
                 "estimate": total + 3 * largest, "reserve": intake.RESERVE}
 
-    def _publish(self, db, pid, row, draft, kind):
+    def _publish(self, db, pid, row, draft, kind, profile):
         idx, size = row["idx"], row["size"]
         intake.normal_file(draft, size)
         with draft.open("rb") as stream:
@@ -136,10 +154,10 @@ class DeepStore:
             digest = None if len(slices) == 1 and slices[0].size == size else intake.copy_range(stream, 0, size)
             for part in slices:
                 sha = intake.store_slice(stream, part, self.blobs)
-                mid = identity(self.profile, sha, part.architecture, part.format)
+                mid = identity(profile, sha, part.architecture, part.format)
                 changed = db.execute("""INSERT OR IGNORE INTO modules(mid,sha256,size,format,architecture,profile)
                                    VALUES(?,?,?,?,?,?)""",
-                                     (mid, sha, part.size, part.format, part.architecture, self.profile))
+                                     (mid, sha, part.size, part.format, part.architecture, profile))
                 db.execute("""INSERT OR IGNORE INTO members(pid,mid,name,rank,reused) VALUES(?,?,?,?,?)""",
                            (pid, mid, row["path"].split("/")[-1], idx, int(not changed.rowcount)))
                 db.execute("INSERT INTO origins VALUES(?,?,?,?)", (pid, idx, mid, part.offset))
@@ -156,7 +174,7 @@ class DeepStore:
             complete = False
             with self.db(True) as db:
                 state = project(db, pid)
-                if state["status"] != "uploading" or state["profile"] != self.profile:
+                if state["status"] != "uploading" or state["profile"] not in (self.profile, self.compact_profile):
                     raise ValueError("This intake is closed.")
                 row = one(db, "SELECT * FROM files WHERE pid=? AND idx=?", pid, idx)
                 end = position + len(data)
@@ -190,7 +208,7 @@ class DeepStore:
                         os.fsync(writer.fileno())
                 complete = end == row["size"]
                 if complete:
-                    self._publish(db, pid, row, draft, kind)
+                    self._publish(db, pid, row, draft, kind, state["profile"])
                 else:
                     db.execute("UPDATE files SET kind=?,status='copying',received=? WHERE pid=? AND idx=?",
                                (kind, end, pid, idx))
@@ -209,7 +227,7 @@ class DeepStore:
         with self.db(True) as db:
             row = project(db, pid)
             old, phase, ready = row["status"], row["phase"], row["ready"]
-            if action in ("start", "resume") and row["profile"] != self.profile:
+            if action in ("start", "resume") and row["profile"] not in (self.profile, self.compact_profile):
                 raise ValueError("This engine profile changed. Import another revision to preserve old results.")
             if action == "start" and old == "uploading":
                 if db.execute("SELECT 1 FROM files WHERE pid=? AND status IN ('waiting','copying') LIMIT 1",

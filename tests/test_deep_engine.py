@@ -277,6 +277,26 @@ class DeepEngine(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(row["thunk"])
         self.assertEqual(raw["status"], "ok")
 
+    async def test_jvm_limits_cannot_leak_between_workers(self):
+        worker = importlib.import_module(PACKAGE + ".engine_worker")
+        self.assertEqual(worker._heap_args(False), ("-Xmx1800m", "-XX:ActiveProcessorCount=4"))
+        compact = worker._heap_args(True)
+        self.assertIn("-Xmx900m", compact)
+        self.assertIn("-XX:ActiveProcessorCount=2", compact)
+        self.assertIn("-XX:+UseSerialGC", compact)
+        self.assertNotIn("-Xmx1800m", compact)
+        source = self.home / "sample"
+        source.write_bytes(b"example")
+        digest = hashlib.sha256(source.read_bytes()).hexdigest()
+        start = self.enterContext(patch.object(self.engine, "_start", new_callable=AsyncMock))
+        self.enterContext(patch.object(self.engine, "_request", return_value={"timings_ms": {}}))
+        await self.engine.deep(source, digest, compact=True)
+        start.assert_awaited_once_with(compact=True)
+        await self.engine.deep(source, digest, compact=False)
+        start.assert_awaited_with(compact=False)
+        await self.engine.ensure(source, digest)
+        start.assert_awaited_with()
+
     async def test_reuse_reimport_and_shutdown_are_isolated_from_legacy(self):
         source = self.home / "test"
         source.write_bytes(b"example")

@@ -137,12 +137,13 @@ class Service:
         @api.post("/deep")
         async def new_project(request: Request):
             data = await _manifest(request)
-            if set(data) - {"name", "files", "base"}:
+            if set(data) - {"name", "files", "base", "memory"}:
                 raise ValueError("Unknown fields in selection.")
             base = data.get("base")
             if base is not None and not isinstance(base, str):
                 raise ValueError("Choose a previous project.")
-            return await asyncio.to_thread(self.local().store.create, data.get("name"), data.get("files"), base)
+            return await asyncio.to_thread(self.local().store.create, data.get("name"), data.get("files"),
+                                           base, data.get("memory", "auto"))
 
         @api.post("/deep/{pid}/chunks/{index}")
         async def file_block(pid: ProjectID, index: int, offset: int, request: Request):
