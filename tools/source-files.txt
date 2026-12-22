@@ -225,6 +225,7 @@ port/independent/web/arithmetic.js
 port/independent/web/boot.js
 port/independent/web/debug.css
 port/independent/web/debug.js
+port/independent/web/deep-arguments.js
 port/independent/web/deep-calculations.js
 port/independent/web/deep-classes.js
 port/independent/web/deep-declarations.js
@@ -408,6 +409,7 @@ tools/capture-demo.cjs
 tools/check-lessons.mjs
 tools/claims.test.mjs
 tools/compare-function.test.mjs
+tools/deep-arguments.test.mjs
 tools/deep-declarations.test.mjs
 tools/deep-fragment.test.mjs
 tools/deep-frame-route.test.mjs

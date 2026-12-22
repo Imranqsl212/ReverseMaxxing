@@ -2,6 +2,7 @@
 import {codeIndex,locate,markedText,siteAddress,targetOf,sameTarget,queryURL,post,noteDraft,focusIndex,symbolNames,recentViews} from './deep-model.js'
 import {pointerEvidence,typeRows,sourceParts,commentStarts,tokenFacts} from './flow.js'
 import {readEvidence,subrangeEvidence,createOperations} from './deep-operations.js'
+import {argumentSource,createArgument} from './deep-arguments.js'
 
 const names={
   observed:['Observed use','Наблюдаемое использование'],mixed:['Mixed uses','Разные трактовки'],
@@ -157,6 +158,7 @@ function validObservation(item,{ops,edge,site,operation,detail}){
     const op=ops?.get(s.operation)
     return op?.address===s.address&&op.opcode===s.opcode&&op.block===s.block
   }
+  if(!edge&&item?.kind==='provider-argument')return argumentSource(item,detail)
   if(!edge&&item?.kind==='call-result-arithmetic')return resultObservation(item,detail,ops,validSite,recorded)
   if(!edge&&item?.kind==='read-conversion')return readEvidence(item,{detail,ops},validSite)
   if(edge&&item?.kind==='forwarded-subrange')return subrangeEvidence(item,{edge,site,operation},validSite)
@@ -191,7 +193,8 @@ export function operationObservations(data,context){
     !Array.isArray(data.reasons)||!data.reasons.every(code=>typeof code==='string')){
     return {items:[],partial:true,reasons:['invalid-observations']}
   }
-  const items=data.items.filter(item=>!(data.partial&&item?.kind==='call-result-arithmetic')&&validObservation(item,context))
+  const items=data.items.filter(item=>!(data.partial&&['call-result-arithmetic','provider-argument'].includes(item?.kind))&&
+    validObservation(item,context))
   if(items.length!==data.items.length)return {items,partial:true,reasons:[...data.reasons,'observation-mismatch']}
   return items.length||data.partial?data:null
 }
@@ -250,6 +253,7 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
   const small=text=>h('p',{className:'dpa-dim'},text)
   const hint=text=>h('p',{className:'dpa-warn'},text)
   const Operation=createOperations(React,{t,button,tag,number,size,bits,name,useRead,Explore})
+  const ArgumentPath=createArgument(React,{t,button,tag,bits,useRead,Fold,Reference,ObservationSite})
 
   function Reference({row,visit,action='reference',site=null}){
     if(!row)return null
@@ -352,7 +356,9 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
       small(t('Recorded operation widths alone cannot establish source types.',
         'Ширина операций сама по себе не определяет исходные типы.')),
       warning,
-      ...items.map((item,i)=>item.kind==='read-conversion'||item.kind==='forwarded-subrange'?
+      ...items.map((item,i)=>item.kind==='provider-argument'?
+        h(ArgumentPath,{item,path,detail,visit,jump,key:[path,item.source.module,item.call.site,item.target.module,i].join(':')}):
+        item.kind==='read-conversion'||item.kind==='forwarded-subrange'?
         h(Operation,{item,path,edge,detail,ops,key:path+':'+(edge?.id??detail.function.rva)+':'+i}):
         h(Observation,{item,key:i,edge,detail,visit,jump}))))
   }
