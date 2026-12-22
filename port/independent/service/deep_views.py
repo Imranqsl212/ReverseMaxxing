@@ -358,11 +358,15 @@ def detail(db, pid, module, rva, refine=True):
     fn = lookup(db, pid, module, rva)
     data = body(db, pid, module, rva)
     if data is not None:
-        architecture = member(db, pid, module)["architecture"] if refine else None
+        image = member(db, pid, module) if refine else None
+        architecture = image["architecture"] if refine else None
         data["observations"] = body_observations(data, architecture=architecture, enabled=refine)
         data["facts"] = properties(data, enabled=refine)
     incoming = edges(db, pid, module, rva, direction="in", limit=20)
     outgoing = edges(db, pid, module, rva, direction="out", limit=20)
+    if data is not None and refine is True and 2 <= len(outgoing["items"]) <= 4:
+        from .deep_facts_results import with_result_chain
+        data["observations"] = with_result_chain(db, pid, image, fn, data, outgoing, enabled=True)
     return {"function": _row(fn), "body": data, "note": note(db, pid, module, rva),
             "incoming": incoming["items"], "outgoing": outgoing["items"],
             "more_incoming": incoming["next"], "more_outgoing": outgoing["next"]}
