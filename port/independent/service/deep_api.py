@@ -157,6 +157,7 @@ class Service:
         self._init = threading.Lock()
         self._verifying = asyncio.Lock()
         self._declaring = asyncio.Lock()
+        self._export_partitions = deep_export_layout.PartitionCache()
         self._runner = None
 
     def local(self):
@@ -171,6 +172,7 @@ class Service:
         if self._runner:
             await self._runner.close()
             self._runner = None
+        self._export_partitions.clear()
 
     def read(self, method, *args, **kwargs):
         with self.local().store.db() as db:
@@ -276,7 +278,8 @@ class Service:
                           limit: Annotated[int, Field(ge=1, le=60)] = 12, cursor: str | None = None,
                           region: ModuleID | None = None):
             response.headers["Cache-Control"] = "no-store"
-            return read(deep_export_layout.page, pid, module, start, limit, cursor, region)
+            return read(deep_export_layout.page, pid, module, start, limit, cursor, region,
+                        cache=self._export_partitions)
 
         @api.get("/deep/{pid}/starts")
         def early_starts(pid: ProjectID, response: Response, q: str = "", module: ModuleID | None = None,

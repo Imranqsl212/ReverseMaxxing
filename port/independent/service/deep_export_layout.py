@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: MIT
 """Optional, read-only export layout. No changes to edges or manual labels."""
+from collections import OrderedDict
 import hashlib
+from threading import Lock
 
 from . import deep_catalog as catalog, deep_layout as method
 from .deep_index import dump, hexadecimal, identity, pack_cursor, unpack_cursor
@@ -8,6 +10,32 @@ from .deep_index import dump, hexadecimal, identity, pack_cursor, unpack_cursor
 
 WINDOW = 2048
 _MAX_RESPONSE = 512 << 10
+
+
+class PartitionCache:
+    """Keep two cut lists per Studio service. Never retain SQL rows or a connection."""
+
+    def __init__(self):
+        self._cuts = OrderedDict()
+        self._lock = Lock()
+
+    def clear(self):
+        with self._lock:
+            self._cuts.clear()
+
+    def resolve(self, key, compute):
+        with self._lock:
+            if key in self._cuts:
+                self._cuts.move_to_end(key)
+                return self._cuts[key]
+        # No synchronization around expensive work or unrelated reads. Independent
+        # first requests can compute the same immutable partition concurrently.
+        result = tuple(compute())
+        with self._lock:
+            self._cuts[key] = result
+            if len(self._cuts) > 2:
+                self._cuts.popitem(last=False)
+        return result
 
 
 def _candidates(db, state, metadata, module, start, count, engine):
@@ -52,12 +80,18 @@ def _candidates(db, state, metadata, module, start, count, engine):
                  unavailable=unavailable, eligible=len(values)))
 
 
-def _describe(entries, snapshot, region):
+def _describe(entries, snapshot, region, cache):
+    def compute():
+        return method.families([(int(x["rva"], 16), x["name"]) for x in entries])
+
+    # Revalidate the entire window including declarations, names, eligibility,
+    # aliases and start sequences before looking up any previous computation.
+    cuts = cache.resolve(snapshot, compute) if cache is not None else compute()
     sections, selected, details = [], None, []
-    for item in method.families([(int(x["rva"], 16), x["name"]) for x in entries]):
+    for item in cuts:
         lo, hi = item["start"], item["end"]
         group = dict(id=identity(snapshot, lo, hi), first=entries[lo]["rva"], last=entries[hi - 1]["rva"],
-                     term=item["term"], alternatives=item["alternatives"], support=item["support"], count=hi - lo)
+                     term=item["term"], alternatives=list(item["alternatives"]), support=item["support"], count=hi - lo)
         sections.append(group)
         if group["id"] == region:
             selected = group
@@ -67,7 +101,7 @@ def _describe(entries, snapshot, region):
     return sections, selected, details
 
 
-def page(db, pid, mid, start=1, limit=12, cursor=None, region=None):
+def page(db, pid, mid, start=1, limit=12, cursor=None, region=None, *, cache=None):
     if (type(start) is not int or not 1 <= start < 2**53 or (start - 1) % WINDOW or
             type(limit) is not int or not 1 <= limit <= 60):
         raise ValueError("Choose the first export in a window and 1 to 60 rows.")
@@ -90,7 +124,7 @@ def page(db, pid, mid, start=1, limit=12, cursor=None, region=None):
                    or not engine or visible > count or visible < metadata["counts"]["exports"])
     snapshot = identity(method.PROFILE, pid, mid, module["sha256"], source, partial,
                         metadata["profile"], metadata["snapshot"], indexed, window, stamp)
-    sections, selected, details = _describe(entries, snapshot, region)
+    sections, selected, details = _describe(entries, snapshot, region, cache)
     counts.update(grouped=sum(group["count"] for group in sections), regions=len(sections))
     values = details if selected else sections
     context = (snapshot, region)

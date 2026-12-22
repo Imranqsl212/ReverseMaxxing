@@ -171,3 +171,34 @@ class Catalog(unittest.TestCase):
         self.assertEqual(page["items"],[])
         self.assertTrue(page["partial"])
         self.assertEqual(page["total"],0)
+
+    def test_repeat_queries_use_one_partition_but_recheck_every_observation(self):
+        cache = layout.PartitionCache()
+        raw = self.call(limit=1)
+        with patch.object(method, "families", wraps=method.families) as compute:
+            first = self.call(limit=1, cache=cache)
+            self.assertEqual(raw, first)
+            first["items"][0]["alternatives"].append("changed")
+            self.assertEqual(self.call(limit=1, cache=cache), raw)
+            self.call(cursor=raw["next"], cache=cache)
+            members = self.call(region=raw["items"][0]["id"], cache=cache)
+            self.assertEqual(members, self.call(region=raw["items"][0]["id"]))
+            # One cold read with the cache, plus one independent reference above.
+            self.assertEqual(compute.call_count, 2)
+            self.db.execute("UPDATE catalog_symbols SET symbol='Different' WHERE seq=20")
+            with self.assertRaises(ValueError):
+                self.call(cursor=raw["next"], cache=cache)
+            self.assertNotEqual(self.call(cache=cache)["snapshot"], raw["snapshot"])
+            self.assertEqual(compute.call_count, 3)
+            cache.clear()
+            self.call(cache=cache)
+            self.assertEqual(compute.call_count, 4)
+
+    def test_partition_cache_evicts_the_third_window_and_does_not_retain_rows(self):
+        cache = layout.PartitionCache()
+        with patch.object(method, "families", wraps=method.families) as compute:
+            for version in ("a","b","c","a"):
+                self.db.execute("UPDATE catalog_symbols SET version=?", (version,))
+                self.call(cache=cache)
+        self.assertEqual(compute.call_count, 4)
+        self.assertNotIn("DemoDraw", repr(vars(cache)))
