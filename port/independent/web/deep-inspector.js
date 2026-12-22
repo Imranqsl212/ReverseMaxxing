@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import {codeIndex,locate,markedText,siteAddress,targetOf,sameTarget,queryURL,post,noteDraft,focusIndex,symbolNames,recentViews} from './deep-model.js'
+import {codeIndex,locate,markedText,siteAddress,targetOf,sameTarget,queryURL,post,noteDraft,noteOrigin,focusIndex,symbolNames,recentViews} from './deep-model.js'
 import {pointerEvidence,typeRows,sourceParts,commentStarts,tokenFacts} from './flow.js'
 import {readEvidence,subrangeEvidence,createOperations} from './deep-operations.js'
 import {argumentSource,createArgument} from './deep-arguments.js'
@@ -907,7 +907,7 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
         button(t('Older revisions','Более ранние'),()=>set([...trail,data.next]),{disabled:!data?.next})))
   }
 
-  function Notes({path,row,note,refresh}){
+  function Notes({path,row,note,refresh,reviewNote}){
     const draft=useMemo(()=>editNote(path,row,note),[path,row.module,row.rva])
     const state=useSyncExternalStore(draft.subscribe,draft.get,draft.get)
     const input=useRef()
@@ -917,9 +917,13 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
       if(state.status==='conflict'&&!state.remote)refresh()
     },[state.status,state.revision])
     useEffect(()=>{if(state.manual)input.current?.focus()},[state.restoredFrom])
+    const origin=noteOrigin(path,note,state)
     return h('div',{className:'dpa-note'},
       state.inherited&&!state.manual&&hint(t('Copied from an identical module in a previous build. Review the surrounding links.',
         'Скопировано из идентичного модуля прошлой сборки. Сверьте связи с другими модулями.')),
+      origin&&reviewNote?.(origin),
+      !origin&&state.inherited&&state.status==='saved'&&small(t('The source of this revision could not be verified.',
+        'Не удалось подтвердить исходную сборку для этой версии заметки.')),
       state.inherited&&state.status==='saved'&&button(t('Mark as reviewed for this build','Подтвердить для этой сборки'),
         draft.acknowledge,tag('review-note')),
       state.manual&&hint(t('Restored revision ','Восстановлена версия ')+number(state.restoredFrom)+
@@ -986,7 +990,7 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
       !!source.length&&small(source.join(' · ')),!!limits.length&&hint(limits.join(' · ')))
   }
 
-  function FunctionView({path,detail,refine,toggle,view,go,visit,refresh,declarations}){
+  function FunctionView({path,detail,refine,toggle,view,go,visit,refresh,declarations,reviewNote}){
     const {function:row,note,body}=detail
     const symbol=symbolNames(row)
     const ask=(kind,choices={})=>go({panel:'questions',question:{
@@ -1050,7 +1054,7 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
               body&&h(SelectionFacts,{body,index,links,jump}),
               h(Uses,{body,jump,ops,refine,toggle,path,row,ask,detail,visit})),
             tab==='blocks'&&h(Blocks,{body,index,links,jump}),
-            tab==='notes'&&h(Notes,{path,row,note,refresh})))))
+            tab==='notes'&&h(Notes,{path,row,note,refresh,reviewNote})))))
   }
 
   return {Code,FunctionView,Edge,Reference,FailedNotes,factLabel:name,useNoteChanges}

@@ -322,6 +322,17 @@ const receivedNote=note=>({...textOf(note),inherited:note?.inherited===true})
 const sameNote=(a,b)=>a.text===b.text&&a.group===b.group
 const ordinary={manual:false,restoredFrom:null}
 
+// Use the origin only while it describes this exact saved note. A draft
+// can outlive its last detail response, including across a conflict.
+export function noteOrigin(path,note,state){
+  const other=note?.origin_project
+  if(!projectId(other)||typeof path!=='string'||!/^\/deep\/[0-9a-f]{32}$/.test(path)||
+    projectURL(other)===path||note.inherited!==true||state?.inherited!==true||
+    state.manual||state.status!=='saved'||!Number.isSafeInteger(note.revision)||
+    note.revision<=0||state.revision!==note.revision||!sameNote(state,note))return null
+  return other
+}
+
 // One draft per project, module and RVA. Its lifecycle is independent of
 // the currently visible function. Only an acknowledged revision is clean.
 export function noteDraft(initial,save,onChange=()=>{}){

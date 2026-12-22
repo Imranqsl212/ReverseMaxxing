@@ -1525,3 +1525,22 @@ test('A stale first page, wrong RVA and unfiltered row gaps cannot be rendered',
   assert.deepEqual((await read(page,{start:7,query:'0X020'})).items,[row])
   assert.deepEqual((await read(page)).items,[row])
 })
+
+test('A note can inspect the original build only while the exact inherited revision is on screen',async()=>{
+  const {noteOrigin}=await import('../port/independent/web/deep-model.js')
+  const project='a'.repeat(32),path='/deep/'+project,other='b'.repeat(32)
+  const note={text:'Height at 11 was 24',group:'preview',revision:3,inherited:true,origin_project:other}
+  const state={text:note.text,group:note.group,revision:3,inherited:true,manual:false,status:'saved'}
+  assert.equal(noteOrigin(path,note,state),other)
+  for(const origin_project of [project,null,undefined,'','../'+other,other.toUpperCase(),other+'/compare',12]){
+    assert.equal(noteOrigin(path,{...note,origin_project},state),null)
+  }
+  for(const edit of [{revision:2},{revision:4},{manual:true},{inherited:false},{text:'Updated'},
+      {group:''},{status:'failed'},{status:'pending'},{status:'conflict'},{status:'restored'}]){
+    assert.equal(noteOrigin(path,note,{...state,...edit}),null)
+  }
+  assert.equal(noteOrigin('/different/'+project,note,state),null)
+  assert.equal(noteOrigin(path,{...note,inherited:false},state),null)
+  assert.equal(noteOrigin(path,null,state),null)
+  assert.equal(noteOrigin(path,note,null),null)
+})

@@ -1424,10 +1424,13 @@ export function createDeep(React,{api,download,notify,uiText:t}){
     t(item,Object.hasOwn(evidenceRU,keys[i])?evidenceRU[keys[i]]:comparisonText(item))).join(' ')
   const difference=k=>Object.hasOwn(differenceNames,k)?t(...differenceNames[k]):label(k)
 
-  function MatchDetail({path,before,after,other,support,visit,openOther,revision,refresh}){
+  function MatchDetail({path,before,after,other,support,visit,openOther,revision,refresh,inNote=false}){
     const {data,error,loading,retry}=useRead(queryURL(path+'/compare',{other,support,...targetOf(before)}),{revision})
     if(loading)return busy()
     if(error)return h(Failure,{error,retry})
+    if(inNote&&!matchingPair(data,before,after))return h('p',{className:'dpa-warn',role:'status'},
+      t('The same function could not be verified in the source build.',
+        'В исходной сборке не удалось подтвердить ту же функцию.'))
     if(!matchingPair(data,before,after))return h('div',{role:'alert',className:'dpa-actions'},
       h('span',{className:'dpa-warn'},t('The match changed. Refresh the list before inspecting this pair.',
         'Соответствие изменилось. Обновите список перед проверкой этой пары.')),
@@ -1443,7 +1446,8 @@ export function createDeep(React,{api,download,notify,uiText:t}){
           'Не удалось сверить путь вызовов с этой парой. Ссылки скрыты.')),
         button(t('Retry','Повторить проверку'),retry))
     }
-    const current=t('Current build','Текущая сборка'),peer=t('Other build','Вторая сборка')
+    const current=t('Current build','Текущая сборка')
+    const peer=inNote?t('Note source','Источник заметки'):t('Other build','Вторая сборка')
     function matchedRoles(){
       const titles={thunk:t('Import thunk','Переходник импорта'),export:t('Export','Экспорт')}
       const modules=new Set(roles.bindings.flatMap(pair=>[pair.thunk.module,pair.export.module]))
@@ -1513,7 +1517,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         h('header',tag('dependency-summary',{className:'dpa-fact','data-status':links.status,'data-local':links.local_status,
           'data-examined':examined,'data-different':different,'data-scope':links.scope}),
           h('div',{className:'dpa-head'},
-            h('strong',null,t('Direct bindings','Прямые связи'),' · ',status(links.local_status)),
+            h('strong',null,t('Direct bindings','Прямые связи'),' · ',status(inNote?data.status:links.local_status)),
             h('small',null,t('Functions','Функции'),' ',number(nodes),' · ',t('Sites examined','Рассмотрено переходов'),
               ' ',number(examined),' · ',t('Different targets','Различий целей'),' ',number(different))),
           links.status==='same'&&h('p',null,examined?
@@ -1532,6 +1536,16 @@ export function createDeep(React,{api,download,notify,uiText:t}){
             t('Different provider modules','Разные модули поставщика')),
           h('div',null,destination(change,true),destination(change,false)))))
     }
+    if(inNote)return h('section',tag('note-dependencies',{className:'dpa-match-detail',
+        'data-origin':other,'data-current':path.slice(6),'data-status':links?.status||'unknown'}),
+      h('div',{'aria-live':'polite'},links?.status==='review'?
+        h('strong',{className:'dpa-warn'},t('The call destination changed. Check whether this note still applies.',
+          'Цель вызова изменилась. Сверьте вывод в заметке с новой сборкой.')):
+        h('strong',null,t('Call destinations since the original note','Цели вызовов со времени исходной заметки'))),
+      links?providers():h('p',{className:'dpa-warn'},t('The static destinations could not be compared.',
+        'Не удалось сравнить статические цели вызовов.')),
+      h('small',null,t('This check follows up to two calls and an import stub. Actual behavior remains unverified.',
+        'Проверка охватывает до двух вызовов и переходник импорта. Фактическое поведение требует отдельной проверки.')))
     function cell(side,item){
       const left=side==='before'
       const target=left?before:data.after
@@ -1712,7 +1726,8 @@ export function createDeep(React,{api,download,notify,uiText:t}){
       'data-project':summary.id},
       h('div',{className:'dpa-actions'},
         h('h1',null,t('Deep Analysis','Глубокий анализ')),
-        back&&button(t('Back to comparison','К сравнению'),back,tag('return-to-comparison')),
+        back&&button(back.note?t('Back to note','К заметке'):t('Back to comparison','К сравнению'),
+          back.open,tag('return-to-comparison')),
         h('select',tag('project',{'aria-label':t('Deep Analysis project','Проект глубокого анализа'),value:summary.id,
           onChange:e=>open(e.target.value)}),
           !projects.some(p=>p.id===summary.id)&&option(summary.id,nameOf(summary)),
@@ -1913,6 +1928,10 @@ export function createDeep(React,{api,download,notify,uiText:t}){
               detail.loading&&busy(),h(Failure,{error:detail.error,retry:detail.retry}),
               detail.data&&!ready&&h(Failure,{error:{deepProblem:'identity'},retry:detail.retry}),
               ready&&h(FunctionView,{key:selected.module+selected.rva,path,detail:detail.data,
+                reviewNote:other=>h(MatchDetail,{key:[path,other,detail.data.note.revision].join(':'),
+                  path,before:detail.data.function,after:detail.data.function,other,visit,inNote:true,
+                  openOther:(project,row,absolute)=>open(project,row,id,absolute,'links',true),
+                  revision:changed,refresh:detail.retry}),
                 refine,toggle,view,go,visit,declarations,refresh:detail.retry}))))))
   }
 
@@ -1936,7 +1955,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
     const task=useSyncExternalStore(upload.subscribe,upload.get,upload.get)
     const projects=library.data?.projects||[]
     const id=destination.id||library.data?.active
-    function open(id,row,from,absolute=null,inspector='links'){
+    function open(id,row,from,absolute=null,inspector='links',fromNote=false){
       const where=targetOf(row)
       if(where){
         const trail=historyCache.get(id)||timeline(firstView())
@@ -1946,7 +1965,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
       if(!projects.some(p=>p.id===id))library.retry()
       upload.clear()
       create(false)
-      set({id,from})
+      set({id,from,fromNote})
     }
     const startNew=()=>create(true)
     const stopNew=()=>{upload.clear();create(false)}
@@ -1956,6 +1975,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
       h(Failure,{error:library.error,retry:library.retry}),
       library.loading&&!id?busy():root?
         h(Picker,{projects,task,open,onClose:id?stopNew:null,onDone:imported,base:id}):
-        h(Project,{key:id,id,projects,open,add:startNew,back:destination.from?()=>open(destination.from):null}))
+        h(Project,{key:id,id,projects,open,add:startNew,
+          back:destination.from?{open:()=>open(destination.from),note:destination.fromNote}:null}))
   }
 }

@@ -329,6 +329,41 @@ def note(db, pid, mid, rva):
             "updated": row["updated"], "inherited": bool(row["inherited"])}
 
 
+def _note_origin(db, pid, mid, rva, copied):
+    """Follow the exact copied revision back to its last local save or review.
+
+    A parent may have edited the note after copying. Check its archived
+    revision in that case. A missing link leaves the copy unverified.
+    """
+    if type(copied["revision"]) is not int or copied["revision"] < 1:
+        return None
+    seen = {pid}
+    for _ in range(16):
+        row = db.execute("""
+            SELECT parent.id,
+                CASE WHEN n.revision=:rev AND h.revision IS NULL
+                          AND n.text=:text AND n.label=:label THEN n.inherited
+                     WHEN n.revision>:rev AND h.text=:text AND h.label=:label THEN h.inherited
+                END AS inherited
+            FROM projects child JOIN projects parent ON parent.id=child.base
+            JOIN members s ON s.pid=parent.id AND s.mid=:mid
+            JOIN modules m ON m.mid=s.mid AND m.profile=parent.profile
+            JOIN notes n ON n.pid=s.pid AND n.mid=s.mid AND n.rva=:rva
+            LEFT JOIN note_history h ON h.pid=n.pid AND h.mid=n.mid AND h.rva=n.rva AND h.revision=:rev
+            WHERE child.id=:pid AND child.ready=1 AND parent.ready=1 AND parent.profile=child.profile""",
+            dict(pid=pid, mid=mid, rva=rva, rev=copied["revision"], text=copied["text"],
+                 label=copied["group"])).fetchone()
+        if not row or row["inherited"] not in (0, 1):
+            return None
+        pid = row["id"]
+        if pid in seen or not isinstance(pid, str) or not re.fullmatch("[a-f0-9]{32}", pid):
+            return None
+        if not row["inherited"]:
+            return pid
+        seen.add(pid)
+    return None
+
+
 def history(db, pid, mid, rva, cursor=None, limit=60):
     """Archived notes only. The bound revision excludes later edits from every page."""
     rva = hexadecimal(rva)
@@ -404,6 +439,11 @@ def detail(db, pid, module, rva, refine=True):
         from .deep_facts_arguments import with_argument_path
         data["observations"] = with_argument_path(db, pid, image, fn, data, outgoing, enabled=True)
     row = dict(_row(fn), module_sha256=image["sha256"], architecture=image["architecture"], format=image["format"])
-    return {"function": row, "body": data, "note": note(db, pid, module, rva),
+    annotation = note(db, pid, module, rva)
+    if annotation["inherited"]:
+        origin = _note_origin(db, pid, module, rva, annotation)
+        if origin:
+            annotation["origin_project"] = origin
+    return {"function": row, "body": data, "note": annotation,
             "incoming": incoming["items"], "outgoing": outgoing["items"],
             "more_incoming": incoming["next"], "more_outgoing": outgoing["next"]}

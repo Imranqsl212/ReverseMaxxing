@@ -375,6 +375,7 @@ tests/test_deep_groups.py
 tests/test_deep_index.py
 tests/test_deep_inputs.py
 tests/test_deep_labels.py
+tests/test_deep_note_origin.py
 tests/test_deep_pages.py
 tests/test_deep_preview.py
 tests/test_deep_questions.py
