@@ -207,6 +207,18 @@ class FunctionFacts(unittest.TestCase):
             self.assertTrue(report["partial"], issue)
             self.assertIsNone(report["values"][1]["inferred"]["signed"])
 
+    def test_saved_duplicate_parameter_symbol_cannot_transfer_a_field_or_signedness(self):
+        b = Body((32, False), (32, False), (32, False))
+        b.op("INT_SDIV", 32, p(0), number(7))
+        read = b.op("LOAD", 16, number(1), p(0))
+        b.field(read, "read")
+        self.assertTrue(refine(b)["fields"])
+        b["parameters"][1]["symbol_id"] = b["parameters"][0]["symbol_id"]
+        report = refine(b)
+        self.assertTrue(report["partial"])
+        self.assertEqual(report["fields"], [])
+        self.assertIsNone(report["values"][1]["inferred"]["signed"])
+
     def test_old_direct_evidence_remains_visible_without_claiming_complete_flow(self):
         b = Body((32, True), (32, True))
         op = b.op("INT_DIV", 32, p(0), number(11))

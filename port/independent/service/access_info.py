@@ -4,6 +4,8 @@
 This view is deliberately narrower than a type declaration. Neither a memory
 operation nor its width establishes an object's original layout or semantics.
 """
+from collections import Counter
+
 MAX_OPERATIONS = 1024
 MAX_STEPS = 8192
 MAX_DEPTH = 12
@@ -83,7 +85,15 @@ def _advance(cursor, candidate, width):
 class AccessInfo:
     """Trace one bounded, width-preserving expression to an input symbol."""
     def __init__(self, parameters, space, pointer_size, instructions):
-        self.params = {p["symbol_id"]: p["index"] for p in parameters}
+        # IDs are local to a single decompilation. Neither side of a
+        # many-to-one binding identifies a parameter, even in input order.
+        pairs = [(p["symbol_id"], p["index"]) for p in parameters]
+        symbols = Counter(key for key, _ in pairs)
+        indices = Counter(index for _, index in pairs)
+        self.params = {key: index for key, index in pairs
+                       if isinstance(key, str) and key and type(index) is int and index >= 0
+                       and symbols[key] == indices[index] == 1}
+        self.ambiguous = symbols.keys() - self.params.keys()
         self.space = space
         self.width = pointer_size
         self.instructions = instructions
@@ -110,7 +120,11 @@ class AccessInfo:
                 symbol = high.getSymbol() if high is not None else None
                 if symbol is None or not symbol.isParameter() or symbol.getSize() != self.width:
                     return None
-                index = self.params.get(str(symbol.getId()))
+                key = str(symbol.getId())
+                if key in self.ambiguous:
+                    self.reason = "ambiguous-parameter"
+                    return None
+                index = self.params.get(key)
                 if index is None or index != symbol.getCategoryIndex() or not 0 <= offset <= MAX_OFFSET:
                     return None
                 return index, offset, scale

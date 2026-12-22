@@ -169,9 +169,14 @@ class Flow:
                 self.lines[address].add(line)
         params = self.rows(body.get("parameters", []), 512)
         counts = Counter(p.get("index") for p in params if _int(p.get("index")))
+        symbols = Counter(p["symbol_id"] for p in params if isinstance(p.get("symbol_id"), str))
         for p in params:
             index = p.get("index")
-            if _int(index, 0, 511) and counts[index] == 1 and _int(p.get("size"), 1, 4096):
+            key = p.get("symbol_id")
+            # Older observations can contain only slots. A supplied ID
+            # must be unambiguous within this body before using the slot.
+            valid = "symbol_id" not in p or (isinstance(key, str) and key and symbols[key] == 1)
+            if valid and _int(index, 0, 511) and counts[index] == 1 and _int(p.get("size"), 1, 4096):
                 self.parameters[index] = p
             else:
                 self.reasons.add("parameter-ambiguous")

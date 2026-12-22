@@ -44,6 +44,22 @@ class ParameterAccess(unittest.TestCase):
                                 "unresolved": 0, "partial": False})
         self.assertEqual(self.observe(ptr, "STORE")["items"][-1]["kind"], "write")
 
+    def test_repeated_input_ids_and_slot_numbers_remain_unresolved_in_either_order(self):
+        base = {"index": 0, "symbol_id": "42"}
+        for collision in ({"index": 1, "symbol_id": "42"}, {"index": 0, "symbol_id": "43"}, base):
+            for parameters in ([collision, base], [base, collision]):
+                with self.subTest(parameters=parameters):
+                    self.observations = AccessInfo(parameters, 433, 8, {"0x40"})
+                    result = self.observe(self.base)
+                    self.assertEqual(result["items"], [])
+                    self.assertEqual(result["unresolved"], 1)
+                    self.assertEqual(result["unbound"], [{"operation":"0x40:2","reason":"ambiguous-parameter"}])
+
+    def test_unrelated_collision_does_not_erase_an_independent_binding(self):
+        params = [{"index":i,"symbol_id":v} for i,v in enumerate(("42","43","43"))]
+        self.observations = AccessInfo(params, 433, 8, {"0x40"})
+        self.assertEqual(self.observe(self.base)["items"][0]["parameter"], 0)
+
     def test_fixed_cast_and_scaled_term_stay_separate(self):
         ptr = operation("INT_ADD", node(2), self.base)
         i = node()

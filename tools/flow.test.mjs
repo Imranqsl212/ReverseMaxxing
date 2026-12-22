@@ -233,6 +233,33 @@ test('accesses identify loads and stores, with separate base, scale and nested f
   d.high_operations[0].stored_bits=8
   assert.deepEqual(accessRows(d),{rows:[],partial:true,unresolved:0})
 })
+test('one symbol cannot identify two input slots in an older stored field observation',()=>{
+  const d=accessDetail()
+  d.parameters[0].symbol_id='44'
+  d.parameters.push({index:1,symbol_id:'44',name:'other',size:8})
+  assert.deepEqual(accessRows(d),{rows:[],partial:true,unresolved:0})
+  d.accesses={items:[],unresolved:1,unbound:[{operation:'0xa:1',reason:'ambiguous-parameter'}]}
+  assert.deepEqual(accessRows(d).unbound,[{address:'0xa',operation:'0xa:1',kind:'read',size:2,reason:'ambiguous-parameter'}])
+})
+test('a parameter token can be renumbered only with its own local symbol and slot',async()=>{
+  const {sourceParameter}=await import('../port/independent/web/flow.js')
+  const slot={index:0,name:'rows',symbol_id:'44'}
+  const seen={kind:'variable',parameter:0,text:'rows',parameter_symbol:'44'}
+  const newer={...slot,symbol_id:'45'},next={...seen,parameter_symbol:'45'}
+  assert.equal(sourceParameter([slot],seen),slot)
+  assert.equal(sourceParameter([newer],next),newer)
+  assert.equal(sourceParameter([newer],seen),null)
+  assert.equal(sourceParameter([slot],next),null)
+  for(const variant of [{index:1},{symbol_id:'45'},{name:'other'},{}])
+    assert.equal(sourceParameter([slot,{...slot,...variant}],seen),null)
+  const high='9007199254740993'
+  const exact={...slot,symbol_id:high}
+  assert.equal(sourceParameter([exact],{...seen,parameter_symbol:high}),exact)
+  assert.equal(sourceParameter([exact],{...seen,parameter_symbol:String(Number(high))}),null)
+  for(const edit of [{text:'other'},{parameter:-1},{kind:'comment'},{parameter_symbol:44}]){
+    assert.equal(sourceParameter([slot],{...seen,...edit}),null)
+  }
+})
 test('a fixed offset into a later record is a relative layout, with no array bound',()=>{
   const d=accessDetail()
   const item=d.accesses.items[0]

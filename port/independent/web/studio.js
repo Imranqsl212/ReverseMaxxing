@@ -1,4 +1,4 @@
-import {accessRows,buildFlow,commentStarts,declarationLine,integerRows,listingRange,operationSites,pointerEvidence,showFlow,showTypes,sourceLinks,sourceParts,sourceRows,tokenFacts} from './flow.js'
+import {accessRows,buildFlow,commentStarts,declarationLine,integerRows,listingRange,operationSites,pointerEvidence,showFlow,showTypes,sourceLinks,sourceParameter,sourceParts,sourceRows,tokenFacts} from './flow.js'
 import {openTypeHints,pendingHints,validHint} from './type-hints.js'
 const uiText=(en,ru)=>globalThis.document?.documentElement?.lang==='en'?en:ru
 // SPDX-License-Identifier: MIT
@@ -2929,11 +2929,9 @@ export function mountStudio(host,ctx) {
     if(token.kind==='variable'){
       add(uiText('Symbol type','Тип переменной'),symbol==null?uiText('Unknown','Не определён'):type(symbol))
       if(symbol!=null)action(uiText('Symbol','Переменная')+' · '+(plain(defs[symbol].name)||'#'+(symbol+1)),()=>openType(symbol))
-      if(Number.isInteger(token.parameter)&&token.parameter_symbol){
-        const slots=items(owner.parameters).filter(p=>p.index===token.parameter)
+      if(sourceParameter(owner.parameters,token)){
         const param=items(owner.type_info?.variables).filter(v=>v.role==='parameter')[token.parameter]
-        if(slots.length===1&&slots[0].symbol_id===token.parameter_symbol&&slots[0].name===token.text&&
-           param?.name===token.text&&param.ref===symbol){
+        if(param?.name===token.text&&param.ref===symbol){
           const origin=pointerEvidence(owner.type_info,param)
           if(origin){
             add('DWARF',origin.marks.join(' · ')||uiText('No qualifiers recorded','Квалификаторы не указаны'))
@@ -3562,6 +3560,7 @@ export function mountStudio(host,ctx) {
     body.append(el('h3',null,functionName(selected)+' · '+selected.address),notes)
     const list=div('access-list')
     const reasons={
+      'ambiguous-parameter':uiText('Several inputs share a slot or symbol','Позиция или символ относятся к нескольким параметрам'),
       indirect:uiText('The pointer may have changed','Указатель мог измениться'),
       merge:uiText('Several paths supply the address','Адрес зависит от пути выполнения'),
       call:uiText('The address comes from a call','Адрес получен при вызове'),

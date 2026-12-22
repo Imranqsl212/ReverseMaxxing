@@ -697,19 +697,40 @@ function recordPath(info,param,access){
   return null
 }
 
+// Scope an ID to the parameter table of this exact decompilation. Slots
+// alone remain useful for older field records which omitted symbol IDs.
+function parameterTable(parameters){
+  const params=new Map(),ids=new Set(),collisions=new Set()
+  for(const p of list(parameters)){
+    const id=p?.symbol_id
+    if(typeof id==='string'&&id){
+      if(ids.has(id))collisions.add(id)
+      ids.add(id)
+    }
+    if(!Number.isInteger(p?.index)||p.index<0||p.index>=512)continue
+    params.set(p.index,params.has(p.index)?null:p)
+  }
+  for(const [index,p] of params){
+    if(p&&'symbol_id' in p&&(typeof p.symbol_id!=='string'||!p.symbol_id||collisions.has(p.symbol_id)))
+      params.delete(index)
+  }
+  return params
+}
+
+export function sourceParameter(parameters,token){
+  if(token?.kind!=='variable'||typeof token.parameter_symbol!=='string'||!token.parameter_symbol||
+     typeof token.text!=='string'||!token.text)return null
+  const p=parameterTable(parameters).get(token.parameter)
+  return p&&p.symbol_id===token.parameter_symbol&&p.name===token.text?p:null
+}
+
 // A parameter name is available only with an explicit chain of equal-width
 // copies/casts. Sharing an instruction address with a token is insufficient.
 export function integerRows(detail){
   const data=detail?.integer_uses,values=list(data?.items)
   let partial=!!(data?.partial||detail?.profile_clipped||detail?.listing_clipped||values.length>1024)
   if(!values.length)return {rows:[],partial}
-  const params=new Map(),ids=new Set(),collisions=new Set(),ops=new Map()
-  for(const p of list(detail.parameters)){
-    if(!Number.isInteger(p?.index)||p.index<0||p.index>=512)continue
-    params.set(p.index,params.has(p.index)?null:p)
-    if(ids.has(p.symbol_id))collisions.add(p.symbol_id)
-    ids.add(p.symbol_id)
-  }
+  const params=parameterTable(detail.parameters),ops=new Map()
   for(const op of list(detail.high_operations))if(typeof op?.id==='string')
     ops.set(op.id,ops.has(op.id)?null:op)
   const addresses=instructionLocations(detail),seen=new Set()
@@ -721,7 +742,7 @@ export function integerRows(detail){
     if(parameter!=null){
       const p=params.get(parameter)
       if(!p||!Number.isSafeInteger(p.size)||bits!==8*p.size||raw!=null||
-          typeof p.symbol_id!=='string'||!p.symbol_id||collisions.has(p.symbol_id)||
+          !p.symbol_id||
           !Array.isArray(path)||path.length>8||path.some(x=>x!=='COPY'&&x!=='CAST'))return null
       return {bits,parameter,name:clean(p.name),symbol:p.symbol_id,path}
     }
@@ -778,9 +799,7 @@ export function accessRows(detail){
   const rows=[]
   const observations=list(data?.items)
   let partial=!!(detail?.profile_clipped||detail?.listing_clipped||data?.partial||observations.length>1024)
-  const params=new Map(),ops=new Map()
-  for(const p of list(detail?.parameters))if(Number.isInteger(p?.index))
-    params.set(p.index,params.has(p.index)?null:p)
+  const params=parameterTable(detail?.parameters),ops=new Map()
   for(const op of list(detail?.high_operations))if(typeof op?.id==='string')
     ops.set(op.id,ops.has(op.id)?null:op)
   const addresses=instructionLocations(detail)
@@ -815,7 +834,7 @@ export function accessRows(detail){
       continue
     }
     seen.add(op.id)
-    const reason=['merge','derived','call','indirect'].includes(entry.reason)?entry.reason:'unknown'
+    const reason=['merge','derived','call','indirect','ambiguous-parameter'].includes(entry.reason)?entry.reason:'unknown'
     unbound.push({operation:op.id,address,kind:op.opcode==='LOAD'?'read':'write',size:bits/8,reason})
   }
   return {rows,partial,unresolved,...(unbound.length?{unbound}:{})}
