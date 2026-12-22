@@ -108,6 +108,21 @@ class Kit(unittest.TestCase):
             self.write("web/react.js",text)
             self.assertEqual(components._version(self.root,"react"),expected)
 
+    def test_published_deep_modules_are_required_by_the_installed_studio(self):
+        inventory = (SOURCE.parents[3] / "tools/source-files.txt").read_text(encoding="utf-8").splitlines()
+        names = {path.removeprefix("port/independent/").replace("service/", "reversemaxxing/", 1)
+                 for path in inventory if path.startswith(("port/independent/service/deep_", "port/independent/web/deep"))
+                 and path.endswith((".js", ".py", ".css"))}
+        self.assertIn("web/deep-action-search.js", names)
+        self.assertIn("reversemaxxing/deep_export_layout.py", names)
+        self.assertEqual(names.difference(components.REQUIRED["studio"]), set())
+        for name in ("web/deep-action-words.js", "reversemaxxing/deep_layout.py"):
+            (self.root / name).unlink()
+            studio = next(row for row in components.report(self.root) if row["id"] == "studio")
+            self.assertFalse(studio["installed"])
+            self.assertIn(name, studio["missing"])
+            self.write(name)
+
     def test_runtime_presence_checks_more_than_launcher(self):
         (self.root/"jre/lib/server/libjvm.dylib").unlink()
         (self.root/"python/bin/python3.12").chmod(0o644)
