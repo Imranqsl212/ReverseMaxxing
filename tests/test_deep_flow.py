@@ -25,6 +25,50 @@ class ReaderFlow(unittest.IsolatedAsyncioTestCase):
     unload = staticmethod(worker.DeepEngine.unload)
     reader = worker.DeepEngine.reader
 
+    def test_call_after_the_profile_prefix_is_checked_by_address_only(self):
+        mod, _ = self.reader(1)
+        start = 0xffffffffffff1000
+        rows = [{"address": hex(start+i), "mnemonic": name} for i,name in enumerate(
+            ("CALL", "NOP", "CALL", "BL", "CALL", "CALL", "CALL"))]
+        addresses = [worker.Address(start+i) for i in range(len(rows))]
+        def op(i, code="CALL", dead=False):
+            return Record(getMnemonic=lambda: code, isDead=lambda: dead,
+                          getSeqnum=lambda: Record(getTime=lambda: 51, getTarget=lambda: addresses[i]),
+                          getParent=lambda: Record(getIndex=lambda: 8),
+                          getOutput=lambda: Record(getSize=lambda: 4))
+        seen = []
+        def query(location):
+            i = addresses.index(location)
+            seen.append(i)
+            if i == 6:
+                raise RuntimeError("Optional operation unavailable")
+            return {2:[op(2,"INDIRECT"),op(2)], 3:[op(3,"CALLIND")], 4:[op(4,dead=True)], 5:[op(2)]}[i]
+        high = Record(getPcodeOps=query)
+        prefix = [dict(address=hex(start), opcode="CALL")] + [dict(address=hex(start+1), opcode="COPY")]*8191
+        result = mod._later_calls(high, rows, addresses, prefix)
+        self.assertEqual(len(prefix),8192)
+        self.assertEqual(seen,[2,3,4,5,6])
+        self.assertEqual([(r["address"],r["opcode"]) for r in result["items"]],
+                         [(hex(start+2),"CALL"),(hex(start+3),"CALLIND")])
+        self.assertEqual(result["items"][0]["id"],hex(start+2)+":51")
+        self.assertEqual(result["items"][0]["width"],32)
+        self.assertTrue(result["partial"])
+
+    def test_expensive_call_site_is_clipped_and_never_scans_all_operations(self):
+        mod, _ = self.reader(1)
+        sites = [worker.Address(0x2000+i) for i in range(600)]
+        rows = [dict(address=hex(p),mnemonic="CALL") for p in sites]
+        visited = []
+        def query(location):
+            for _ in range(20000):
+                visited.append(location)
+                yield Record(getMnemonic=lambda:"INDIRECT")
+        audit = mod._later_calls(Record(getPcodeOps=query), rows, sites, [])
+        self.assertTrue(audit["partial"])
+        self.assertEqual(audit["items"],[])
+        self.assertGreater(len(set(visited)),1)
+        self.assertLessEqual(len(visited),8500)
+
     def call(self, ins):
         _, view = self.reader(5, base=0x1000)
         view.program.getFunctionAt = worker.Function
@@ -75,6 +119,35 @@ class SavedFlow(unittest.TestCase):
     upload = fixture.StoreCase.upload
     commit = fixture.StoreCase.commit
     read = fixture.StoreCase.read
+
+    def test_site_query_keeps_high_call_separate_from_the_instruction_and_destination(self):
+        from service import deep_groups
+        pid, mid, _ = self.project([dict(instruction_mnemonic="CALL",default_flow="call",flow_override="NONE")])
+        deep_groups.build(self.store, pid)
+        eid = self.read(graph.edges, pid, mid, "0x0")["items"][0]["id"]
+        op = dict(address="0x400000",id="0x400000:7",opcode="CALLIND",width=None,block="1")
+        row = dict(rva="0x0",address="0x400000",imagebase="0x400000",status="ok",reason="",
+                   instructions=[dict(address="0x400000",mnemonic="CALL",text="CALL rax",bytes="ff d0")],
+                   high_available=True,profile_clipped=True,high_operations=[],pseudocode="void X(){f();}",
+                   call_supplement={"items":[op],"partial":False})
+        self.commit(pid,"bodies",fixture.response([row]))
+        state = self.read(graph.compare_call,pid,eid)
+        self.assertEqual(state["comparison"]["status"],"unknown")
+        self.assertEqual(state["pcode"]["method"],"address")
+        self.assertEqual(state["pcode"]["operation"],op)
+        self.assertEqual(state["pcode"]["instruction"]["bytes"],"ff d0")
+        self.assertEqual(state["site"],"0x400000")
+        self.assertEqual(self.read(graph.single,pid,eid)["transfer"],"call")
+
+    def test_disagreeing_or_unlisted_sites_cannot_supply_call_evidence(self):
+        op = dict(address="0x10",id="0x10:7",opcode="CALL",width=32,block="1")
+        listing = [dict(address="0x10",mnemonic="BL",bytes="00 00 00 94",text="BL 0x10")]
+        data = dict(instructions=listing,high_operations=[op],high_available=True)
+        self.assertEqual(graph._site_evidence(data,"0x10")["method"],"profile")
+        for item in (dict(instructions=[]),dict(instructions=listing*2),dict(high_operations=[op,op]),
+                     dict(high_operations=[dict(op,id="0x20:7")]),dict(high_available=False),
+                     dict(high_operations=[dict(op,opcode="BRANCH")]),dict(call_supplement={"items":[op]})):
+            self.assertIsNone(graph._site_evidence(dict(data,**item),"0x10"))
 
     def project(self, observations):
         pid = self.upload()

@@ -81,6 +81,54 @@ def _elapsed(start):
     return round((time.monotonic() - start) * 1000, 3)
 
 
+def _later_calls(high, listing, locations, prefix):
+    """Look up missing High calls by instruction address, never by rerunning analysis.
+
+    PcodeSyntaxTree.getPcodeOps(address) selects a submap. A complex body
+    can have thousands of INDIRECT rows before a later call. Keep these
+    sampled rows separate so a partial SSA table cannot appear complete.
+    The listing filters requests only. A mnemonic is never a P-code result.
+    """
+    items = []
+    audit = dict(items=items, queried=0, inspected=0, partial=False)
+    existing = {op["address"] for op in prefix if op["opcode"] in ("CALL", "CALLIND")}
+    for row, location in zip(listing, locations):
+        at = row["address"]
+        if at in existing or row["mnemonic"].upper() not in (
+                "CALL", "CALLQ", "BL", "BLR", "BLRAA", "BLRAB", "BLRAAZ", "BLRABZ"):
+            continue
+        if audit["queried"] >= 256 or audit["inspected"] >= 8192 or len(items) >= 256:
+            audit["partial"] = True
+            break
+        audit["queried"] += 1
+        selected = []
+        try:
+            for index, op in enumerate(high.getPcodeOps(location)):
+                if index >= 128 or audit["inspected"] >= 8192:
+                    audit["partial"] = True
+                    break
+                audit["inspected"] += 1
+                mnemonic = str(op.getMnemonic())
+                if mnemonic not in ("CALL", "CALLIND") or op.isDead():
+                    continue
+                seq = op.getSeqnum()
+                if seq.getTarget() != location or address(location) != at:
+                    audit["partial"] = True
+                    break
+                output = op.getOutput()
+                selected.append(dict(address=at, opcode=mnemonic, id=f"{at}:{int(seq.getTime())}",
+                                     block=str(int(op.getParent().getIndex())),
+                                     width=int(output.getSize()) * 8 if output is not None else None))
+            else:
+                if len(selected) + len(items) <= 256:
+                    items.extend(selected)
+                else:
+                    audit["partial"] = True
+        except Exception:
+            audit["partial"] = True
+    return audit
+
+
 def _instruction_flow(instruction, flow):
     """Keep the listing and processor flow separate from Ghidra's effective call.
 
@@ -465,6 +513,14 @@ class DeepReader(Document):
                 issues.append("high-pcode-partial")
         except Exception:
             issues.append("high-pcode-unavailable")
+        if high is not None and row.get("profile_clipped"):
+            try:
+                extra = _later_calls(high, listing, locations, row["high_operations"])
+                row["call_supplement"] = extra
+                if extra["partial"]:
+                    issues.append("call-sites-partial")
+            except Exception:
+                issues.append("call-sites-unavailable")
         row["flow"] = describe_flow(high, row.get("parameters", []), {x["address"] for x in listing})
         if row["flow"]["partial"]:
             issues.append("flow-partial")

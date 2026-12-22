@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import Counter, deque
 import json
+import re
 from time import monotonic
 
 from . import deep_catalog
@@ -164,6 +165,30 @@ def single(db, pid, eid):
     return _edge(db, pid, row)
 
 
+def _site_evidence(record, site):
+    """Show the instruction and a unique High operation without inferring the target."""
+    if not record or record.get("high_available") is not True:
+        return None
+    listing = [r for r in record.get("instructions", ()) if r.get("address") == site]
+    if (len(listing) != 1 or not isinstance(listing[0].get("bytes"), str) or
+            not re.fullmatch(r"[0-9a-fA-F]{2}(?: [0-9a-fA-F]{2}){0,14}", listing[0]["bytes"])):
+        return None
+    supplement = record.get("call_supplement") or {}
+    candidates = [(key, item) for key, rows in (
+        ("profile", record.get("high_operations", ())), ("address", supplement.get("items", ())))
+        for item in rows if item.get("address") == site and item.get("opcode") in ("CALL", "CALLIND")]
+    if len(candidates) != 1:
+        return None
+    method, op = candidates[0]
+    if (not isinstance(op.get("id"), str) or not isinstance(op.get("block"), str) or
+            not re.fullmatch(re.escape(site) + r":-?[0-9]{1,10}", op["id"]) or
+            not re.fullmatch(r"-?[0-9]{1,10}", op["block"]) or
+            (method == "address" and not record.get("profile_clipped"))):
+        return None
+    return dict(method=method, operation=op, instruction=listing[0],
+                partial=bool(record.get("profile_clipped") or supplement.get("partial")))
+
+
 def compare_call(db, pid, edge):
     from .deep_facts import compare_call as compare, refine
     row = single(db, pid, edge)
@@ -172,13 +197,18 @@ def compare_call(db, pid, edge):
         return {"comparison": result, "reason": row["reason"]}
     src, dst = row["source"], row["target"]
     left = body(db, pid, src["module"], src["rva"])
-    right = body(db, pid, dst["module"], dst["rva"])
-    if not left or not right:
+    if not left:
         return {"comparison": result, "reason": "Both bodies must be available."}
     image = member(db, pid, src["module"])
     base = json.loads(image["metadata"])["imagebase"]
     site = hex(int(base, 16) + int(row["site"], 16))
-    result = {"comparison": compare(refine(left), refine(right), site), "site": site}
+    evidence = _site_evidence(left, site)
+    proof = {"site": site, "pcode": evidence} if evidence else {}
+    right = body(db, pid, dst["module"], dst["rva"])
+    if not right:
+        return {"comparison": result, "reason": "Both bodies must be available.", **proof}
+    result = {"comparison": compare(refine(left), refine(right), site), **proof}
+    result["site"] = site
     # Argument observations require one local edge and independent high
     # P-code evidence. They do not identify a machine instruction.
     if (src["module"] == dst["module"] and row.get("kind") == "direct" and not row.get("computed")
