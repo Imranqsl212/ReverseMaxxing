@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import struct
 import subprocess
+import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -238,16 +239,65 @@ class Dependencies(unittest.TestCase):
             build.verify_snapshot(snapshot,catalog)
 
     def test_extra_staged_editor_files_are_rejected(self):
-        def restage(_, dest):
-            self._write(dest/"web/languages/demo.fs")
-            self._write(dest/"licenses/editor/LICENSE")
-        restage(None,self.resources)
+        self.write("web/languages/demo.fs")
+        self.write("licenses/editor/LICENSE")
+        expected = build.components.scan(self.resources)
         self.write("web/app.js")
-        with patch.object(build.editor_inputs,"stage",side_effect=restage):
+        with patch.object(build.editor_inputs,"inventory",return_value=expected):
             build.check_editor(None,build.components.scan(self.resources))
             self.write("web/languages/other.wasm")
             with self.assertRaisesRegex(ValueError,"Editor outputs"):
                 build.check_editor(None,build.components.scan(self.resources))
+
+    def test_editor_catalog_does_not_materialize_a_second_payload_tree(self):
+        editor = build.editor_inputs
+        raw = self.base / "inputs"
+        raw.mkdir()
+        def pack(name, members):
+            with tarfile.open(raw / name, "w:gz") as bundle:
+                for filename, payload in members.items():
+                    member = tarfile.TarInfo(filename)
+                    member.size = len(payload)
+                    bundle.addfile(member, io.BytesIO(payload))
+
+        for name, version, archive, path, notice in [
+            ("@runno/wasi", "0.10.3", "wasi.tgz", "dist/main.js", "LICENSE"),
+            ("@antonz/lua-wasi", "5.4.6", "lua.tgz", "dist/lua.wasm", "README.md")
+        ]:
+            meta = dict(name=name, version=version, license="MIT")
+            pack(archive, {"package/package.json": json.dumps(meta).encode(),
+                           "package/" + path: b"payload", "package/" + notice: b"notice"})
+        for name in ("python-3.11.3.tar.gz", "clang-fs.tar.gz"):
+            pack(name, {"dir/a": b"\xff", "empty": b"", "tail": b"\x01\x02"})
+        for name in ("lua-license", "demo.wasm", "some-LICENSE"):
+            (raw / name).write_bytes(name.encode())
+        assets = {p.name: dict(sha256=sha256(p)) for p in raw.iterdir()}
+        with patch.object(editor, "ASSETS", assets), patch.object(editor, "DERIVED", {}):
+            editor.stage(raw, self.resources)
+            data = (self.resources / "web/languages/python.fs").read_bytes()
+            header = b'[["/dir/a",1],["/empty",0],["/tail",2]]'
+            self.assertEqual(data, struct.pack("<I", len(header)) + header + b"\xff\x01\x02")
+            files = build.components.scan(self.resources)
+            with patch.object(tempfile, "TemporaryDirectory", side_effect=AssertionError("restaged assets")):
+                build.check_editor(raw, files)
+                for key in files:
+                    with self.subTest(key=key):
+                        with self.assertRaisesRegex(ValueError, "Editor outputs"):
+                            build.check_editor(raw, {**files, key: dict(files[key], sha256="0"*64)})
+                with self.assertRaisesRegex(ValueError, "Editor outputs"):
+                    build.check_editor(raw, {**files, "web/languages/extra.fs": {}})
+                key = "web/languages/demo.wasm"
+                for wrong in (dict(kind="executable"), dict(kind="link"), dict(size=0)):
+                    with self.subTest(wrong=wrong), self.assertRaisesRegex(ValueError, "Editor outputs"):
+                        build.check_editor(raw, {**files, key: {**files[key], **wrong}})
+                with self.assertRaisesRegex(ValueError, "Editor outputs"):
+                    build.check_editor(raw, {k:v for k,v in files.items() if k != key})
+                with patch.object(editor, "DERIVED", {"web/languages/python.fs": ("python-3.11.3.tar.gz", "0"*64)}):
+                    with self.assertRaisesRegex(ValueError, "changed editor output"):
+                        build.check_editor(raw, files)
+                (raw / "demo.wasm").write_bytes(b"changed")
+                with self.assertRaisesRegex(ValueError, "changed editor input"):
+                    build.check_editor(raw, files)
 
     @unittest.skipUnless(shutil.which("node"), "Node.js required to run the actual map generator")
     def test_map_bytes_match_the_project_generator_and_reject_changed_templates(self):

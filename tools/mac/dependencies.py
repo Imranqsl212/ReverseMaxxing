@@ -90,17 +90,14 @@ def installed_python(resources, expected):
 
 
 def check_editor(raw, files):
-    """Restage deterministic WASI and virtual filesystem outputs from hash-checked inputs."""
-    with tempfile.TemporaryDirectory(prefix="rmx-editor-catalog-") as tmp:
-        scratch = Path(tmp)
-        editor_inputs.stage(raw, scratch)
-        expected = components.scan(scratch)
-        supplied = {name: value for name, value in files.items()
-                    if name.startswith(("web/languages/", "licenses/editor/"))}
-        if supplied != expected:
-            changed = [name for name in sorted(set(expected) | set(supplied))
-                       if expected.get(name) != supplied.get(name)]
-            raise ValueError("Editor outputs differ from locked inputs: " + ", ".join(changed[:5]))
+    """Reproduce deterministic WASI and virtual filesystem outputs from hash-checked inputs."""
+    expected = editor_inputs.inventory(raw)
+    supplied = {name: value for name, value in files.items()
+                if name.startswith(("web/languages/", "licenses/editor/"))}
+    if supplied != expected:
+        changed = [name for name in sorted(set(expected) | set(supplied))
+                   if expected.get(name) != supplied.get(name)]
+        raise ValueError("Editor outputs differ from locked inputs: " + ", ".join(changed[:5]))
 
 
 def guide_bytes(port):
