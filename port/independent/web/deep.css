@@ -520,3 +520,21 @@
   .dpa-label-results ol li{grid-template-columns:minmax(0,1fr)}
   .dpa-label-results ol button{justify-self:start}
 }
+
+/* Inspect one operation within the current question, without replacing it. */
+.dpa-operation,.dpa-operation-point,.dpa-operation-window,.dpa-operation-lines{
+  display:grid;grid-template-columns:minmax(0,1fr);gap:5px
+}
+.dpa-operation-point>.dpa-link{justify-self:start}
+.dpa-operation-point>.dpa-link[aria-expanded=true]{background:var(--selected)}
+.dpa-operation-window{
+  padding:8px;border-inline-start:2px solid var(--accent);
+  background:var(--ink);scroll-margin-block:10px
+}
+.dpa-operation-window:focus-visible{outline-offset:1px}
+.dpa-operation-window code{white-space:pre-wrap;overflow-wrap:anywhere}
+.dpa-operation-lines code{display:block;padding:3px 5px}
+.dpa-operation-lines [aria-current=location]{color:var(--text);background:var(--selected)}
+.dpa-operation-lines small{display:block}
+.dpa-subrange{border-top:1px solid var(--line);padding-top:6px}
+.dpa-operation mark{background:var(--selected);color:var(--text);text-decoration:underline}

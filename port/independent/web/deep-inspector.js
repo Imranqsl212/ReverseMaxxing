@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 import {codeIndex,locate,markedText,siteAddress,targetOf,sameTarget,queryURL,post,noteDraft,focusIndex,symbolNames,recentViews} from './deep-model.js'
 import {pointerEvidence,typeRows,sourceParts,commentStarts,tokenFacts} from './flow.js'
+import {readEvidence,subrangeEvidence,createOperations} from './deep-operations.js'
 
 const names={
   observed:['Observed use','Наблюдаемое использование'],mixed:['Mixed uses','Разные трактовки'],
@@ -40,6 +41,8 @@ const names={
   'return-conversion':['Conversion before return','Преобразование перед возвратом'],
   'indexed-read':['Indexed read','Чтение по индексу'],
   'forwarded-address':['Address passed to a function','Передача адреса в функцию'],
+  'read-conversion':['Extension on read','Расширение при чтении'],
+  'forwarded-subrange':['Address with a fixed offset','Адрес с постоянным смещением'],
   'call-result-arithmetic':['Arithmetic on call results','Арифметика с результатами вызовов'],
   'invalid-observations':['Invalid operation data','Некорректные данные об операциях'],
   'incomplete-observations':['Incomplete operation data','Данных об операциях недостаточно'],
@@ -152,6 +155,8 @@ function validObservation(item,{ops,edge,site,operation,detail}){
     return op?.address===s.address&&op.opcode===s.opcode&&op.block===s.block
   }
   if(!edge&&item?.kind==='call-result-arithmetic')return resultObservation(item,detail,ops,validSite,recorded)
+  if(!edge&&item?.kind==='read-conversion')return readEvidence(item,{detail,ops},validSite)
+  if(edge&&item?.kind==='forwarded-subrange')return subrangeEvidence(item,{edge,site,operation},validSite)
   if(!bounded(item?.sites))return false
   if(edge){
     const {source,target}=edge
@@ -223,6 +228,7 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
   const signed=value=>[value?.name,value?.kind&&name(value.kind),value?.bits>0&&bits(value.bits),sign(value?.signed)].filter(Boolean).join(' · ')
   const small=text=>h('p',{className:'dpa-dim'},text)
   const hint=text=>h('p',{className:'dpa-warn'},text)
+  const Operation=createOperations(React,{t,button,tag,number,size,bits,name,useRead,Explore})
 
   function Reference({row,visit,action='reference',site=null}){
     if(!row)return null
@@ -314,7 +320,7 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
       !edge&&h(Explore,{operation:item.sites[0].operation}))
   }
 
-  function Observations({packet,edge,site,operation,ops,detail,visit,jump}){
+  function Observations({packet,path,edge,site,operation,ops,detail,visit,jump}){
     const result=operationObservations(packet,{edge,site,operation,ops,detail})
     if(!result)return null
     const {items,partial,reasons}=result
@@ -325,7 +331,9 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
       small(t('Recorded operation widths alone cannot establish source types.',
         'Ширина операций сама по себе не определяет исходные типы.')),
       warning,
-      ...items.map((item,i)=>h(Observation,{item,key:i,edge,detail,visit,jump}))))
+      ...items.map((item,i)=>item.kind==='read-conversion'||item.kind==='forwarded-subrange'?
+        h(Operation,{item,path,edge,detail,ops,key:path+':'+(edge?.id??detail.function.rva)+':'+i}):
+        h(Observation,{item,key:i,edge,detail,visit,jump}))))
   }
 
   function CompareCall({path,id,edge,visit}){
@@ -334,7 +342,7 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
     if(error)return h(Failure,{error,retry})
     const result=data?.comparison
     return h(Fragment,null,
-      h(Observations,{packet:data?.observations,edge,site:data?.site,operation:result?.operation,visit}),
+      h(Observations,{packet:data?.observations,path,edge,site:data?.site,operation:result?.operation,visit}),
       result?.status!=='compared'?small(t('Both bodies need matching evidence at this site.',
         'Нужны свидетельства из обеих функций для этой позиции.')):h(Fragment,null,
       small(t('Source → destination. Different widths or signs can reflect a conversion.',
@@ -739,7 +747,7 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
       h('label',{className:'dpa-check'},
         h('input',tag('refine',{type:'checkbox',checked:refine,onChange:e=>toggle(e.target.checked)})),
         t('Show usage evidence','Показать факты использования')),
-      refine&&h(Observations,{packet:body?.observations,ops,jump,detail,visit}),
+      refine&&h(Observations,{packet:body?.observations,path,ops,jump,detail,visit}),
       enabled?h(Fragment,null,
         small(t('A use describes an operation at a specific address. The original declaration can remain unknown.',
           'Операции видны по конкретным адресам. Исходное объявление может оставаться неизвестным.')),
