@@ -2,11 +2,13 @@
 // A saved question contains the user's selection, never a cached assertion.
 // Reopening it asks the local project for evidence at its current revision.
 import {targetOf,sameTarget,queryURL,canonicalRva,post,symbolNames,siteAddress,loaderImport,focusIndex} from './deep-model.js'
+import {createLabels} from './deep-labels.js'
 
 const kinds=['path','return','rounding','field']
 const titles={
   path:['Static path','Статический путь'],return:['Result','Результат'],
-  rounding:['Rounding','Округление'],field:['Fields','Поля'],api:['API calls','Вызовы API']
+  rounding:['Rounding','Округление'],field:['Fields','Поля'],api:['API calls','Вызовы API'],
+  labels:['Find exact label','Найти точную метку']
 }
 const prompts={
   path:['Which static links connect two functions?','Какие статические связи соединяют две функции?'],
@@ -199,6 +201,9 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
   const title=kind=>Object.hasOwn(titles,kind)?t(...titles[kind]):label(kind)
   const role=kind=>Object.hasOwn(roles,kind)?t(...roles[kind]):label(kind)
   const prose=(key,text)=>t(text,questionText(key,text))
+  const Labels=createLabels(React,{api,t,button,tag,number,Modes})
+  const scopeFor=view=>view.module?{id:view.module,name:view.moduleName}:
+    view.selected?{id:view.selected.module}:view.catalog
 
   function useAnswer(path,request,revision){
     const [snapshot,set]=useState({})
@@ -327,11 +332,11 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
 
   function Modes({kind,select}){
     return h('div',{className:'dpa-tabs',role:'group','aria-label':t('Question type','Тип вопроса')},
-      ...[...kinds,'api'].map(key=>button(title(key),()=>select(key),
+      ...[...kinds,'api','labels'].map(key=>button(title(key),()=>select(key),
         tag('ask-'+key,{key,'aria-pressed':kind===key}))))
   }
 
-  function Form({draft,setDraft,current,execute,input,saving,browse,anchors}){
+  function Form({draft,setDraft,current,execute,input,saving,browse,labels,anchors}){
     const {problem,request}=questionInput(draft)
     const change=patch=>setDraft({...draft,...patch})
     const choice=location=>{
@@ -348,7 +353,7 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
       e.preventDefault()
       if(request&&!saving)execute(request)
     }},
-      h(Modes,{kind:draft.kind,select:kind=>kind==='api'?browse(draft.query):change({kind})}),
+      h(Modes,{kind:draft.kind,select:kind=>kind==='api'?browse(draft.query):kind==='labels'?labels():change({kind})}),
       h('label',null,t(...prompts[draft.kind]),
         h('input',tag('question-query',{type:'search',ref:input,maxLength:500,spellCheck:false,
           placeholder:draft.start?t('Optional label for this question','Подпись для вопроса, если нужна'):
@@ -405,8 +410,7 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
     const [focus,aim]=useState(lookup.focus)
     const list=useRef(),input=useRef(),restore=useRef(lookup.focus)
     const url=callURL(path,lookup)
-    const scopeOption=scope||(view.module?{id:view.module,name:view.moduleName}:
-      view.selected?{id:view.selected.module}:view.catalog)
+    const scopeOption=scope||scopeFor(view)
     const {data,error,loading,retry}=useRead(url,{
       poll:page=>working&&!lookup.cursor&&page.status==='pending'&&!page.items?.length?2200:null
     })
@@ -461,7 +465,8 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
         if(!invalid)open(draft)
       }},
         h(Modes,{kind:'api',select:kind=>{
-          if(kind!=='api')go({question:{draft:{kind,query:draft}}})
+          if(kind==='labels')go({question:{labels:true}})
+          else if(kind!=='api')go({question:{draft:{kind,query:draft}}})
         }}),
         h('p',{className:'dpa-dim'},t('Search imported calls in ELF x86-64 images while the function analysis runs.',
           'В ELF x86-64 можно искать вызовы импортированных функций ещё до завершения разбора.')),
@@ -517,7 +522,7 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
               focus:()=>aim(row.key),jump,catalog,visit,capture:()=>({question:{lookup:callPage(lookup,data,'focus',row.key)}})}))))))
   }
 
-  return function Questions({view,path,go,visit,revision,catalog,working}){
+  return function Questions({view,path,go,visit,revision,catalog,working,modules}){
     const session=view.question
     const request=session?.request
     const lookup=session?.lookup
@@ -571,11 +576,16 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
         h('h2',null,t('Explore an operation','Разобрать действие')),
         button(t('Saved questions','Сохранённые вопросы'),()=>expand(!open),tag('saved-questions',{'aria-expanded':open}))),
       open&&h(Saved,{path,revision:revision+':'+library,choose,anchors}),
+      session?.labels?h(Labels,{key:path+':'+(scopeFor(view)?.id||''),path,scopeOption:scopeFor(view),modules,catalog,
+        select:kind=>{
+          if(kind==='api')go({question:{lookup:callLookup('')}})
+          else if(kind!=='labels')go({question:{draft:{kind}}})
+        }}):
       lookup?h(ApiCalls,{lookup,path,go,visit,catalog,working,view}):h(Fragment,null,
       !answer.data&&h('p',{className:'dpa-dim'},t('Search the local index and inspect the available evidence. A saved question stays in this project and runs again when reopened.',
         'Поиск работает по локальному индексу. Сохранённый вопрос останется в этом проекте. При повторном открытии Studio проверит его заново.')),
       h(Form,{draft,setDraft,current:view.selected,execute:choose,input,saving:!!active.saving,anchors,
-        browse:query=>go({question:{lookup:callLookup(query)}})}),
+        browse:query=>go({question:{lookup:callLookup(query)}}),labels:()=>go({question:{labels:true}})}),
       answer.loading&&h('div',{className:'dpa-head'},busy(),
         button(t('Stop','Остановить'),answer.cancel,tag('cancel-question'))),
       answer.cancelled&&h('p',{role:'status'},t('Check stopped.','Проверка остановлена.')),

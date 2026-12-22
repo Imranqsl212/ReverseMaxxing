@@ -434,6 +434,35 @@ class API(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(point["label"], str(await self.call(pid + "/report")))
         self.assertEqual(state, await self.call(pid))
 
+    async def test_find_a_label_from_the_project_before_selecting_any_function(self):
+        from test_deep_addresses import picture, CAPSTONE
+        from test_deep_registrations import sample
+        pid = await self.submit([("Tools/control",sample()), ("Images/control",picture(b"show-lesson"))])
+        state = await self.finish(pid)
+        path = pid + "/labels"
+        params = {"label":"show-lesson"}
+        result = await self.client.post(str(self.client.base_url).rstrip("/") + path, json=params)
+        self.assertEqual(result.status_code, 200, result.text[:250])
+        self.assertIn("no-store", result.headers.get("cache-control",""))
+        self.assertNotIn(params["label"], str(result.request.url))
+        self.assertNotIn(params["label"], result.text)
+        items = result.json()["items"]
+        if CAPSTONE:
+            self.assertEqual([r["path"] for r in items], ["Tools/control","Images/control"])
+            for item in items:
+                preview = await self.post(pid + "/label",json=dict(params,module=item["module"],rva=item["rva"]))
+                self.assertEqual(item["fingerprint"],preview["fingerprint"])
+                self.assertTrue(any(ref["site"]==item["site"] and ref.get("label")==params["label"]
+                                    for ref in preview["references"]))
+        else:
+            self.assertFalse(items)
+        await self.post(path,json=dict(params,module="e"*64),code=404)
+        for invalid in (dict(label=""),dict(label="x"*97),dict(params,cursor="truncated"),
+                        dict(params,instructions=[]),dict(params,module="invalid")):
+            await self.post(path,json=invalid,code=422)
+        self.assertEqual(state,await self.call(pid))
+        self.assertNotIn(params["label"], str(await self.call(pid + "/report")))
+
     async def test_frame_endpoint_accepts_only_stored_locations_and_cancels_with_project(self):
         from test_deep_fragments import example, receipt, frames
         if not frames.CAPSTONE:

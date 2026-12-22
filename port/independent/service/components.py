@@ -48,7 +48,7 @@ REQUIRED = {
             "editor.css", "worksheet.js", "playground.js", "playground.css", "pipeline.js", "pipeline.css",
             "playground-lab.js", "playground-lab.css", "review.js", "reading.js",
             "flow.js", "type-hints.js", "extensions.js", "extensions.css", "release-diff.js", "review-model.js", "review-panel.js", "build-review.js",
-            "deep.js", "deep-inspector.js", "deep-model.js", "deep-questions.js", "deep-classes.js", "deep.css",
+            "deep.js", "deep-inspector.js", "deep-model.js", "deep-questions.js", "deep-labels.js", "deep-classes.js", "deep.css",
             "deep-references.js", "deep-calculations.js", "deep-switches.js", "deep-fragment.js",
             "arithmetic.js", "arithmetic.css", "debug.js", "debug.css", "findbytes.js",
             "runtime.js", "runtime-worker.js", "lessons.js", "form.svg", "mark.svg")) + tuple(
@@ -59,7 +59,7 @@ REQUIRED = {
             "deep_engine_cpp", "deep_engine_plt", "deep_engine_ranges", "deep_engine_symbols", "deep_engine_unwind",
             "deep_facts", "deep_facts_flow", "deep_facts_layout", "deep_facts_observations",
             "deep_facts_pcode", "deep_facts_results", "deep_facts_trace",
-            "deep_fragments", "deep_graph", "deep_groups", "deep_index", "deep_inputs", "deep_preview",
+            "deep_fragments", "deep_graph", "deep_groups", "deep_index", "deep_inputs", "deep_labels", "deep_preview",
             "deep_quality", "deep_registrations", "deep_report_roles", "deep_reports",
             "deep_questions", "deep_ranges", "deep_runner", "deep_store", "deep_switches", "deep_views",
             "storage", "editor_runs", "workspace", "debug_session", "lesson_worker", "debug_compat",

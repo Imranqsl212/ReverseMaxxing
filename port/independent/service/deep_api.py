@@ -37,6 +37,12 @@ class LabelCheck(Location):
     label: str = Field(min_length=1, max_length=96)
 
 
+class LabelSearch(Model):
+    label: str = Field(min_length=1, max_length=96)
+    module: ModuleID | None = None
+    cursor: str | None = Field(default=None, min_length=1, max_length=480)
+
+
 class Question(Model):
     kind: Literal["path", "return", "rounding", "field"]
     query: str = Field(default="", max_length=500)
@@ -206,6 +212,25 @@ class Service:
             response.headers["Cache-Control"] = "no-store"
             return await deep_catalog.preview(self.local().store, pid, item.module, item.rva,
                                               unwind=True, label=item.label)
+
+        @api.post("/deep/{pid}/labels")
+        async def find_labels(pid: ProjectID, item: LabelSearch, request: Request, response: Response):
+            from . import deep_labels
+            response.headers["Cache-Control"] = "no-store"
+            async with self._verifying:
+                job = asyncio.create_task(deep_labels.search(
+                    self.local().store, pid, item.label, item.module, item.cursor))
+                try:
+                    while not job.done():
+                        await asyncio.wait([job], timeout=.1)
+                        if not job.done() and await request.is_disconnected():
+                            job.cancel()
+                            raise HTTPException(409, "Label check stopped.")
+                    return job.result()
+                finally:
+                    if not job.done():
+                        job.cancel()
+                        await asyncio.gather(job, return_exceptions=True)
 
         @api.post("/deep/{pid}/fragment")
         async def fragment(pid: ProjectID, item: Location, request: Request, response: Response):

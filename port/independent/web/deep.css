@@ -502,3 +502,21 @@
 .dpa-fragment-result details code{word-break:break-all}
 .dpa-fragment .dpa-code-view{height:clamp(375px,60vh,690px);border:1px solid var(--line);background:var(--paper)}
 .dpa-fragment .dpa-code-view[data-mode=both]{height:clamp(460px,65vh,860px)}
+
+/* Local label search, with evidence grouped only within the current page. */
+.dpa-label-results{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.dpa-label-results ul{padding-inline-start:18px;color:var(--secondary)}
+.dpa-label-results ol{margin:0;list-style:none;padding:0}
+.dpa-label-results ol li{
+  display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;align-items:center;
+  padding:10px;border-block-start:1px solid var(--line);scroll-margin-block:12px
+}
+.dpa-label-results ol li:focus-within{background:var(--soft)}
+.dpa-label-location{display:grid;gap:3px;grid-template-columns:minmax(0,1fr)}
+.dpa-label-results [data-kind=table-label] .dpa-label-location strong{color:var(--accent)}
+.dpa-label-results .dpa-dim{font-size:12px;line-height:1.6}
+.dpa [data-deep=label-origin]{border-inline-start:2px solid var(--accent);padding:7px 10px;background:var(--soft)}
+@container dpa-reader (width < 520px){
+  .dpa-label-results ol li{grid-template-columns:minmax(0,1fr)}
+  .dpa-label-results ol button{justify-self:start}
+}

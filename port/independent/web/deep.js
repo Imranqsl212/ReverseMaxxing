@@ -4,6 +4,7 @@ import {prepareFiles,importDeep,queryURL,projectURL,post,firstView,timeline,move
   loaderImport,routeNodes,validRangePage,symbolNames,bindingEvidence,roleEvidence} from './deep-model.js'
 import {createInspector} from './deep-inspector.js'
 import {createQuestions,callLookup} from './deep-questions.js'
+import {labelMatches} from './deep-labels.js'
 import {createClasses,supportsClasses} from './deep-classes.js'
 import {createReferences} from './deep-references.js'
 import {createFragment} from './deep-fragment.js'
@@ -823,7 +824,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
             tag('range-next',{disabled:!data.next})))))
   }
 
-  function CandidatePreview({module,candidate,path,format,architecture,unwind=false,extend,locate,follow,visit,range,change,working,site,projectStatus,proposal}){
+  function CandidatePreview({module,candidate,path,format,architecture,unwind=false,extend,locate,follow,visit,range,change,working,site,projectStatus,proposal,labelSource}){
     const declared=format==='ELF'&&candidate.origins?.includes('ELF .eh_frame_hdr')
     const extended=!!declared&&unwind
     return h('div',{className:'dpa-preview-region'},
@@ -834,7 +835,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
           tag('range-open',{'aria-expanded':!!range}))),
       range&&h(RangeCalls,{module,candidate,path,view:range,change,locate,working}),
       h(CandidateBody,{key:[path,module,candidate.rva,extended,site].join(':'),module,candidate,path,format,architecture,
-        unwind:extended,locate,follow,visit,site,projectStatus,proposal}))
+        unwind:extended,locate,follow,visit,site,projectStatus,proposal,labelSource}))
   }
 
   function ImportEvidence({info,visit,locate}){
@@ -950,13 +951,16 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         ...visibleEdges.map((edge,i)=>h(PreviewTransfer,{key:i,edge,module:preview.module,jump,locate,visit}))))
   }
 
-  function CandidateBody({module,candidate,path,format,architecture,unwind,locate,follow,visit,site,projectStatus,proposal}){
+  function CandidateBody({module,candidate,path,format,architecture,unwind,locate,follow,visit,site,projectStatus,proposal,labelSource}){
     const {data,error,loading,retry}=useRead(queryURL(path+'/preview',{module,rva:candidate.rva,unwind:unwind||''}))
     if(error)return h(Failure,{error,retry})
     if(loading)return h('p',{role:'status'},t('Reading the local candidate…','Читаем локальный фрагмент…'))
     let preview
     try{preview=previewDetails(module,candidate,data,unwind)}
     catch(problem){return h(Failure,{error:problem,retry})}
+    if(labelSource&&!labelMatches(labelSource,preview,site))return h('p',{className:'dpa-warn',role:'alert'},
+      t('This listing no longer matches the reference. Reopen the project and search again.',
+        'Листинг больше не совпадает со ссылкой. Откройте проект заново и повторите поиск.'))
     const {extent}=preview
     return h('section',tag('preview-pane',{className:'dpa-preview','data-rva':candidate.rva,'data-module':module,
       'data-status':preview.status,'data-partial':preview.partial,'data-unwind':unwind}),
@@ -986,6 +990,10 @@ export function createDeep(React,{api,download,notify,uiText:t}){
           t('Only part of this declared range decoded.','Декодирована только часть указанного диапазона.'))):
         h('p',{className:'dpa-warn'},t('No reliable unwind range here.','Надёжный диапазон по таблице не установлен.'))),
       preview.reason&&h('p',{className:'dpa-warn',title:preview.reason},previewText(preview.reason)),
+      labelSource&&h('p',tag('label-origin',{'data-site':site}),
+        t('From label search','Из поиска меток'),' · RVA ',site,'. ',
+        t('To verify again, re-enter the text under Address references.',
+          'Для повторной проверки введите текст в разделе «Ссылки на адреса».')),
       !!preview.instructions.length&&h(CandidateListing,{preview,path,format,architecture,locate,follow,visit,site,projectStatus,proposal}),
       !!preview.limits.length&&h('ul',{className:'dpa-dim'},
         ...preview.limits.map((limit,i)=>h('li',{key:i,title:limit},previewText(limit)))))
@@ -1031,7 +1039,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
     const match=useRead(wanted&&queryURL(path+'/functions',{module:module.id,q:wanted,limit:60}),{revision})
     const meta=data?.metadata
     const coverage=catalogCoverage(data,kind)
-    const reset={catalogUnwind:false,catalogRange:null,catalogSite:null,catalogProposal:null}
+    const reset={catalogUnwind:false,catalogRange:null,catalogSite:null,catalogProposal:null,catalogSource:null}
     const capture=selection=>({catalogPage:{...page,focus:selection||selected}})
     const visit=(row,site,absolute)=>open(row,site,absolute,capture())
     const change=(catalogPage,selection)=>{
@@ -1057,7 +1065,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
       if(provider)go({...reset,catalog:provider,catalogKind:'starts',catalogPage:{rva},catalogPreview:rva},'push',capture())
       else if(!site&&page.rva===rva&&kind==='starts'&&view.catalogPreview===rva)retry()
       else go({catalogKind:'starts',catalogPage:{rva},catalogPreview:rva,catalogUnwind:!!site,
-        catalogSite:site,catalogRange:null,catalogProposal:null},'push',capture())
+        catalogSite:site,catalogRange:null,catalogProposal:null,catalogSource:null},'push',capture())
     }
     function follow(rva,from,proposal=null){
       if(!canonicalRva(rva)||!canonicalRva(from))return
@@ -1065,7 +1073,8 @@ export function createDeep(React,{api,download,notify,uiText:t}){
       // Restore the actual source instruction on Back. Never store label
       // input or partial results in the project history.
       go({catalogKind:'starts',catalogPage:{rva},catalogPreview:rva,catalogUnwind:true,
-        catalogSite:null,catalogRange:null,catalogProposal:proposal},'push',{...capture(),catalogSite:from})
+        catalogSite:null,catalogRange:null,catalogProposal:proposal,catalogSource:null},'push',
+        {...capture(),catalogSite:from,catalogSource:view.catalogSource?.site===from?view.catalogSource:null})
     }
     const found=match.data?.items?.find(row=>row.module===module.id&&row.rva===wanted)
     const kinds=['starts','missing','exports','imports','dependencies']
@@ -1112,8 +1121,9 @@ export function createDeep(React,{api,download,notify,uiText:t}){
             match.data&&h('p',{className:'dpa-warn'},t('No indexed function here yet.','Здесь пока нет функции в индексе.')))),
         expanded&&h(CandidatePreview,{path,module:module.id,candidate:item,format:meta?.format,projectStatus,
           architecture:meta?.architecture||module.architecture,locate,follow,visit,
-          working,site:view.catalogSite,range:view.catalogRange,proposal:view.catalogProposal,change:catalogRange=>go({catalogRange},'replace'),
-          unwind:view.catalogUnwind,extend:catalogUnwind=>go({catalogUnwind},'replace')}))
+          working,site:view.catalogSite,range:view.catalogRange,proposal:view.catalogProposal,labelSource:view.catalogSource,
+          change:catalogRange=>go({catalogRange},'replace'),unwind:view.catalogUnwind,
+          extend:catalogUnwind=>go(view.catalogSource?{catalogUnwind,catalogSource:null,catalogSite:null}:{catalogUnwind},'replace')}))
     }
     return h('section',{className:'dpa-catalog'},
       h('div',{className:'dpa-head'},h('h2',{ref:heading,tabIndex:-1},module.name),
@@ -1603,7 +1613,8 @@ export function createDeep(React,{api,download,notify,uiText:t}){
     }
     const catalog=(item,rva=null,site=null,capture)=>{
       go({panel:'catalog',catalog:{id:item.id,name:item.name,architecture:item.architecture},
-        catalogKind:'starts',catalogPage:rva?{rva}:{},catalogPreview:rva,catalogUnwind:!!site,catalogRange:null,catalogSite:site,catalogProposal:null},
+        catalogKind:'starts',catalogPage:rva?{rva}:{},catalogPreview:rva,catalogUnwind:!!site,catalogRange:null,
+        catalogSite:site,catalogProposal:null,catalogSource:item.labelSource||null},
         'push',capture)
       focusing(true)
     }
@@ -1648,7 +1659,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
               go({panel:'questions',question:null})
               focusing(true)
             }}),
-            panel==='questions'&&h(Questions,{view,path,go,visit,catalog,working:active(summary.status),
+            panel==='questions'&&h(Questions,{view,path,go,visit,catalog,modules:summary.modules,working:active(summary.status),
               revision:changed+':'+summary.revision}),
             panel==='catalog'&&h(Catalog,{key:view.catalog.id,path,view,go,visit,scope,findCalls,projectStatus:summary.status,
               revision:changed,working:active(summary.status)}),

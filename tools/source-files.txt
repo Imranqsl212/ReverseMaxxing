@@ -176,6 +176,7 @@ port/independent/service/deep_graph.py
 port/independent/service/deep_groups.py
 port/independent/service/deep_index.py
 port/independent/service/deep_inputs.py
+port/independent/service/deep_labels.py
 port/independent/service/deep_preview.py
 port/independent/service/deep_quality.py
 port/independent/service/deep_questions.py
@@ -222,6 +223,7 @@ port/independent/web/deep-calculations.js
 port/independent/web/deep-classes.js
 port/independent/web/deep-fragment.js
 port/independent/web/deep-inspector.js
+port/independent/web/deep-labels.js
 port/independent/web/deep-model.js
 port/independent/web/deep-questions.js
 port/independent/web/deep-references.js
@@ -345,6 +347,7 @@ tests/test_deep_graph.py
 tests/test_deep_groups.py
 tests/test_deep_index.py
 tests/test_deep_inputs.py
+tests/test_deep_labels.py
 tests/test_deep_pages.py
 tests/test_deep_preview.py
 tests/test_deep_questions.py
@@ -390,6 +393,7 @@ tools/check-lessons.mjs
 tools/claims.test.mjs
 tools/compare-function.test.mjs
 tools/deep-fragment.test.mjs
+tools/deep-labels.test.mjs
 tools/deep-registrations.test.mjs
 tools/deep-switches.test.mjs
 tools/deep-web.test.mjs

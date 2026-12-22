@@ -69,7 +69,7 @@ def web(dest, *, build=None):
     for name in ("boot.js", "app.js", "analysis-recovery.js", "app.css", "index.html", "studio.js", "studio.css",
                  "flow.js", "type-hints.js", "extensions.js", "extensions.css", "release-diff.js", "desktop.js",
                  "review-panel.js", "review-model.js",
-                 "deep.js", "deep-model.js", "deep-inspector.js", "deep-questions.js", "deep-classes.js", "deep.css",
+                 "deep.js", "deep-model.js", "deep-inspector.js", "deep-questions.js", "deep-labels.js", "deep-classes.js", "deep.css",
                  "deep-references.js", "deep-calculations.js", "deep-switches.js", "deep-fragment.js",
                  "playground-lab.js", "playground-lab.css", "review.js", "reading.js",
                  "editor.js", "editor.css", "worksheet.js", "playground.js", "playground.css", "pipeline.js", "pipeline.css", "arithmetic.js",
