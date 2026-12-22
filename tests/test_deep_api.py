@@ -217,6 +217,40 @@ class API(unittest.IsolatedAsyncioTestCase):
                          ["items"][0]["status"], "stable")
         self.assertEqual((await self.post(pid + "/activate"))["active"], pid[1:])
 
+    async def test_operation_observations_preserve_body_and_have_a_local_boundary(self):
+        pid = await self.submit()
+        await self.finish(pid)
+        left = (await self.call(pid + "/modules"))["items"][0]
+        ref = dict(module=left["id"], rva="0x1000")
+        basic = await self.call(pid + "/function", params=dict(ref, refine=False))
+        detailed = await self.call(pid + "/function", params=ref)
+        self.assertFalse(basic["body"]["observations"]["enabled"])
+        obs = detailed["body"]["observations"]
+        self.assertTrue(obs["enabled"])
+        self.assertTrue(obs["partial"])
+        self.assertEqual(obs["items"], [])  # the mock engine has no high-level operations
+        def original(row):
+            return {k: v for k, v in row["body"].items() if k not in ("facts", "observations")}
+        self.assertEqual(original(basic), original(detailed))
+        local = detailed["outgoing"][0]
+        self.assertEqual(local["target"]["module"], left["id"])
+        other = await self.call(pid + "/function", params=dict(ref, rva="0x1010"))
+        imported = other["outgoing"][0]
+        self.assertNotEqual(imported["target"]["module"], left["id"])
+        observations = importlib.import_module(PACKAGE + ".deep_facts_observations")
+        with patch.object(observations, "call_observations", wraps=observations.call_observations) as observe:
+            local_result = await self.call(pid + "/call", params=dict(edge=local["id"]))
+            self.assertEqual(local_result["observations"]["items"], [])
+            left_body, right_body, site = observe.call_args.args
+            self.assertEqual(site, local_result["site"])
+            for item in (left_body, right_body):
+                self.assertEqual(item["module_sha256"], left["sha256"])
+                self.assertEqual(item["module"], left["id"])
+                self.assertEqual(item["architecture"], left["architecture"])
+            cross = await self.call(pid + "/call", params=dict(edge=imported["id"]))
+            self.assertNotIn("observations", cross)
+            observe.assert_called_once()
+
     async def test_questions_are_local_to_one_project_and_reviewable(self):
         pid = await self.submit()
         await self.finish(pid)

@@ -142,9 +142,19 @@ def compare_call(db, pid, edge):
     right = body(db, pid, dst["module"], dst["rva"])
     if not left or not right:
         return {"comparison": result, "reason": "Both bodies must be available."}
-    base = json.loads(member(db, pid, src["module"])["metadata"])["imagebase"]
+    image = member(db, pid, src["module"])
+    base = json.loads(image["metadata"])["imagebase"]
     site = hex(int(base, 16) + int(row["site"], 16))
-    return {"comparison": compare(refine(left), refine(right), site), "site": site}
+    result = {"comparison": compare(refine(left), refine(right), site), "site": site}
+    # A single direct instruction in the same image is necessary for an
+    # argument observation. A library binding cannot establish its values.
+    if (src["module"] == dst["module"] and row.get("kind") == "direct" and not row.get("computed")
+            and not db.execute("""SELECT 1 FROM edges WHERE mid=? AND source=? AND site=?
+                                 AND eid!=? LIMIT 1""", (src["module"], src["rva"], row["site"], edge)).fetchone()):
+        from .deep_facts_observations import call_observations
+        where = dict(module=src["module"], module_sha256=image["sha256"], architecture=image["architecture"])
+        result["observations"] = call_observations(dict(left, **where), dict(right, **where), site, enabled=True)
+    return result
 
 
 def route(db, pid, module, rva, to_module=None, to_rva=None, *, breadth=2048, depth=20, seconds=1.2):

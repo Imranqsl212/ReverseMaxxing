@@ -267,11 +267,14 @@ def select(db, pid, module, rva=None):
 
 def detail(db, pid, module, rva, refine=True):
     from .deep_facts import refine as properties
+    from .deep_facts_observations import body_observations
     from .deep_graph import edges
     rva = hexadecimal(rva)
     fn = lookup(db, pid, module, rva)
     data = body(db, pid, module, rva)
     if data is not None:
+        architecture = member(db, pid, module)["architecture"] if refine else None
+        data["observations"] = body_observations(data, architecture=architecture, enabled=refine)
         data["facts"] = properties(data, enabled=refine)
     incoming = edges(db, pid, module, rva, direction="in", limit=20)
     outgoing = edges(db, pid, module, rva, direction="out", limit=20)

@@ -153,6 +153,7 @@ port/independent/service/deep_engine_unwind.py
 port/independent/service/deep_facts.py
 port/independent/service/deep_facts_flow.py
 port/independent/service/deep_facts_layout.py
+port/independent/service/deep_facts_observations.py
 port/independent/service/deep_facts_pcode.py
 port/independent/service/deep_facts_trace.py
 port/independent/service/deep_graph.py
@@ -307,6 +308,7 @@ tests/test_deep_engine_ranges.py
 tests/test_deep_engine_symbols.py
 tests/test_deep_engine_unwind.py
 tests/test_deep_facts.py
+tests/test_deep_facts_observations.py
 tests/test_deep_facts_paths.py
 tests/test_deep_facts_pcode.py
 tests/test_deep_graph.py
