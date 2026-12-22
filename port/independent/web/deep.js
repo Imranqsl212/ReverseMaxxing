@@ -7,6 +7,7 @@ import {createQuestions,callLookup} from './deep-questions.js'
 import {labelMatches} from './deep-labels.js'
 import {canRemember,createPlaces,placeStep} from './deep-place.js'
 import {createClasses,supportsClasses} from './deep-classes.js'
+import {createDeclarations,declarationView} from './deep-declarations.js'
 import {createReferences} from './deep-references.js'
 import {createFragment} from './deep-fragment.js'
 import {createCalculations} from './deep-calculations.js'
@@ -570,11 +571,12 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         h(RecordedWork,{id:data.id,scope})))
   }
 
-  function Overview({data,scope,explore,findCalls}){
+  function Overview({data,scope,explore,findCalls,declarations}){
     return h('section',{className:'dpa-overview'},
       h('div',{className:'dpa-head'},h('h2',null,t('Analysis coverage','Охват анализа')),
         h('div',{className:'dpa-actions'},
           button(t('Find API calls','Найти вызовы API'),()=>findCalls(''),tag('explore-api',{className:'dpa-link'})),
+          button(t('Declarations','Объявления'),()=>declarations(),tag('explore-declarations',{className:'dpa-link'})),
           button(t('Explore an operation','Разобрать действие'),explore,tag('explore')))),
       h('p',{className:'dpa-dim'},t('Input','На входе'),' · ',size(data.bytes),
         '  /  ',label('files'),' · ',number(data.files),'  /  ',
@@ -770,6 +772,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
     t,api,notify,useRead,button,tag,status,label,number,Failure,busy,unsaved,Reference,Edge,factLabel,ImportDetails,previewText
   })
   const Classes=createClasses(React,{t,button,tag,number,status,useRead,Failure})
+  const Declarations=createDeclarations(React,{api,t,button,tag,number,size,status,useRead,Failure,busy})
   const References=createReferences(React,{api,t,button,tag,number,status})
   const {usePlace,SavedPlace,Remember}=createPlaces(React,{api,t,button,tag,unsaved})
   const FragmentReader=createFragment(React,{api,t,button,tag,number,Code})
@@ -1020,7 +1023,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         ...preview.limits.map((limit,i)=>h('li',{key:i,title:limit},previewText(limit)))))
   }
 
-  function Catalog({path,view,go,visit:open,scope,revision,working,findCalls,projectStatus,place}){
+  function Catalog({path,view,go,visit:open,scope,revision,working,findCalls,projectStatus,place,declarations}){
     const {catalog:module,catalogKind:kind,catalogPage:page}=view
     const url=catalogURL(path,module.id,kind,page)
     const missing=kind==='missing'
@@ -1148,7 +1151,9 @@ export function createDeep(React,{api,download,notify,uiText:t}){
     }
     return h('section',{className:'dpa-catalog'},
       h('div',{className:'dpa-head'},h('h2',{ref:heading,tabIndex:-1},module.name),
-        button(t('Browse functions','Открыть функции'),()=>scope(module.id,module.name),tag('catalog-functions'))),
+        h('div',{className:'dpa-actions'},
+          button(t('Declarations','Объявления'),()=>declarations(module,'',capture()),tag('catalog-declarations')),
+          button(t('Browse functions','Открыть функции'),()=>scope(module.id,module.name),tag('catalog-functions')))),
       h('p',{className:'dpa-dim'},t('The loader declares names, possible starts and dependencies. A declaration alone cannot establish a call or a successfully analyzed function.',
         'Каталог загрузчика содержит имена, возможные начала функций и зависимости. Записи недостаточно, чтобы подтвердить вызов или успешный разбор функции.')),
       meta&&h('div',null,h('p',null,[meta.format,meta.architecture||module.architecture,meta.install_name,
@@ -1645,12 +1650,17 @@ export function createDeep(React,{api,download,notify,uiText:t}){
       go({panel:'classes',classes:{id,name,sha256,architecture,format},classPosition:{}})
       focusing(true)
     }
+    const declarations=(scope=null,q='',capture)=>{
+      go({panel:'declarations',declarations:declarationView(scope,q)},'push',capture)
+      focusing(true)
+    }
     const tabs=[
       ['overview',t('Coverage','Охват')],['function',t('Function','Функция')],
       ['questions',t('Questions','Вопросы')],['route',t('Trace','Маршрут')],['compare',t('Compare','Сравнение')]
     ]
     if(view.catalog)tabs.push(['catalog',t('Catalog','Каталог')])
     if(view.classes)tabs.push(['classes',t('C++ classes','Классы C++')])
+    if(view.declarations)tabs.push(['declarations',t('Declarations','Объявления')])
     const ready=detail.data&&sameTarget(detail.data.function,selected)
     useLayoutEffect(()=>{
       if(focusAfter.current&&ready&&panel==='function'){
@@ -1678,15 +1688,17 @@ export function createDeep(React,{api,download,notify,uiText:t}){
             ...tabs.map(([key,name])=>button(name,()=>{if(panel!==key)go({panel:key});focusing(true)},
               tag('show-'+key,{key,'aria-pressed':key===panel,disabled:key==='function'&&!selected})))),
           h('div',{className:'dpa-reader',ref:main,tabIndex:0,'data-panel':panel},
-            panel==='overview'&&h(Overview,{data:summary,scope,findCalls,explore:()=>{
+            panel==='overview'&&h(Overview,{data:summary,scope,findCalls,declarations,explore:()=>{
               go({panel:'questions',question:null})
               focusing(true)
             }}),
             panel==='questions'&&h(Questions,{view,path,go,visit,catalog,modules:summary.modules,working:active(summary.status),
               revision:changed+':'+summary.revision}),
-            panel==='catalog'&&h(Catalog,{key:view.catalog.id,path,view,go,visit,scope,findCalls,projectStatus:summary.status,place,
+            panel==='catalog'&&h(Catalog,{key:view.catalog.id,path,view,go,visit,scope,findCalls,declarations,projectStatus:summary.status,place,
               revision:changed,working:active(summary.status)}),
             panel==='classes'&&h(Classes,{key:view.classes.id,path,view,go,visit,catalog}),
+            panel==='declarations'&&h(Declarations,{key:path,path,view:view.declarations,go,visit,
+              revision:changed,working:active(summary.status)}),
             panel==='route'&&h(Trace,{view,path,go,visit,revision:changed}),
             panel==='compare'&&h(Compare,{view,path,go,visit,otherProjects,
               openOther:(other,row,absolute)=>open(other,row,id,absolute),revision:changed}),
@@ -1694,7 +1706,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
               detail.loading&&busy(),h(Failure,{error:detail.error,retry:detail.retry}),
               detail.data&&!ready&&h(Failure,{error:{deepProblem:'identity'},retry:detail.retry}),
               ready&&h(FunctionView,{key:selected.module+selected.rva,path,detail:detail.data,
-                refine,toggle,view,go,visit,refresh:detail.retry}))))))
+                refine,toggle,view,go,visit,declarations,refresh:detail.retry}))))))
   }
 
   function Project({id,projects,open,add,back}){

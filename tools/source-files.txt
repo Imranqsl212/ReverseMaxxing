@@ -224,6 +224,7 @@ port/independent/web/debug.css
 port/independent/web/debug.js
 port/independent/web/deep-calculations.js
 port/independent/web/deep-classes.js
+port/independent/web/deep-declarations.js
 port/independent/web/deep-fragment.js
 port/independent/web/deep-inspector.js
 port/independent/web/deep-labels.js
@@ -399,6 +400,7 @@ tools/capture-demo.cjs
 tools/check-lessons.mjs
 tools/claims.test.mjs
 tools/compare-function.test.mjs
+tools/deep-declarations.test.mjs
 tools/deep-fragment.test.mjs
 tools/deep-labels.test.mjs
 tools/deep-operations.test.mjs

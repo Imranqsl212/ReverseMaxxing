@@ -980,7 +980,7 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
       !!source.length&&small(source.join(' · ')),!!limits.length&&hint(limits.join(' · ')))
   }
 
-  function FunctionView({path,detail,refine,toggle,view,go,visit,refresh}){
+  function FunctionView({path,detail,refine,toggle,view,go,visit,refresh,declarations}){
     const {function:row,note,body}=detail
     const symbol=symbolNames(row)
     const ask=(kind,choices={})=>go({panel:'questions',question:{
@@ -1039,6 +1039,8 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
           h('div',{className:'dpa-inspect-scroll',tabIndex:0,key:tab},
             tab==='links'&&h(Edges,{path,detail,visit,jump,refine}),
             tab==='uses'&&h(Fragment,null,
+              declarations&&button(t('Module declarations','Объявления модуля'),
+                ()=>declarations({id:row.module,name:row.module_name},row.name),tag('inspect-declarations',{className:'dpa-link'})),
               body&&h(SelectionFacts,{body,index,links,jump}),
               h(Uses,{body,jump,ops,refine,toggle,path,row,ask,detail,visit})),
             tab==='blocks'&&h(Blocks,{body,index,links,jump}),
