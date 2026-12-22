@@ -145,7 +145,9 @@ The layout is independent of the call graph, subsystem annotations and connected
 
 ## Reopen and check saved evidence
 
-**Search by action.** In Questions, choose **By action**. Type a phrase such as *window size* or *размер окна*. A local English and Russian vocabulary suggests visible filters. Edit them before searching. Open up to three possible calls to inspect their evidence. A client can send one to three groups of short words to `action-calls`. A search for window size can use the following JSON.
+**Search by action.** In Questions, choose **By action**. Type a phrase such as *window size* or *размер окна*. A local English and Russian vocabulary suggests visible filters. Edit them before searching. Pick 1–3 sites on one page and click **Show nearby names**. For multiple matches, use **Choose this site**. Select 2–6 additional names and click **Check these calls**.
+
+A client can send one to three groups of short words to `action-calls`. A search for window size can use the following JSON.
 
 ```json
 {"groups":[["window","screen","display"],["size","resolution","dimension"]],"limit":24}
@@ -185,7 +187,7 @@ The report excludes file contents, source, pseudocode, names, paths, note text, 
 
 Open the target project and choose **Check a saved report** → **Choose report**. Verification checks the inventory digest and rereads the matching local image bytes. Read `matches` and `profile_matches` separately, then inspect `missing`, `extra`, `unavailable` and `changed`. Matching images can use different profiles. Verification covers retained native images. It cannot validate every original folder entry, replay a conclusion or restore annotations.
 
-With the same images, local bytes and analysis profile, expand **Differences in counts**. The left column comes from the selected file. The right column is a snapshot taken when this check began. A background job may since have advanced. Counts in the file remain unverified claims. Two sets of identical counts can describe different observations.
+With the same images, local bytes and analysis profile, review **Differences in counts**. Expand the panel if it is closed. The left column comes from the selected file. The right column is a snapshot taken when this check began. A background job may since have advanced. Counts in the file remain unverified claims. Two sets of identical counts can describe different observations.
 
 New v1 reports add `summary.early` for loader information. The verifier accepts older files without this section. It returns comparable counters as pairs of decimal strings in the optional `progress` field. Invalid or missing groups are omitted. The body outcomes must sum to the number of known functions, and the assigned and unassigned byte counts must sum to the size of the executable ranges.
 
@@ -193,7 +195,7 @@ Read `early.range_modules` and `early.import_modules` before interpreting direct
 
 ## Local API map
 
-The [authenticated Studio router](../port/independent/service/deep_api.py) uses `/api/deep`. List projects with `GET /api/deep`, preview the active project with `GET /api/deep/recent`, and create a selection with `POST /api/deep`. The table gives paths relative to `/api/deep/{pid}`.
+The [authenticated Studio router](../port/independent/service/deep_api.py) uses `/api/deep`. List projects with `GET /api/deep`, preview the active project with `GET /api/deep/recent`, check space with `GET /api/deep/capacity`, and create a selection with `POST /api/deep`. The space check returns `free` as a decimal string to preserve exact bytes. The policy fields `reserve`, `overhead`, `probe` and `copies` are positive integers. The table gives paths relative to `/api/deep/{pid}`.
 
 | Method | Paths |
 | --- | --- |

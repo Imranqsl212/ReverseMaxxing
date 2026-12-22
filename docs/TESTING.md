@@ -62,7 +62,7 @@ This offline test generates two files with different Base64 padding and Unicode 
 Use a matching Studio build on Apple Silicon. `--self-check` creates an isolated profile under the working folder. The flags below exercise visible controls in an actual AppKit window with WebKit. The script drives selections. Timings exclude human reading. Run one foreground session at a time. Keep the same fresh working folder for each pair of launches.
 
 ```sh
-APP="$PWD/build/local/ReverseMaxxing.app"
+APP="$PWD/build/preview22/ReverseMaxxing.app"
 HOST="$APP/Contents/MacOS/ReverseMaxxing"
 codesign --verify --deep --strict "$APP"
 node port/bridge_test.cjs "$APP"
@@ -171,7 +171,7 @@ python -I -B -X utf8 -m unittest discover -s tests -v
 [Тест движка](../tests/test_independent_engine.py) включает дополнительный прогон на Mac с Ghidra. Для проверки с настоящим движком укажите пути к распакованному приложению и используйте включённый интерпретатор.
 
 ```sh
-R="$PWD/build/local/ReverseMaxxing.app/Contents/Resources"
+R="$PWD/build/preview22/ReverseMaxxing.app/Contents/Resources"
 JAVA_HOME="$R/jre" JAVA_HOME_OVERRIDE="$R/jre" GHIDRA_INSTALL_DIR="$R/engines/ghidra" \
 RMX_SECTION_RESOURCES="$R" RMX_ENGINE_PACKAGES="$R/packages" PYTHONPATH="$R/packages" \
 "$R/python/bin/python3.12" -BS -m unittest discover -s tests -v
@@ -221,8 +221,8 @@ node tools/playground-ui.cjs
 ## Проверка готового приложения на Mac
 
 ```sh
-python3 -B port/check_app.py build/local/ReverseMaxxing.app
-build/local/ReverseMaxxing.app/Contents/MacOS/ReverseMaxxing --self-check
+python3 -B port/check_app.py build/preview22/ReverseMaxxing.app
+build/preview22/ReverseMaxxing.app/Contents/MacOS/ReverseMaxxing --self-check
 ```
 
 [Первый тест](../port/check_app.py) открывает свою временную библиотеку через API дважды, проверяет авторизацию, три формата, вызовы, аннотации, экспорт и повторное открытие. [Второй](../port/main.swift) запускает окно с отдельной библиотекой в `build/`. Он проверяет главный экран, исходный и пересчитанный чек, Studio с ELF, экспорт, карту, библиотеку и поиск. Снимки остаются в тестовом каталоге. Эти тесты не используют учётные записи.
@@ -232,7 +232,7 @@ build/local/ReverseMaxxing.app/Contents/MacOS/ReverseMaxxing --self-check
 Чтобы проверить ещё и запуск комплектного учебного примера в LLDB, установите Apple Command Line Tools и выполните расширенный тест. Он использует отдельную библиотеку. Обычный тест без второго флага не запускает программу в отладчике.
 
 ```sh
-build/local/ReverseMaxxing.app/Contents/MacOS/ReverseMaxxing --self-check --check-mac-demo
+build/preview22/ReverseMaxxing.app/Contents/MacOS/ReverseMaxxing --self-check --check-mac-demo
 ```
 
 Расширенная проверка открывает настоящее окно WebKit с новой библиотекой. Проверяются соединение WebSocket, панель Studio, оба направления перехода между псевдокодом и ASM, поиск, строки, сведения о файле, символы, секции и переход к байтам. Затем проверяются входящие вызовы, локальная справка без ИИ и карта. В редакторе tickets.py выводит 850. Для JavaScript, Lua, C, C++ и Python при вводе 65 ожидается 100. Ещё одно задание останавливается после появления 12345 в потоке вывода до завершения программы.
@@ -242,7 +242,7 @@ build/local/ReverseMaxxing.app/Contents/MacOS/ReverseMaxxing --self-check --chec
 Для отдельного теста LLDB нужны Apple Command Line Tools. Команда запускает в одноразовой папке комплектную программу из [demo.c](../port/demo.c) и собственную двухпоточную программу из исходника теста. [Проверяются](../tools/mac/check_debug.py) строки исходника, остановки по именам функций и строкам, кадры стека, список модулей, значение 65, вывод 100, история остановок, отключение и повторное включение точки и повторный запуск.
 
 ```sh
-APP=build/local/ReverseMaxxing.app
+APP=build/preview22/ReverseMaxxing.app
 "$APP/Contents/Resources/python/bin/python3.12" -IBS tools/mac/check_debug.py "$APP"
 ```
 
