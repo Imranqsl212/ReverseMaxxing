@@ -101,6 +101,17 @@ docs/site/site.css
 docs/site/site.js
 examples/README.md
 examples/build-health.json
+examples/creaseprint/LICENSE
+examples/creaseprint/README.md
+examples/creaseprint/STUDIO_RU.md
+examples/creaseprint/answers.csv
+examples/creaseprint/build.py
+examples/creaseprint/creaseprint.h
+examples/creaseprint/grid.c
+examples/creaseprint/probe.c
+examples/creaseprint/rows.c
+examples/creaseprint/verify.py
+examples/creaseprint/view.c
 examples/review-export.json
 examples/thumbnail/README.md
 examples/thumbnail/answers.json
@@ -331,6 +342,7 @@ tests/test_access_info.py
 tests/test_assembly.py
 tests/test_components.py
 tests/test_copilot_policy.py
+tests/test_creaseprint.py
 tests/test_debug.py
 tests/test_deep_addresses.py
 tests/test_deep_api.py
