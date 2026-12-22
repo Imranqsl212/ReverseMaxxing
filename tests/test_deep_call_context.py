@@ -29,6 +29,48 @@ class CallContext(unittest.TestCase):
     def search(self, pid, mid, anchors, selection=selection):
         return asyncio.run(context.search(self.store, pid, mid, "paint_width", anchors, selection))
 
+    def test_saved_versions_share_one_inventory_per_page_and_keep_legacy_digests(self):
+        pid, mid, lib, _ = self.setup_image()
+        # One image has a range index. The other is still waiting for its turn.
+        def legacy(db, module):
+            members = [tuple(row) for row in db.execute("""SELECT m.mid,c.status,c.snapshot FROM members m
+                LEFT JOIN catalog_state c ON c.mid=m.mid AND c.profile=?
+                WHERE m.pid=? ORDER BY m.mid""", (deep_catalog.Catalog.profile, pid))]
+            site = db.execute("""SELECT r.snapshot,r.processed,r.status,r.skipped,r.limited,
+                       a.digest,a.sites,a.clipped,a.omitted,a.status FROM catalog_state c
+                JOIN range_state r USING(cid) JOIN api_state a USING(rid)
+                WHERE c.mid=? AND c.profile=? AND r.profile=?""",
+                (module, deep_catalog.Catalog.profile, checks.deep_calls.PROFILE)).fetchone()
+            return checks.identity("call-check/2", pid, module, members, tuple(site) if site else None)
+
+        with self.store.db(True) as db:
+            db.execute("UPDATE catalog_state SET snapshot=? WHERE mid=?", ('paint • "α"\\\\', lib))
+            for i, module in enumerate((mid, lib, mid)):
+                query = dict(module=module, symbol="paint_width", selection=self.selection, anchors=[str(i)])
+                receipt = dict(module=module, selection=self.selection, additional_calls=1,
+                               status="pending", digest=str(i)*64)
+                token = legacy(db, module)
+                self.assertEqual(checks.revision(db, pid, module), token)
+                db.execute("""INSERT INTO call_checks(pid,qid,request,receipt,version,updated)
+                            VALUES (?,?,?,?,?,?)""",
+                           (pid, checks._key(pid,query), checks.dump(query), checks.dump(receipt), token, i))
+            for public in (False, True):
+                trace = []
+                db.set_trace_callback(trace.append)
+                try:
+                    page = checks.saved(db, pid, public=public)
+                finally:
+                    db.set_trace_callback(None)
+                self.assertTrue(db.in_transaction)
+                self.assertEqual([item["stale"] for item in page["items"]], [False, False, False])
+                self.assertEqual(sum("FROM members" in sql for sql in trace), 1)
+            db.execute("UPDATE api_state SET omitted=omitted+1")
+            self.assertEqual([item["stale"] for item in checks.saved(db,pid)["items"]], [True,False,True])
+            db.execute("UPDATE catalog_state SET snapshot='new' WHERE mid=?", (lib,))
+        with self.store.db() as db:
+            self.assertTrue(all(item["stale"] for item in checks.saved(db,pid)["items"]))
+            self.assertFalse(db.in_transaction)
+
     def test_selection_cannot_be_rebound_and_wrong_names_are_not_paths(self):
         pid, mid, _, _ = self.setup_image()
         choices = self.search(pid, mid, [])

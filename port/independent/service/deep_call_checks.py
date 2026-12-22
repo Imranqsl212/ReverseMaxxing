@@ -2,6 +2,7 @@
 """Local bookmarks for exact static call questions, with shareable name-free receipts."""
 from __future__ import annotations
 
+import hashlib
 import json
 
 from . import deep_calls, deep_catalog
@@ -10,19 +11,37 @@ from .deep_store import one, project
 from .deep_views import Conflict
 
 
-def revision(db, pid, module):
-    # A multi-file project can acquire new compatible exports between decoding
-    # and saving. Only the selected image's reference index affects this lookup.
+def _declarations(db, pid):
+    # Every member can acquire new compatible exports. Read the sorted
+    # inventory once within this snapshot, never across requests or projects.
     declarations = db.execute("""SELECT m.mid,c.status,c.snapshot FROM members m
         LEFT JOIN catalog_state c ON c.mid=m.mid AND c.profile=?
         WHERE m.pid=? ORDER BY m.mid""", (deep_catalog.Catalog.profile,pid))
-    inputs = [tuple(r) for r in declarations]
-    stats = db.execute("""SELECT r.snapshot,r.processed,r.status,r.skipped,r.limited,
+    return [tuple(row) for row in declarations]
+
+
+def _stats(db, module):
+    # Only the selected image's reference index affects this lookup.
+    row = db.execute("""SELECT r.snapshot,r.processed,r.status,r.skipped,r.limited,
                                  a.digest,a.sites,a.clipped,a.omitted,a.status
         FROM catalog_state c JOIN range_state r USING(cid) JOIN api_state a USING(rid)
         WHERE c.mid=? AND c.profile=? AND r.profile=?""",
                        (module,deep_catalog.Catalog.profile,deep_calls.PROFILE)).fetchone()
-    return identity("call-check/2", pid, module, inputs, tuple(stats) if stats else None)
+    return tuple(row) if row else None
+
+
+def revision(db, pid, module):
+    return identity("call-check/2", pid, module, _declarations(db,pid), _stats(db,module))
+
+
+def _page_revision(pid, module, encoded_inputs, stats):
+    # Same canonical JSON array as revision(), including its original schema
+    # tag. Avoid re-encoding the entire inventory for every distinct image.
+    prefix = dump(("call-check/2", pid, module))[:-1]
+    digest = hashlib.sha256((prefix + ",").encode())
+    digest.update(encoded_inputs)
+    digest.update(("," + dump(stats) + "]").encode())
+    return digest.hexdigest()
 
 
 def _public(answer):
@@ -82,6 +101,16 @@ def save(store, pid, answer, expected):
 
 
 def saved(db, pid, cursor=None, limit=20, *, public=False):
+    # The API and report export already hold a read snapshot. Keep standalone
+    # readers consistent too, without committing or rolling back caller data.
+    if db.in_transaction:
+        return _saved(db, pid, cursor, limit, public)
+    with db:
+        db.execute("BEGIN")
+        return _saved(db, pid, cursor, limit, public)
+
+
+def _saved(db, pid, cursor, limit, public):
     project(db,pid)
     if type(limit) is not int or not 1 <= limit <= 40:
         raise ValueError("Choose a page size from 1 to 40.")
@@ -90,6 +119,7 @@ def saved(db, pid, cursor=None, limit=20, *, public=False):
     rows = db.execute("""SELECT * FROM call_checks WHERE pid=? AND seq<? ORDER BY seq DESC LIMIT ?""",
                       (pid,before,limit+1)).fetchall()
     items, versions = [], {}
+    encoded_inputs = None
     for row in rows[:limit]:
         receipt = json.loads(row["receipt"])
         query = json.loads(row["request"])
@@ -98,7 +128,9 @@ def saved(db, pid, cursor=None, limit=20, *, public=False):
             raise Conflict("The stored request no longer matches this saved call.")
         mid = receipt["module"]
         if mid not in versions:
-            versions[mid] = revision(db,pid,mid)
+            if encoded_inputs is None:
+                encoded_inputs = dump(_declarations(db,pid)).encode()
+            versions[mid] = _page_revision(pid, mid, encoded_inputs, _stats(db,mid))
         changed = not matches or row["version"] != versions[mid]
         if public:
             items.append(dict(receipt, stale=changed))
