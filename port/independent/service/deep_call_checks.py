@@ -20,18 +20,18 @@ def _declarations(db, pid):
     return [tuple(row) for row in declarations]
 
 
-def _stats(db, module):
-    # Only the selected image's reference index affects this lookup.
-    row = db.execute("""SELECT r.snapshot,r.processed,r.status,r.skipped,r.limited,
-                                 a.digest,a.sites,a.clipped,a.omitted,a.status
-        FROM catalog_state c JOIN range_state r USING(cid) JOIN api_state a USING(rid)
-        WHERE c.mid=? AND c.profile=? AND r.profile=?""",
-                       (module,deep_catalog.Catalog.profile,deep_calls.PROFILE)).fetchone()
-    return tuple(row) if row else None
+_STATS = """SELECT c.mid,r.snapshot,r.processed,r.status,r.skipped,r.limited,
+                   a.digest,a.sites,a.clipped,a.omitted,a.status
+            FROM catalog_state c JOIN range_state r USING(cid) JOIN api_state a USING(rid)
+            WHERE c.profile=? AND r.profile=? AND """
 
 
 def revision(db, pid, module):
-    return identity("call-check/2", pid, module, _declarations(db,pid), _stats(db,module))
+    # Only the selected image's reference index affects this lookup.
+    declarations = _declarations(db,pid)
+    row = db.execute(_STATS + "c.mid=?",
+                     (deep_catalog.Catalog.profile,deep_calls.PROFILE,module)).fetchone()
+    return identity("call-check/2", pid, module, declarations, row[1:] if row else None)
 
 
 def _page_revision(pid, module, encoded_inputs, stats):
@@ -42,6 +42,22 @@ def _page_revision(pid, module, encoded_inputs, stats):
     digest.update(encoded_inputs)
     digest.update(("," + dump(stats) + "]").encode())
     return digest.hexdigest()
+
+
+def _versions(db, pid, modules):
+    if not modules:
+        return {}
+    if len(modules)==1:
+        mid = next(iter(modules))
+        return {mid:revision(db,pid,mid)}
+    # A page has at most 40 distinct images. Don't include the lookahead
+    # record, and preserve the null entry for any image still in the queue.
+    encoded = dump(_declarations(db,pid)).encode()
+    placeholders = ",".join("?" for _ in modules)
+    rows = db.execute(_STATS + f"c.mid IN ({placeholders})",
+                      (deep_catalog.Catalog.profile,deep_calls.PROFILE,*modules))
+    stats = {r[0]:r[1:] for r in rows}
+    return {mid:_page_revision(pid,mid,encoded,stats.get(mid)) for mid in modules}
 
 
 def _public(answer):
@@ -118,20 +134,18 @@ def _saved(db, pid, cursor, limit, public):
     before = unpack_cursor(scope,cursor,1)[0] if cursor else (1 << 63)-1
     rows = db.execute("""SELECT * FROM call_checks WHERE pid=? AND seq<? ORDER BY seq DESC LIMIT ?""",
                       (pid,before,limit+1)).fetchall()
-    items, versions = [], {}
-    encoded_inputs = None
+    decoded = []
     for row in rows[:limit]:
         receipt = json.loads(row["receipt"])
         query = json.loads(row["request"])
         matches = _matches(pid,row,query,receipt)
         if not matches and not public:
             raise Conflict("The stored request no longer matches this saved call.")
-        mid = receipt["module"]
-        if mid not in versions:
-            if encoded_inputs is None:
-                encoded_inputs = dump(_declarations(db,pid)).encode()
-            versions[mid] = _page_revision(pid, mid, encoded_inputs, _stats(db,mid))
-        changed = not matches or row["version"] != versions[mid]
+        decoded.append((row,receipt,query,matches))
+    versions = _versions(db,pid,dict.fromkeys(receipt["module"] for _,receipt,_,_ in decoded))
+    items = []
+    for row,receipt,query,matches in decoded:
+        changed = not matches or row["version"] != versions[receipt["module"]]
         if public:
             items.append(dict(receipt, stale=changed))
         else:
