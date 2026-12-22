@@ -458,3 +458,23 @@ export function routeNodes(result,selected,goal){
   }else if(goal)nodes.push({row:result.goal,action:'goal',kind:'gap'})
   return nodes
 }
+
+// Direct operands from the ELF range index are local to one image.
+// Check both the requested endpoint and the address basis before allowing
+// the UI to follow a destination or highlight a source instruction.
+export function validRangePage(data,candidate,direction){
+  if(data?.partial!==true||!['pending','running','partial','indexed','unavailable'].includes(data.status)||
+      !['in','out'].includes(direction)||!Array.isArray(data.items)||
+      ![data.processed,data.total,data.edges].every(n=>Number.isSafeInteger(n)&&n>=0)||data.processed>data.total)return false
+  if(data.source&&(data.source.rva!==candidate.rva||data.source.partial===false))return false
+  return data.items.every(item=>item?.kind==='direct'&&rva(item.source)&&rva(item.site)&&rva(item.target)&&
+    rva(item.address)&&siteAddress(candidate,item.site)===key(item.address)&&
+    item[direction==='in'?'target':'source']===candidate.rva)
+}
+
+export function symbolNames(row){
+  const present=value=>typeof value==='string'&&value.trim().length>0
+  const originals=[...new Set([row?.name,row?.raw_name].filter(present))]
+  const display=present(row?.display_name)?row.display_name:originals[0]||row?.rva||''
+  return {display,originals,tooltip:[...new Set([display,...originals])].join(' · ')}
+}

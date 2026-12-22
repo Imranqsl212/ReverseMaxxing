@@ -3,7 +3,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {prepareFiles,manifest,importDeep,queryURL,projectURL,siteAddress,codeIndex,locate,markedText,
   firstView,timeline,move,selections,noteDraft,verifyReport,focusIndex,recentViews,
-  canonicalRva,catalogURL,catalogCoverage,previewDetails,routeNodes} from '../port/independent/web/deep-model.js'
+  canonicalRva,catalogURL,catalogCoverage,previewDetails,routeNodes,validRangePage,symbolNames} from '../port/independent/web/deep-model.js'
+import {questionDraft,questionInput,questionSave,validAnswer,questionText} from '../port/independent/web/deep-questions.js'
 
 const id='a'.repeat(32),moduleA='1'.repeat(64),moduleB='2'.repeat(64)
 const target={module:moduleA,rva:'0x1ff'}
@@ -507,4 +508,91 @@ test('The path overview has one node per stop and preserves gaps and module iden
   const ambiguous={...linked.steps[1],status:'possible'}
   assert.throws(()=>routeNodes({...linked,steps:[linked.steps[0],ambiguous]},target,goal),tagged('receipt'))
   assert.equal(routeNodes({...linked,goal:null},target,null).length,3)
+})
+
+test('Local questions carry only requested identities and validated numeric choices',()=>{
+  const goal={module:moduleB,rva:target.rva}
+  const start={...target,name:'export_image',note:'private note',local_path:'test-only'}
+  const form=questionDraft({kind:'path',query:'   экспорт  ',start,goal,offset:200,parameter:7})
+  assert.deepEqual(questionInput(form),{request:{kind:'path',query:'экспорт',start:target,goal}})
+  assert.equal(questionInput(questionDraft({query:' '})).problem,'query')
+  assert.equal(questionInput(questionDraft({query:'a'.repeat(501)})).problem,'length')
+  assert.equal(questionInput(questionDraft({query:'x',goal:{module:moduleB}})).problem,'identity')
+  assert.equal(questionInput(questionDraft({start:target,kind:'free'})).problem,'identity')
+  const query={kind:'field',start:target,query:'',offset:-2147483648,parameter:255}
+  assert.deepEqual(questionInput(questionDraft(query)),{request:query})
+  const field={...form,kind:'field',offset:'0x7fffffff',parameter:'1'}
+  assert.deepEqual(questionInput(field),{request:{kind:'field',query:'экспорт',start:target,offset:2147483647,parameter:0}})
+  for(const offset of ['0x80000000','-2147483649','1.5','1e5','0x','0x+1']){
+    assert.equal(questionInput({...field,offset}).problem,'offset')
+  }
+  for(const parameter of ['0','-1','257','0x4','1.1']){
+    assert.equal(questionInput({...field,parameter}).problem,'parameter')
+  }
+  assert.equal(questionInput({...field,offset:'-0x80000000'}).request.offset,-2147483648)
+})
+
+test('An unknown answer stays unknown; an established link needs both identities',()=>{
+  const base={status:'unknown',claim:'No matching body.',scope:'Current project only.',
+    anchors:[],alternatives:[],limits:['Missing provider'],steps:[],links:[]}
+  assert.equal(validAnswer(base),true)
+  const link={source:target,target:null,status:'unresolved'}
+  assert.equal(validAnswer({...base,links:[link]}),true)
+  assert.equal(validAnswer({...base,links:[{...link,status:'linked'}]}),false)
+  assert.equal(validAnswer({...base,status:'verified'}),false)
+  const site={ref:target,address:'0x20000000000001',role:'read'}
+  assert.equal(validAnswer({...base,status:'partial',steps:[site]}),true)
+  assert.equal(validAnswer({...base,steps:[{...site,address:17}]}),false)
+  assert.equal(validAnswer({...base,steps:[{...site,ref:{rva:'0x3'}}]}),false)
+  assert.equal(validAnswer({...base,alternatives:[null]}),false)
+})
+
+test('Preview range navigation checks direction, address basis and explicit partial scope',()=>{
+  const source={rva:'0x120',address:'0x1000120'},target={rva:'0x8ff',address:'0x10008ff'}
+  const edge={kind:'direct',source:source.rva,target:target.rva,site:'0x1ad',address:'0x10001ad'}
+  const data={status:'indexed',partial:true,total:16,processed:16,edges:6,items:[edge],source:null}
+  assert.equal(validRangePage(data,source,'out'),true)
+  assert.equal(validRangePage(data,target,'in'),true)
+  assert.equal(validRangePage(data,target,'out'),false)
+  assert.equal(validRangePage(data,source,'in'),false)
+  assert.equal(validRangePage({...data,source:{...target,partial:true}},source,'out'),false)
+  assert.equal(validRangePage({...data,items:[{...edge,address:edge.site}]},source,'out'),false)
+  assert.equal(validRangePage({...data,items:[{...edge,kind:'computed'}]},source,'out'),false)
+  assert.equal(validRangePage({...data,partial:false},source,'out'),false)
+})
+
+test('Readable C++ display names keep the indexed and raw spellings distinct',()=>{
+  const row={name:'Image::scale',raw_name:'_ZN5Image5scaleEi',display_name:'Image::scale(int)'}
+  const copy=structuredClone(row)
+  const symbol=symbolNames(row)
+  assert.equal(symbol.display,'Image::scale(int)')
+  assert.deepEqual(symbol.originals,['Image::scale','_ZN5Image5scaleEi'])
+  assert.ok(symbol.tooltip.includes(row.raw_name))
+  assert.deepEqual(symbolNames({name:'render',raw_name:'render'}).originals,['render'])
+  assert.equal(symbolNames({rva:'0x17',display_name:'   '}).display,'0x17')
+  assert.deepEqual(row,copy)
+})
+
+test('A question never highlights an instruction from a different address basis',()=>{
+  const ref={...target,address:'0x20000000000001ff'}
+  const step={ref,rva:'0x201',address:'0x2000000000000201',role:'return'}
+  const data={status:'observed',claim:'A return.',scope:'One function.',anchors:[ref],steps:[step],links:[],alternatives:[],limits:[]}
+  assert.equal(validAnswer(data),true)
+  assert.equal(validAnswer({...data,steps:[{...step,rva:'0x202'}]}),false)
+  assert.equal(questionText('unknown-locale-key','Preserve this reason.'),'Preserve this reason.')
+  assert.equal(questionText('constructor','Text.'),'Text.')
+  assert.match(questionText('no_path','Fallback'),/не удалось/)
+})
+
+test('A reviewed question saves only the displayed evidence token and detects malformed snapshots',()=>{
+  const request={kind:'return',query:'width',start:target}
+  const answer={status:'unknown',claim:'Unavailable.',scope:'One function.',anchors:[],steps:[],links:[],alternatives:[],limits:[]}
+  const reviewed={...answer,token:'3'.repeat(64)}
+  assert.deepEqual(questionSave(request,reviewed),{...request,expected:reviewed.token})
+  assert.deepEqual(questionSave(request,answer),request)
+  assert.ok(!Object.hasOwn(request,'expected'))
+  for(const token of ['',false,[reviewed.token],reviewed.token.slice(0,-1),'f'.repeat(65)]){
+    assert.throws(()=>questionSave(request,{...answer,token}),tagged('receipt'))
+  }
+  assert.equal(questionInput(questionDraft({...request,query:'two\nlines'})).problem,'length')
 })

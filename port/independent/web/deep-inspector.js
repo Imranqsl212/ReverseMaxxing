@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import {codeIndex,locate,markedText,siteAddress,targetOf,queryURL,post,noteDraft,focusIndex} from './deep-model.js'
+import {codeIndex,locate,markedText,siteAddress,targetOf,queryURL,post,noteDraft,focusIndex,symbolNames} from './deep-model.js'
 import {pointerEvidence,typeRows,sourceParts,commentStarts,tokenFacts} from './flow.js'
 
 const names={
@@ -61,12 +61,13 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
   function Reference({row,visit,action='reference',site=null}){
     if(!row)return null
     const ref=targetOf(row)
+    const symbol=symbolNames(row)
     const caption=h(Fragment,null,
-      h('span',null,row.name||row.rva||name('unknown')),
+      h('span',null,symbol.display||name('unknown')),
       h('small',null,[row.module_name||row.module?.slice(0,10),row.rva&&'RVA '+row.rva].filter(Boolean).join(' · ')))
     return ref?button(caption,()=>visit(row,site),tag(action,{
       className:'dpa-ref','data-module':row.module,'data-rva':row.rva,
-      title:[row.module_name,row.name,row.rva].filter(Boolean).join(' · ')})):
+      title:[row.module_name,symbol.tooltip,row.rva].filter(Boolean).join(' · ')})):
       h('span',{className:'dpa-ref'},caption)
   }
 
@@ -106,7 +107,7 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
           (library||symbol)&&h('code',null,[library,symbol].filter(Boolean).join(' · ')),
           edge.declaration&&small([edge.declaration,edge.version,edge.ordinal!=null&&'#'+edge.ordinal].filter(Boolean).join(' · ')),
           check)))
-    return h('article',{className:'dpa-edge','data-link':edge.status,'data-edge':edge.id,'data-site':site},
+    return h('article',{className:'dpa-edge','data-link':edge.status,'data-edge':edge.id,'data-site':site,'data-kind':kind},
       h('div',{className:'dpa-head'},h('span',null,label(kind)),status(edge.status)),
       (full||incoming)&&h(Reference,{row:source,visit,site,action:'caller'}),
       (full||!incoming)&&(target?h(Reference,{row:target,visit,action:'callee'}):
@@ -281,7 +282,7 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
       tag('trace-value',{className:'dpa-link','data-operation':operation,'data-parameter':parameter}))
   }
 
-  function Value({item,jump,ops}){
+  function Value({item,jump,ops,ask}){
     const evidence=item.status==='observed'||item.status==='candidate'
     return h('article',{className:'dpa-fact','data-result':item.status},
       h('div',{className:'dpa-head'},h('strong',null,name(item.role),item.index>=0?' '+number(item.index+1):'',
@@ -290,6 +291,8 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
       evidence&&h('p',{className:item.status==='candidate'?'dpa-warn':'dpa-good'},
         t('Use','Использование'),' · ',signed(item.inferred)),
       item.index>=0&&h(Explore,{parameter:item.index}),
+      item.index>=0&&item.index<256&&button(t('Check contribution to result','Проверить влияние на результат'),
+        ()=>ask('return',{parameter:item.index}),tag('ask-input',{className:'dpa-link','data-parameter':item.index})),
       item.status==='mixed'&&hint(t('These uses disagree. Check each conversion.','Трактовки расходятся. Сверьте каждое преобразование.')),
       !!item.sites?.length&&h(Fold,{title:t('Uses','Использования')+' · '+number(item.sites.length),open:item.sites.length<=2},()=>
         h(Rows,{items:item.sites,render:row=>h('div',null,
@@ -297,11 +300,13 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
           h('small',null,name(row.relation),' · ',bits(row.bits),' · ',sign(row.signed)))})))
   }
 
-  function Transformation({row,jump,ops}){
+  function Transformation({row,jump,ops,ask}){
     return h('article',{className:'dpa-fact'},
       h('strong',null,name(row.effect)),
       h('p',null,bits(row.input_bits),' → ',bits(row.output_bits),row.signed!=null&&' · '+sign(row.signed)),
       row.rounding&&h('p',{className:'dpa-good'},t('Rounding','Округление'),' · ',name(row.rounding)),
+      row.rounding&&button(t('Check rounding in this function','Проверить округление в функции'),
+        ()=>ask('rounding'),tag('ask-conversion',{className:'dpa-link'})),
       row.range&&h('code',null,'[',row.range[0],', ',row.range[1],']'),
       row.constant!=null&&h('p',null,t('Constant','Константа'),' · ',h('code',null,row.constant)),
       row.distance!=null&&h('p',null,t('Shift','Сдвиг'),' · ',bits(row.distance)),
@@ -317,7 +322,7 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
       h(Explore,{operation:row.operation}))
   }
 
-  function MemoryField({row,jump,ops}){
+  function MemoryField({row,jump,ops,ask}){
     return h('article',{className:'dpa-fact'},
       h('strong',null,name(row.kind),' · ',name('parameter'),' ',number(row.parameter+1),' + ',number(row.offset)),
       h('p',null,size(row.size),' · ',sign(row.signed),row.scale!=null&&
@@ -332,6 +337,10 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
       h(Site,{row,jump,ops}),
       ...row.uses?.map((use,i)=>h(Site,{key:i,row:use,jump,ops}))||[],
       row.written&&h(Argument,{arg:row.written,ops,jump}),
+      Number.isInteger(row.offset)&&row.offset>=-2147483648&&row.offset<=2147483647&&
+        Number.isInteger(row.parameter)&&row.parameter>=0&&row.parameter<256&&
+        button(t('Check this field','Проверить это поле'),()=>ask('field',{offset:row.offset,parameter:row.parameter}),
+          tag('ask-memory',{className:'dpa-link','data-parameter':row.parameter,'data-offset':row.offset})),
       h(Explore,{operation:row.operation}))
   }
 
@@ -433,7 +442,7 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
       h(Rows,{items:[...nodes.values()],render}))
   }
 
-  function Uses({body,jump,ops,refine,toggle,path,row}){
+  function Uses({body,jump,ops,refine,toggle,path,row,ask}){
     const [trace,explore]=useState(null)
     const origin=useRef(null)
     useLayoutEffect(()=>{
@@ -460,9 +469,9 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
         facts.partial&&hint(t('Evidence is incomplete. ','Данные неполны. ')+facts.reasons.join(' · ')),
         ...groups.map(([key,title,Component])=>facts[key]?.length?
           h(Fold,{key,title:title+' · '+number(facts[key].length),tagName:key},()=>
-            h(Rows,{items:facts[key],render:row=>h(Component,{row,jump,ops})})):null),
+            h(Rows,{items:facts[key],render:row=>h(Component,{row,jump,ops,ask})})):null),
         facts.unresolved>0&&hint(t('Unresolved accesses','Неустановленные обращения')+' · '+number(facts.unresolved)),
-        !!facts.values?.length&&h(Rows,{items:facts.values,render:item=>h(Value,{item,jump,ops})})):
+        !!facts.values?.length&&h(Rows,{items:facts.values,render:item=>h(Value,{item,jump,ops,ask})})):
         small(refine?t('Usage evidence is unavailable for this body.','Для этого тела нет сведений об использовании.'):
           t('Only the engine catalog is shown.','Показан только каталог движка.')),
       h(Fold,{title:t('Engine declarations','Объявления движка'),open:!enabled,key:enabled?'plus':'engine',tagName:'declarations'},
@@ -630,8 +639,25 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
         mismatch&&hint(t('The printed value disagrees with the recorded bits.','Выведенное значение расходится с записанными битами.')))}))
   }
 
+  function SymbolOrigin({row,symbol}){
+    const evidence=row.symbol_evidence
+    if(!evidence&&!symbol.originals.some(value=>value!==symbol.display))return null
+    const parts=value=>(Array.isArray(value)?value:[value]).filter(item=>typeof item==='string'&&item.length)
+    const source=[...parts(evidence?.origin),...parts(evidence?.kind),...parts(evidence?.qualification),
+      ...parts(evidence?.qualifiers)]
+    const limits=parts(evidence?.limits)
+    return h('details',tag('symbol-evidence',{className:'dpa-symbol'}),
+      h('summary',null,t('Original symbol and source','Исходный символ и источник')),
+      ...symbol.originals.map(value=>h('div',{key:value},
+        h('small',null,value===row.raw_name?t('Raw symbol','Исходный символ'):t('Index name','Имя в индексе')),
+        h('code',tag('symbol-original',{tabIndex:0,dir:'ltr'}),value))),
+      !!source.length&&small(source.join(' · ')),!!limits.length&&hint(limits.join(' · ')))
+  }
+
   function FunctionView({path,detail,refine,toggle,view,go,visit,refresh,changed}){
     const {function:row,note,body}=detail
+    const symbol=symbolNames(row)
+    const ask=(kind,choices={})=>go({panel:'questions',question:{request:{kind,query:'',start:targetOf(row),...choices}}})
     const index=useMemo(()=>codeIndex(body),[body])
     const ops=useMemo(()=>new Map((body?.high_operations||[]).map(op=>[op.id,op])),[body])
     const [point,focus]=useState(null)
@@ -648,10 +674,12 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
     ]
     const tab=view.inspector
     return h('section',{className:'dpa-function','data-module':row.module,'data-rva':row.rva,
-      'data-status':row.status},
+      'data-status':row.status,'data-thunk':!!row.thunk,'data-external':row.namespace==='<EXTERNAL>',
+      'data-quality':body?.quality_flags?.join(' '),'data-instructions':index.listing.length},
       h('header',null,
         h('div',{className:'dpa-head'},
-          h('h2',{tabIndex:-1},row.name||row.rva),status(row.status),
+          h('h2',{tabIndex:-1,title:symbol.tooltip},symbol.display),status(row.status),
+          button(t('Check result','Проверить результат'),()=>ask('return'),tag('ask-result')),
           button(t('Trace calls','Маршрут вызовов'),()=>go({panel:'route'}),tag('trace'))),
         h('p',{className:'dpa-info'},...[
           row.module_name||row.module.slice(0,10),row.namespace,'RVA '+row.rva,row.address,size(row.size),
@@ -662,10 +690,11 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
           /\bundefined\d*\b/.test(row.signature)&&h('small',null,
             t('Unresolved type. Pseudocode may infer a different signature.',
               'Тип не установлен. Псевдокод может содержать другую оценку сигнатуры.'))),
+        h(SymbolOrigin,{row,symbol}),
         body&&row.thunk&&!index.listing.length&&hint(t('No local instructions for this thunk. Pseudocode may be a placeholder. Check the target in Calls.',
           'У этого переходника нет локальных инструкций. Псевдокод может быть заглушкой. Сверьте цель в разделе «Вызовы».')),
         [...new Set([row.reason,body?.reason,...body?.quality_flags||[]].filter(Boolean))]
-          .map(reason=>h('small',{className:'dpa-warn',key:reason},name(reason)))),
+          .map(reason=>h('small',{className:'dpa-warn',key:reason,'data-reason':reason},name(reason)))),
       h('div',{className:'dpa-function-grid'},
         body?h(Code,{index,links,jump,point,body}):
           h('div',{className:'dpa-empty'},
@@ -682,10 +711,10 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
             tab==='links'&&h(Edges,{path,detail,visit,jump,refine}),
             tab==='uses'&&h(Fragment,null,
               body&&h(SelectionFacts,{body,index,links,jump}),
-              h(Uses,{body,jump,ops,refine,toggle,path,row})),
+              h(Uses,{body,jump,ops,refine,toggle,path,row,ask})),
             tab==='blocks'&&h(Blocks,{body,index,links,jump}),
             tab==='notes'&&h(Notes,{path,row,note,refresh,changed})))))
   }
 
-  return {FunctionView,Edge,Reference,FailedNotes}
+  return {FunctionView,Edge,Reference,FailedNotes,factLabel:name}
 }

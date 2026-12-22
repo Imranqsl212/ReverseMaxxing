@@ -108,6 +108,9 @@
 }
 .dpa .dpa-row>span{font-size:13px;font-weight:560;color:var(--text)}
 .dpa .dpa-list [data-deep=function]>span{font:12.5px/1.4 var(--mono)}
+.dpa .dpa-list [data-deep=function]>span,.dpa .dpa-ref>span{
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;overflow-wrap:anywhere;white-space:normal
+}
 .dpa .dpa-row:not(:disabled):hover{background:var(--elevated);border-color:var(--line)}
 .dpa .dpa-row[aria-current],.dpa .dpa-row[aria-pressed=true]{background:var(--selected);box-shadow:inset 3px 0 var(--accent)}
 .dpa .dpa-row[aria-current]>span,.dpa .dpa-row[aria-pressed=true]>span{color:var(--accent)}
@@ -148,8 +151,10 @@
 .dpa-seek small{flex-basis:100%}
 .dpa-catalog-row{scroll-margin-block-start:12px}
 .dpa-preview-region{flex:1 1 100%;display:grid;gap:8px}
-.dpa-preview-region>button{justify-self:start}
-.dpa-preview-region>button[aria-pressed=true]{background:var(--selected);color:var(--accent)}
+.dpa-preview-region>.dpa-actions button:is([aria-pressed=true],[aria-expanded=true]){background:var(--selected);color:var(--accent)}
+.dpa-ranges{display:grid;gap:10px;padding:12px 16px;border-inline-start:2px solid var(--border)}
+.dpa-range-edge{display:flex;align-items:center;flex-wrap:wrap;gap:3px 10px;border-top:1px solid var(--line);padding-top:5px}
+.dpa-range-edge button,.dpa-range-edge small{font:12px/1.5 var(--mono)}
 .dpa-preview{padding:14px 16px;display:grid;gap:8px;border-left:2px solid var(--warning);background:var(--soft)}
 .dpa-preview>p{max-width:84ch}
 .dpa-preview>ul{padding-inline-start:18px;font-size:12px}
@@ -238,6 +243,9 @@
 .dpa-info{gap:3px 15px;color:var(--muted);font-size:12px}
 .dpa-signature{display:flex;align-items:baseline;gap:3px 12px;flex-wrap:wrap;overflow:auto;max-height:7em}
 .dpa-signature code{color:var(--secondary);white-space:pre-wrap}
+.dpa .dpa-symbol summary{font-size:12px;padding:2px 0}
+.dpa-symbol>div{display:grid;gap:3px;padding-block:6px}
+.dpa-symbol code{color:var(--secondary);white-space:pre-wrap;overflow-wrap:anywhere;user-select:all;-webkit-user-select:all}
 .dpa-function-grid{flex:1;display:grid;grid-template-columns:minmax(0,1fr) clamp(260px,32cqw,410px);min-height:348px}
 .dpa-code-view,.dpa-listing,.dpa-inspector{display:flex;flex-direction:column;min-height:0}
 .dpa-code-view>.dpa-head{padding:7px 10px;gap:4px 9px}
@@ -350,4 +358,34 @@
 }
 @media(forced-colors:active){
   .dpa :is([aria-current],[aria-pressed=true],[aria-selected=true]){outline:2px solid Highlight;outline-offset:-3px}
+}
+
+/* Local evidence and saved questions */
+.dpa-questions{display:grid;align-content:start;gap:16px;max-width:1050px;padding:clamp(16px,3cqw,34px);margin:auto}
+.dpa-questions h2{font-size:24px}
+.dpa-questions p{max-width:86ch}
+.dpa-question-form{display:grid;gap:12px;padding:16px 0;border-block:1px solid var(--line)}
+.dpa-question-form>label{font-size:15px;line-height:1.45;color:var(--text)}
+.dpa-question-form>label input{min-height:38px}
+.dpa .dpa-question-form .dpa-tabs{gap:5px}
+.dpa-pinned{display:flex;gap:6px 12px;align-items:baseline;flex-wrap:wrap}
+.dpa-pinned span{font:12px/1.5 var(--mono);color:var(--secondary)}
+.dpa-parameters,.dpa-saved-questions,.dpa-anchors,.dpa-answer{display:grid;gap:10px}
+.dpa-parameters:empty{display:none}
+.dpa-parameters{grid-template-columns:repeat(auto-fit,minmax(min(250px,100%),1fr))}
+.dpa-saved-questions{max-height:min(45vh,380px);overflow:auto;background:var(--paper);padding:6px 12px}
+.dpa-answer{gap:13px}
+.dpa-answer h3{font-size:18px;line-height:1.45;max-width:78ch}
+.dpa-question-context{font:12px/1.5 var(--mono);color:var(--muted)}
+.dpa-question-limits{border-left:2px solid var(--warning);padding:7px 12px;background:var(--soft)}
+.dpa-question-limits strong{font-size:12px;color:var(--warning)}
+.dpa-question-limits ul{margin:6px 0 0;padding-inline-start:17px;color:var(--secondary)}
+.dpa-anchor{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px}
+.dpa-steps{margin:8px 0 0;padding:0;list-style:none}
+.dpa-steps li{display:grid;grid-template-columns:1fr 2.6fr 1.4fr;align-items:center;gap:9px 16px;padding-block:11px;border-top:1px solid var(--line)}
+.dpa-evidence-role{display:grid;gap:3px}
+.dpa-steps code{color:var(--sea)}
+@container dpa-reader (width < 650px){
+  .dpa-steps li,.dpa-anchor{grid-template-columns:1fr;gap:8px}
+  .dpa-evidence-role{display:flex;align-items:baseline;gap:10px}
 }
