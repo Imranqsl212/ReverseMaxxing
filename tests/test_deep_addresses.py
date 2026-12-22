@@ -74,6 +74,16 @@ class AddressReferences(unittest.TestCase):
         with self.assertRaises(ValueError):
             asyncio.run(catalog.preview(self.store, self.pid, self.mid, "0x1000", label="export"))
 
+    def test_local_fifth_slot_is_bound_to_a_real_direct_edge(self):
+        code = bytes.fromhex("4c 8d 05 06 00 00 00 e8 02 00 00 00 c3")
+        data = self.observe(image(code, b"\xc3", b"\xc3"), unwind=True, fallback=False)
+        ref, = data["references"]
+        self.assertEqual((ref["rva"], ref["site"]), ("0x100d", "0x1000"))
+        self.assertEqual(ref["via"], dict(site="0x1007", kind="direct", target="0x100e",
+                                          symbol=data["edges"][0]["name"] or "0x100e", slot=5))
+        self.assertEqual(data["edges"][0]["kind"], "direct")
+        self.assertNotIn("import", data["edges"][0])
+
     def test_limited_slot_tracking_stops_at_writes_calls_branches_and_unknown_instructions(self):
         from service.deep_addresses import transfer
         for instruction, good in [("ba 01 00 00 00", True), ("4c 89 e7", True),

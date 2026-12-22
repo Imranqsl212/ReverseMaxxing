@@ -14,7 +14,7 @@ import os
 import stat
 import threading
 
-from . import deep_addresses, deep_calculations, deep_catalog as catalog
+from . import deep_addresses, deep_calculations, deep_catalog as catalog, deep_switches
 from .deep_engine_symbols import _File, _Invalid
 from .deep_index import hexadecimal
 
@@ -73,7 +73,7 @@ def _regions(file, module, base):
 
 
 def _window(path, module, address, base, ceiling, stopped, verified=None, imports=None, label=None,
-            literals=None):
+            literals=None, tables=None):
     """Recheck the immutable module in small blocks and retain one prefix."""
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
     with os.fdopen(os.open(path, flags), "rb") as stream:
@@ -119,6 +119,12 @@ def _window(path, module, address, base, ceiling, stopped, verified=None, import
             label.bind(file)
         if literals is not None and hashed.hexdigest() == module["sha256"]:
             literals.update(deep_calculations.constants(file, prefix, address))
+        if tables is not None and hashed.hexdigest() == module["sha256"]:
+            try:
+                tables.update(deep_switches.tables(file, prefix, address, base))
+            except _Invalid:
+                # Missing optional table evidence must not hide direct calls.
+                tables.clear()
         current = path.lstat()
         if (at != initial.st_size or hashed.hexdigest() != module["sha256"]
                 or not os.path.samestat(initial, current) or initial.st_size != current.st_size
@@ -307,9 +313,10 @@ def _call(raw, op, location, base, arm):
 
 
 def _unwind_listing(store, pid, cid, result, data, address, base, arm, stopped, imports,
-                    label=None, literals=None):
-    """Walk reachable instruction prefixes, following in-range direct branches only."""
+                    label=None, literals=None, tables=None):
+    """Follow direct jumps and, where checked independently, bounded table alternatives."""
     extent = result["extent"]
+    followed = []
     issues = set()
     if len(data) < extent["size"]:
         issues.add("The reading limit or another declaration clipped this extent.")
@@ -362,7 +369,12 @@ def _unwind_listing(store, pid, cid, result, data, address, base, arm, stopped, 
                       op in ("b", "br", "cbz", "cbnz", "tbz", "tbnz") or op.startswith("b."))
             if branch:
                 target = _branch(raw, op, location, arm)
-                if target is None:
+                observed = (tables and op == "jmp" and target is None and origin.startswith("Capstone ") and
+                            deep_switches.reached(tables, location-address, listing))
+                if observed:
+                    followed.append(observed)
+                    pending.extend(dict.fromkeys(observed[1]))
+                elif target is None:
                     issues.add("An indirect or unsupported branch remains unresolved.")
                 elif not address <= target < address + len(data):
                     issues.add("A branch leaves the available extent.")
@@ -378,6 +390,16 @@ def _unwind_listing(store, pid, cid, result, data, address, base, arm, stopped, 
                     issues.add("An unsupported or incomplete instruction ended one path.")
         if conflict:
             break
+    if followed:
+        if (conflict or pending or len(listing) >= _FRAME_STEPS or
+                not all(i in listing for _, targets, default, _ in followed for i in [default, *targets])):
+            # A proposed destination must not erase a previously supported
+            # direct branch or consume the original view's traversal budget.
+            result["limits"].append("Table alternatives could not all be verified. Direct traversal retained.")
+            return _unwind_listing(store, pid, cid, result, data, address, base, arm, stopped, imports,
+                                   label, literals)
+        result["switches"] = [item[3] for item in followed]
+        issues.add("Table entries describe one guarded path. Other targets and runtime choices remain unknown.")
     if conflict:
         issues.add("Overlapping instruction boundaries. Call observations withheld.")
         calls.clear()
@@ -387,6 +409,8 @@ def _unwind_listing(store, pid, cid, result, data, address, base, arm, stopped, 
         issues.add("Capstone unavailable. Only a small arithmetic instruction subset is supported.")
     extent.update(decoded_bytes=sum(covered), complete=sum(covered) == extent["size"] and not conflict)
     result["instructions"] = [listing[key] for key in sorted(listing)]
+    if followed:
+        deep_switches.refine(result["switches"], result["instructions"])
     result["returns"] = list(map(hex, sorted(returns)))
     result["limits"].extend(sorted(issues))
     if listing:
@@ -468,9 +492,10 @@ def _observe(store, pid, mid, rva, stopped, unwind, label=None):
         from .deep_engine_plt import Imports
         imports = Imports()
     literals = {} if unwind and imports is not None else None
+    tables = {} if unwind and imports is not None else None
     try:
         data = _window(store.blob(module), module, address, base, ceiling, stopped, verified,
-                       imports, label, literals)
+                       imports, label, literals, tables)
     except _Invalid:
         if unwind:
             result["reason"] = "No consistent, supported ELF frame description for this start."
@@ -482,7 +507,7 @@ def _observe(store, pid, mid, rva, stopped, unwind, label=None):
     if unwind:
         result["extent"] = verified
         return _unwind_listing(store, pid, state["cid"], result, data, address, base, arm, stopped,
-                               imports, label, literals)
+                               imports, label, literals, tables)
     result["origin"], lines = _decode(data, address, arm)
     if result["origin"] == "Studio arithmetic subset":
         limits.append("Capstone unavailable. Only a small arithmetic instruction subset is supported.")

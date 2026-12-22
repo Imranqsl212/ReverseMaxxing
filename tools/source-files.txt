@@ -183,6 +183,7 @@ port/independent/service/deep_ranges.py
 port/independent/service/deep_reports.py
 port/independent/service/deep_runner.py
 port/independent/service/deep_store.py
+port/independent/service/deep_switches.py
 port/independent/service/deep_views.py
 port/independent/service/dwarf_info.py
 port/independent/service/editor_runs.py
@@ -345,6 +346,7 @@ tests/test_deep_questions.py
 tests/test_deep_range_imports.py
 tests/test_deep_ranges.py
 tests/test_deep_store.py
+tests/test_deep_switches.py
 tests/test_desktop.py
 tests/test_dwarf_info.py
 tests/test_editor_runs.py

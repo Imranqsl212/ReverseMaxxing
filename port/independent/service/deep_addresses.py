@@ -127,6 +127,9 @@ def observe(db, result, cid, label, stopped):
     base = int(result["imagebase"], 16)
     calls = {edge["site"]: edge["import"]["symbol"] for edge in result["edges"]
              if edge.get("import", {}).get("symbol")}
+    local = {edge["site"]: edge for edge in result["edges"] if edge.get("kind") == "direct"
+             and edge.get("target") and not edge.get("import") and edge["site"] not in calls}
+    calls.update((site, edge.get("name") or edge["target"]) for site, edge in local.items())
     references = result["references"]
     if label and label.clipped:
         result["limits"].append("Too many copies of this label. Additional matches were not examined.")
@@ -149,6 +152,9 @@ def observe(db, result, cid, label, stopped):
         if len(references) == _MAX:
             result["limits"].append("Additional address observations were omitted.")
             break
+        via = transfer(rows, index, register, calls)
+        if via and via["site"] in local:
+            via.update(kind="direct", target=local[via["site"]]["target"])
         references.append(dict(info, site=row["rva"], address=row["address"], bytes=row["bytes"], rva=rva,
-                               register=register, via=transfer(rows, index, register, calls),
+                               register=register, via=via,
                                origin="x86-64 RIP-relative LEA"))
