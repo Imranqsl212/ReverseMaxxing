@@ -268,7 +268,7 @@ const ordinary={manual:false,restoredFrom:null}
 // One draft per project, module and RVA. Its lifecycle is independent of
 // the currently visible function. Only an acknowledged revision is clean.
 export function noteDraft(initial,save,onChange=()=>{}){
-  let saved=receivedNote(initial),state={...saved,...ordinary,status:'saved'},timer,saving=false
+  let saved=receivedNote(initial),state={...saved,...ordinary,status:'saved'},timer,saving=false,observed=null
   const listeners=new Set()
   function publish(patch){
     state={...state,...patch}
@@ -283,17 +283,32 @@ export function noteDraft(initial,save,onChange=()=>{}){
     const next={...state,...fields}
     if(sameNote(next,state))return
     if(state.status==='conflict'){publish(fields);return}
+    // Passing through the saved text while typing is not an instruction
+    // to turn autosave back on for a restored draft.
+    if(state.manual){
+      publish({...fields,status:saving?'saving':'restored',error:null})
+      return
+    }
     if(!saving&&sameNote(next,saved)){
       clearTimeout(timer)
       publish({...fields,...ordinary,status:'saved',error:null})
       return
     }
-    if(state.manual){
-      publish({...fields,status:saving?'saving':'restored',error:null})
-      return
-    }
     publish({...fields,status:'pending',error:null})
     later()
+  }
+  function receive(note){
+    const remote=receivedNote(note)
+    if(remote.revision<=saved.revision)return
+    if(saving){
+      if(!observed||observed.revision<remote.revision)observed=remote
+    }else if(state.status==='saved'){
+      saved=remote
+      publish(saved)
+    }else if(!state.remote||state.remote.revision<remote.revision){
+      clearTimeout(timer)
+      publish({remote,status:'conflict'})
+    }
   }
   async function write(){
     clearTimeout(timer)
@@ -315,12 +330,17 @@ export function noteDraft(initial,save,onChange=()=>{}){
       }
     }catch(error){
       publish({status:error.status===409?'conflict':'failed',error})
-    }finally{saving=false}
+    }finally{
+      saving=false
+      const latest=observed
+      observed=null
+      if(latest)receive(latest)
+    }
   }
   return {
     get:()=>state,
     subscribe(cb){listeners.add(cb);return ()=>listeners.delete(cb)},
-    change,write,
+    change,write,receive,
     acknowledge(){
       if(state.status!=='saved'||!state.inherited)return
       publish({status:'pending'})
@@ -339,17 +359,6 @@ export function noteDraft(initial,save,onChange=()=>{}){
     discard(){
       if(saving||!state.manual||state.status==='conflict')return
       publish({...saved,...ordinary,status:'saved',error:null})
-    },
-    receive(note){
-      const remote=receivedNote(note)
-      if(remote.revision<=saved.revision||saving)return
-      if(state.status==='saved'){
-        saved=remote
-        publish(saved)
-      }else if(!state.remote||state.remote.revision<remote.revision){
-        clearTimeout(timer)
-        publish({remote,status:'conflict'})
-      }
     },
     resolve(keepDraft){
       if(state.status!=='conflict'||!state.remote)return
@@ -407,6 +416,39 @@ export function catalogCoverage(data,kind){
   const indexed=kind==='missing'?meta?.missing:meta?.indexed?.[kind],visible=data?.total
   return {parsed,indexed,visible,queued:meta?.status==='queued',partial:!!meta?.partial,
     more:Number.isSafeInteger(indexed)&&Number.isSafeInteger(visible)&&visible<indexed}
+}
+
+// A call may name a local PLT stub and a supplier at the same time. A
+// declaration in a different module must never replace the instruction's
+// own destination. Supplier navigation requires a checked versioned link.
+export function loaderImport(edge){
+  const info=edge?.import
+  if(!info||!rva(info.thunk)||!rva(info.slot)||typeof info.symbol!=='string'||!info.symbol.trim()||
+    typeof info.origin!=='string'||!info.origin.trim()||
+    !['linked','possible','ambiguous','unresolved'].includes(info.status))return null
+  if(edge.kind==='direct'){
+    if(!rva(edge.target)||key(edge.target)!==key(info.thunk))return null
+  }else if(edge.kind!=='import'||edge.target!=null)return null
+  const text=value=>typeof value==='string'?value:''
+  const library=text(info.library),version=text(info.version)
+  const candidates=[]
+  if(Array.isArray(info.candidates)){
+    for(const row of info.candidates.slice(0,3)){
+      const target=targetOf({module:row?.mid,rva:row?.rva})
+      if(target)candidates.push({...target,library:text(row.library),symbol:text(row.symbol),
+        version:text(row.version),origin:text(row.origin),indexed:row.known_function===true})
+    }
+  }
+  const target=targetOf({module:info.target_mid,rva:info.target_rva})
+  const match=candidates.find(row=>sameTarget(row,target)&&row.library===library&&row.version===version&&row.symbol===info.symbol)
+  const truncated=!!info.truncated||info.candidates?.length>3
+  const checked=info.status==='linked'&&library&&version&&target&&!truncated&&
+    (info.candidates==null||(info.candidates.length===1&&match))
+  const status=info.status==='linked'&&!checked?'possible':info.status
+  return {status,provider:checked?target:null,indexed:!!(checked&&match?.indexed),candidates,truncated,
+    symbol:info.symbol,library,version,origin:info.origin,thunk:info.thunk,slot:info.slot,
+    reason:status===info.status?text(info.reason):'',relocation:rva(info.relocation)?info.relocation:null,
+    symbolIndex:Number.isSafeInteger(info.symbol_index)?info.symbol_index:null,bytes:text(info.bytes)}
 }
 
 // Preview rows come from a separate best-effort decoder. A reply must

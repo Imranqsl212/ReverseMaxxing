@@ -72,7 +72,7 @@ def _regions(file, module, base):
             at += width
 
 
-def _window(path, module, address, base, ceiling, stopped, verified=None):
+def _window(path, module, address, base, ceiling, stopped, verified=None, imports=None):
     """Recheck the immutable module in small blocks and retain one prefix."""
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
     with os.fdopen(os.open(path, flags), "rb") as stream:
@@ -110,6 +110,8 @@ def _window(path, module, address, base, ceiling, stopped, verified=None):
                 prefix.extend(block[max(position - at, 0):position + ceiling - at])
             hashed.update(block)
             at += len(block)
+        if imports is not None and hashed.hexdigest() == module["sha256"]:
+            imports.read(file, base)
         current = path.lstat()
         if (at != initial.st_size or hashed.hexdigest() != module["sha256"]
                 or not os.path.samestat(initial, current) or initial.st_size != current.st_size
@@ -247,7 +249,7 @@ def _decode(data, address, arm):
     return "Studio arithmetic subset", list(_minimal(data, address, arm))
 
 
-def _annotate(db, result, cid, calls):
+def _annotate(db, result, cid, calls, pid, imports):
     """Keep unmatched and indirect call sites visibly unresolved."""
     mid = result["module"]
     for site, target, kind in calls:
@@ -260,7 +262,11 @@ def _annotate(db, result, cid, calls):
             if known or candidate:
                 edge.update(kind="direct", target=rva, name=(known or candidate)["name"],
                             target_origin="Ghidra" if known else "candidate")
+            if imports is not None:
+                imports.annotate(db, pid, mid, cid, target, edge)
         result["edges"].append(edge)
+    if imports is not None and imports.reason:
+        result["limits"].append(imports.reason)
 
 
 def _branch(raw, op, location, arm):
@@ -293,7 +299,7 @@ def _call(raw, op, location, base, arm):
     return hex(location - base), target - base if target is not None else None, "computed" if indirect else "unknown"
 
 
-def _unwind_listing(store, pid, cid, result, data, address, base, arm, stopped):
+def _unwind_listing(store, pid, cid, result, data, address, base, arm, stopped, imports):
     """Walk reachable instruction prefixes, following in-range direct branches only."""
     extent = result["extent"]
     issues = set()
@@ -385,7 +391,7 @@ def _unwind_listing(store, pid, cid, result, data, address, base, arm, stopped):
         with store.db() as db:
             db.execute("BEGIN")
             catalog._member(db, pid, result["module"])
-            _annotate(db, result, cid, (calls[key] for key in sorted(calls)))
+            _annotate(db, result, cid, (calls[key] for key in sorted(calls)), pid, imports)
     return result
 
 
@@ -438,8 +444,12 @@ def _observe(store, pid, mid, rva, stopped, unwind):
     if not candidate["size"] and not unwind:
         limits.append("No declared extent. The preview length is a reading limit.")
     verified = {} if unwind else None
+    imports = None
+    if module["format"] == "ELF" and not arm and state["status"] == "ready":
+        from .deep_engine_plt import Imports
+        imports = Imports()
     try:
-        data = _window(store.blob(module), module, address, base, ceiling, stopped, verified)
+        data = _window(store.blob(module), module, address, base, ceiling, stopped, verified, imports)
     except _Invalid:
         if unwind:
             result["reason"] = "No consistent, supported ELF frame description for this start."
@@ -450,7 +460,7 @@ def _observe(store, pid, mid, rva, stopped, unwind):
         raise InterruptedError("Preview cancelled.")
     if unwind:
         result["extent"] = verified
-        return _unwind_listing(store, pid, state["cid"], result, data, address, base, arm, stopped)
+        return _unwind_listing(store, pid, state["cid"], result, data, address, base, arm, stopped, imports)
     result["origin"], lines = _decode(data, address, arm)
     if result["origin"] == "Studio arithmetic subset":
         limits.append("Capstone unavailable. Only a small arithmetic instruction subset is supported.")
@@ -485,7 +495,7 @@ def _observe(store, pid, mid, rva, stopped, unwind):
         with store.db() as db:
             db.execute("BEGIN")
             catalog._member(db, pid, mid)
-            _annotate(db, result, state["cid"], calls)
+            _annotate(db, result, state["cid"], calls, pid, imports)
     return result
 
 

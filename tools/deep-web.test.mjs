@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {prepareFiles,manifest,importDeep,queryURL,projectURL,siteAddress,codeIndex,locate,markedText,
   firstView,timeline,move,selections,noteDraft,verifyReport,focusIndex,recentViews,
-  canonicalRva,catalogURL,catalogCoverage,previewDetails,routeNodes,validRangePage,symbolNames} from '../port/independent/web/deep-model.js'
+  canonicalRva,catalogURL,catalogCoverage,previewDetails,loaderImport,routeNodes,validRangePage,symbolNames} from '../port/independent/web/deep-model.js'
 import {questionDraft,questionInput,questionSave,validAnswer,questionText} from '../port/independent/web/deep-questions.js'
 
 const id='a'.repeat(32),moduleA='1'.repeat(64),moduleB='2'.repeat(64)
@@ -595,4 +595,94 @@ test('A reviewed question saves only the displayed evidence token and detects ma
     assert.throws(()=>questionSave(request,{...answer,token}),tagged('receipt'))
   }
   assert.equal(questionInput(questionDraft({...request,query:'two\nlines'})).problem,'length')
+})
+
+test('A PLT import keeps the local thunk and the checked provider separate',()=>{
+  const info={symbol:'paint_width',library:'paint.so',version:'COLOR_1',
+    origin:'ELF',status:'linked',thunk:'0x1370',slot:'0x3400',
+    target_mid:moduleB,target_rva:'0x1200'}
+  const edge={site:'0x134e',kind:'direct',target:'0x1370',target_origin:'Ghidra',import:info}
+  const untouched=structuredClone(edge)
+  const link=loaderImport(edge)
+  assert.equal(link.status,'linked')
+  assert.equal(link.symbol,'paint_width')
+  assert.equal(link.library,'paint.so')
+  assert.equal(link.version,'COLOR_1')
+  assert.equal(link.thunk,'0x1370')
+  assert.equal(link.slot,'0x3400')
+  assert.deepEqual(link.provider,{module:moduleB,rva:'0x1200'})
+  assert.deepEqual(edge,untouched)
+  const beforeIndex={...edge,kind:'import',target:null,target_origin:null}
+  assert.deepEqual(loaderImport(beforeIndex),link)
+  for(const status of ['possible','ambiguous','unresolved']){
+    const alt=loaderImport({...edge,import:{...info,status}})
+    assert.equal(alt.status,status)
+    assert.equal(alt.provider,null,'An uncertain supplier cannot be opened as a verified destination')
+  }
+  for(const missing of ['version','library','target_mid','target_rva']){
+    const alt=loaderImport({...edge,import:{...info,[missing]:null}})
+    assert.notEqual(alt.status,'linked')
+    assert.equal(alt.provider,null)
+  }
+  assert.equal(loaderImport({...edge,import:null}),null)
+  assert.equal(loaderImport({...edge,target:'0x1360'}),null)
+  assert.equal(loaderImport({...edge,kind:'indirect'}),null)
+  assert.equal(loaderImport({...edge,import:{...info,slot:'unknown'}}),null)
+  assert.equal(loaderImport({...edge,import:{...info,symbol:''}}),null)
+  const supplier={mid:moduleB,rva:'0x1200',library:'paint.so',version:'COLOR_1',symbol:'paint_width',known_function:false}
+  const record=(row,extra={})=>loaderImport({...edge,import:{...info,candidates:[row],...extra}})
+  assert.deepEqual(record(supplier).provider,link.provider)
+  assert.equal(record(supplier).indexed,false)
+  assert.equal(record({...supplier,known_function:true}).indexed,true)
+  for(const row of [{mid:moduleA},{symbol:'paint_height'},{version:'COLOR_2'},{library:'paint.dylib'},{rva:'0x1201'}]){
+    assert.equal(record({...supplier,...row}).provider,null)
+  }
+  assert.equal(record(supplier,{truncated:true}).provider,null)
+  assert.equal(record(supplier,{candidates:[supplier,supplier]}).provider,null)
+})
+
+test('Reviewing an archived note never turns autosave on when an edit passes through the current text',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  const writes=[]
+  const current={text:'Now',group:'Image',revision:10}
+  const note=noteDraft(current,async draft=>{
+    writes.push(draft)
+    return {...draft,revision:draft.revision+1}
+  })
+  assert.ok(note.restore({...current,text:'Then',revision:8}))
+  note.change({text:'Now'})
+  note.change({text:'Next review'})
+  t.mock.timers.tick(2000)
+  assert.equal(writes.length,0)
+  assert.equal(note.get().manual,true)
+  assert.equal(note.get().status,'restored')
+  await note.write()
+  assert.deepEqual(writes,[{...current,text:'Next review'}])
+  assert.equal(note.get().revision,11)
+})
+
+test('A newer note observed during a slow write survives an older acknowledgement',async()=>{
+  for(const edited of [false,true]){
+    let release
+    const note=noteDraft({text:'Initial',group:'Image',revision:4},async draft=>{
+      await new Promise(done=>{release=done})
+      return {...draft,revision:5}
+    })
+    note.change({text:'Local'})
+    const write=note.write()
+    if(edited)note.change({text:'Second edit'})
+    note.receive({text:'Latest',revision:6})
+    note.receive({text:'Local',revision:5})
+    release()
+    await write
+    if(edited){
+      assert.equal(note.get().status,'conflict')
+      assert.equal(note.get().text,'Second edit')
+      assert.equal(note.get().remote.revision,6)
+      note.resolve(false)
+    }
+    assert.equal(note.get().text,'Latest')
+    assert.equal(note.get().revision,6)
+    assert.equal(note.get().status,'saved')
+  }
 })

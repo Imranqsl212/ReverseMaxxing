@@ -164,6 +164,11 @@
 .dpa-preview-code code:first-child{color:var(--secondary)}
 .dpa-preview-code code:nth-child(2){color:var(--muted)}
 .dpa-preview-edges>div{display:flex;gap:3px 12px;align-items:baseline;flex-wrap:wrap}
+.dpa-import{flex:1 1 100%;display:grid;gap:4px;padding:8px 12px;margin:0 0 10px;background:var(--paper);border-left:2px solid var(--line)}
+.dpa-import .dpa-actions{gap:4px 10px}
+.dpa-import summary,.dpa-import li{font-size:12px;line-height:1.6}
+.dpa-import ul{padding-inline-start:18px}
+.dpa-import code{word-break:break-all}
 .dpa-overview h2,.dpa-trace h2,.dpa-compare h2{font-size:24px;letter-spacing:-.03em}
 .dpa-overview :is(p,h3),.dpa-compare p,.dpa-trace p{max-width:82ch;line-height:1.6}
 .dpa-verify{display:grid;gap:12px;border-top:1px solid var(--line);padding-top:16px}

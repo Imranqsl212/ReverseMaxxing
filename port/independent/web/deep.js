@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import {prepareFiles,importDeep,queryURL,projectURL,post,firstView,timeline,move,verifyReport,
   selections,targetOf,sameTarget,focusIndex,recentViews,canonicalRva,catalogURL,catalogCoverage,previewDetails,
-  routeNodes,validRangePage,symbolNames} from './deep-model.js'
+  loaderImport,routeNodes,validRangePage,symbolNames} from './deep-model.js'
 import {createInspector} from './deep-inspector.js'
 import {createQuestions} from './deep-questions.js'
 
@@ -55,6 +55,52 @@ const problems={
   identity:['The reply belongs to a different location. Reopen the project.',
     'Ответ относится к другой позиции. Откройте проект заново.']
 }
+// The preview decoder still emits explanatory prose. Keep the original
+// available and pass through a newer diagnostic if there is no translation.
+const previewMessages={
+  'An import name or ordinal is required.':'Нужно имя импортируемого символа или его порядковый номер.',
+  'The requested symbol versions disagree.':'Запрошенные версии символа не совпадают.',
+  'The declaration set exceeded the bounded lookup.':'Количество объявлений превысило предел поиска.',
+  'No compatible supplier declaration is available in this project.':'В проекте нет подходящего объявления поставщика.',
+  'Several supplier or import declarations are compatible.':'Подходят несколько библиотек или объявлений импорта.',
+  'The importing module does not explicitly bind this symbol to one supplier.':'Модуль явно не указывает одну библиотеку для этого символа.',
+  'The importer or supplier catalog is incomplete.':'Каталог одного из модулей неполон.',
+  "The importer did not select the supplier's specific symbol version.":'Импорт не указывает точную версию символа из этой библиотеки.',
+  'The file name matches but the module has no declared library identity.':'Имя файла совпадает, но в самом модуле нет объявления имени библиотеки.',
+  'Additional modules are awaiting their declaration catalogs.':'Каталоги других модулей ещё не готовы.',
+  'A declared supplier and one compatible export agree.':'Объявленная библиотека соответствует одному совместимому экспорту.',
+  'Some ELF import declarations could not be checked.':'Часть объявлений импорта ELF проверить не удалось.',
+  'The local import evidence limit was reached.':'Достигнут предел проверки локальных импортов.',
+  'Linear preview of one loader candidate. Function boundaries and execution remain unconfirmed.':'Линейный просмотр одного кандидата. Границы функции и её выполнение не подтверждены.',
+  'Addresses use the preferred file image. Compare RVAs within this module.':'Адреса рассчитаны по предпочтительной базе образа. Сверяйте RVA внутри модуля.',
+  'No unambiguous file-backed executable range.':'Однозначный исполняемый диапазон в файле не найден.',
+  'An unwind extent can cover a fragment. Static branches do not prove runtime behavior.':'Запись таблицы раскрутки стека может охватывать фрагмент. Ветви кода не подтверждают фактический путь исполнения.',
+  'Select a start declared by an ELF unwind header.':'Выберите начало из таблицы раскрутки стека ELF.',
+  'Preview requires an aligned arm64 or x86-64 image.':'Нужен образ arm64 или x86-64 с корректным выравниванием.',
+  'The loader catalog is incomplete.':'Каталог загрузчика неполон.',
+  'Conflicting size declarations. Wait for full analysis.':'Указанные размеры расходятся. Дождитесь полного разбора.',
+  'The following loader page has not been committed yet.':'Следующая страница каталога ещё не сохранена.',
+  'No declared extent. The preview length is a reading limit.':'Размер не указан. Длина фрагмента ограничена объёмом чтения.',
+  'No consistent, supported ELF frame description for this start.':'Нет согласованного описания кадра ELF в поддерживаемом формате.',
+  'Capstone unavailable. Only a small arithmetic instruction subset is supported.':'Capstone недоступен. Распознаётся только часть арифметических инструкций.',
+  'Unsupported or incomplete instruction at the reading boundary.':'На границе чтения оказалась неполная или неподдерживаемая инструкция.',
+  'Stopped at a return, unconditional transfer or trap.':'Чтение остановлено на возврате, безусловном переходе или ловушке.',
+  'Reached the 96-instruction preview limit.':'Показаны первые 96 инструкций.',
+  'Reached the available preview extent.':'Достигнут конец доступного фрагмента.',
+  'The reading limit or another declaration clipped this extent.':'Диапазон ограничен объёмом чтения или другим объявлением.',
+  'The instruction decoder changed during this preview.':'Во время просмотра сменился декодер инструкций.',
+  'The decoder did not provide a contiguous instruction.':'Декодер не смог прочитать непрерывную последовательность инструкций.',
+  'The instruction limit was reached.':'Достигнут предел числа инструкций.',
+  'An indirect or unsupported branch remains unresolved.':'Косвенный или неподдерживаемый переход не удалось установить.',
+  'A branch leaves the available extent.':'Переход ведёт за границы доступного диапазона.',
+  'An unsupported or incomplete instruction ended one path.':'Один путь прерывается на неполной или неподдерживаемой инструкции.',
+  'Overlapping instruction boundaries. Call observations withheld.':'Границы инструкций перекрываются. Сведения о вызовах исключены.',
+  'The branch traversal limit was reached.':'Достигнут предел обхода ветвей.',
+  'All declared bytes decoded. Function identity remains unconfirmed.':'Все заявленные байты декодированы. Принадлежность функции не подтверждена.',
+  'Part of the declared extent remains undecoded.':'Часть заявленного диапазона осталась неразобранной.',
+  'No supported instruction at the verified start.':'В начале диапазона не удалось прочитать поддерживаемую инструкцию.'
+}
+
 const active=status=>status==='queued'||status==='running'
 const running=status=>active(status)||status==='uploading'
 
@@ -99,6 +145,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
   const button=(name,onClick,attrs)=>h('button',{type:'button',onClick,...attrs},name)
   const tag=(key,props)=>({'data-deep':key,...props})
   const label=state=>Object.hasOwn(states,state)?t(...states[state]):String(state||'—')
+  const previewText=text=>Object.hasOwn(previewMessages,text)?t(text,previewMessages[text]):text
   const number=n=>Number.isFinite(n)?n.toLocaleString(t('en-GB','ru-RU')):'—'
   const exact=bytes=>number(bytes)+t(' B',' Б')
   const size=bytes=>{
@@ -566,7 +613,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         go:patch=>go({...patch,position:0})}))
   }
 
-  const {FunctionView,Edge,Reference,FailedNotes,factLabel}=createInspector(React,{
+  const {FunctionView,Edge,Reference,FailedNotes,factLabel,useNoteChanges}=createInspector(React,{
     t,api,notify,useRead,button,tag,status,label,number,size,Failure,busy,unsaved
   })
   const Questions=createQuestions(React,{
@@ -636,6 +683,52 @@ export function createDeep(React,{api,download,notify,uiText:t}){
       h(CandidateBody,{key:String(extended)+site,module,candidate,path,unwind:extended,locate,visit,site}))
   }
 
+  function ImportEvidence({info,visit,locate}){
+    const {symbol,version,library,status:state,provider,indexed}=info
+    const open=()=>indexed?visit(provider):locate(provider.rva,null,{id:provider.module,name:library})
+    return h('section',tag('preview-import',{className:'dpa-import','data-status':state,
+      'data-thunk':info.thunk,'data-slot':info.slot,'data-symbol':symbol,'data-library':library,'data-version':version}),
+      h('div',{className:'dpa-head'},
+        h('div',{className:'dpa-actions'},
+          h('strong',null,label('import')),h('code',null,[symbol,version].filter(Boolean).join('@')),
+          library&&h('span',null,library),status(state)),
+        provider&&button((indexed?t('Open function','Открыть функцию'):t('Open export in catalog','Показать экспорт в каталоге'))+
+          ' · RVA '+provider.rva,open,tag('preview-provider',{'data-module':provider.module,
+            'data-rva':provider.rva,'data-indexed':indexed}))),
+      h('p',{title:info.reason||null},info.reason?previewText(info.reason):
+        t('Could not verify the supplier, version or destination.','Не удалось сверить поставщика, версию или адрес.')),
+      h('details',tag('import-evidence'),
+        h('summary',null,'PLT RVA ',info.thunk,' · ',t('Slot','Ячейка'),' RVA ',info.slot),
+        h('p',null,[info.origin,info.relocation&&t('Relocation','Релокация')+' RVA '+info.relocation,
+          info.symbolIndex!=null&&t('Symbol','Символ')+' #'+number(info.symbolIndex)].filter(Boolean).join(' · ')),
+        info.bytes&&h('code',null,info.bytes),
+        !!info.candidates.length&&h('ul',null,...info.candidates.map((row,i)=>
+          h('li',tag('import-candidate',{key:i,'data-module':row.module,'data-rva':row.rva}),
+            [row.library,row.symbol,row.version,row.origin,'RVA '+row.rva,row.module.slice(0,12),
+              row.indexed?t('Engine index','Индекс движка'):t('Declaration','Объявление')].filter(Boolean).join(' · ')))),
+        info.truncated&&h('p',{className:'dpa-warn'},t('Only part of the declaration set was checked.','Проверена лишь часть объявлений.')),
+        h('p',{className:'dpa-dim'},t('Import declarations describe a potential binding. They do not show which library was loaded at runtime.',
+          'Объявления показывают возможную связь. Какая библиотека была загружена при запуске, неизвестно.'))))
+  }
+
+  function PreviewTransfer({edge,module,jump,locate,visit}){
+    const info=loaderImport(edge)
+    const destination=edge.target||(info&&info.thunk)
+    const origin=edge.target_origin==='candidate'?t('Loader candidate','Кандидат из каталога'):edge.target_origin
+    return h('div',tag('preview-edge',{'data-site':edge.site,'data-target':edge.target}),
+      button('RVA '+edge.site,()=>jump(edge.site),tag('preview-source',{className:'dpa-link'})),
+      h('span',{'aria-hidden':true},'→'),
+      edge.target&&['Ghidra','candidate'].includes(edge.target_origin)?
+        button('RVA '+edge.target,()=>edge.target_origin==='candidate'?locate(edge.target):
+          visit({module,rva:edge.target}),tag('preview-target',{
+            className:'dpa-link','data-rva':edge.target,'data-origin':edge.target_origin})):
+        h('code',null,destination?'RVA '+destination:t('unknown','неизвестно')),
+      h('small',null,[info?'PLT':label(edge.kind),edge.name!==info?.symbol&&edge.name,origin,edge.origin].filter(Boolean).join(' · ')),
+      info&&h(ImportEvidence,{info,visit,locate}),
+      edge.import&&!info&&h('span',{className:'dpa-warn'},
+        t('Import details do not match this destination.','Сведения об импорте не соответствуют этому адресу.')))
+  }
+
   function CandidateListing({preview,locate,visit,site}){
     const {instructions:rows,edges,returns=[]}=preview
     const visibleEdges=edges.filter(edge=>edge.target).concat(edges.filter(edge=>!edge.target))
@@ -672,16 +765,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
       !!edges.length&&h('div',{className:'dpa-preview-edges'},
         h('h4',null,t('Possible transfers','Возможные переходы'),' · ',number(edges.length)),
         h('small',null,t('Known destinations first','Сначала показаны переходы с известным адресом')),
-        ...visibleEdges.map((edge,i)=>h('div',tag('preview-edge',{key:i,'data-site':edge.site,'data-target':edge.target}),
-          button('RVA '+edge.site,()=>jump(edge.site),tag('preview-source',{className:'dpa-link'})),
-          h('span',{'aria-hidden':true},'→'),
-          edge.target&&['Ghidra','candidate'].includes(edge.target_origin)?
-            button('RVA '+edge.target,()=>edge.target_origin==='candidate'?locate(edge.target):
-              visit({module:preview.module,rva:edge.target}),tag('preview-target',{
-                className:'dpa-link','data-rva':edge.target,'data-origin':edge.target_origin})):
-            h('code',null,edge.target?'RVA '+edge.target:t('unknown','неизвестно')),
-          h('small',null,[edge.kind,edge.name,edge.target_origin==='candidate'?
-            t('Loader candidate','Кандидат из каталога'):edge.target_origin,edge.origin].filter(Boolean).join(' · '))))))
+        ...visibleEdges.map((edge,i)=>h(PreviewTransfer,{key:i,edge,module:preview.module,jump,locate,visit}))))
   }
 
   function CandidateBody({module,candidate,path,unwind,locate,visit,site}){
@@ -719,10 +803,10 @@ export function createDeep(React,{api,download,notify,uiText:t}){
             'Все байты указанного диапазона декодированы. Граница функции остаётся неподтверждённой.'):
           t('Only part of this declared range decoded.','Декодирована только часть указанного диапазона.'))):
         h('p',{className:'dpa-warn'},t('No reliable unwind range here.','Надёжный диапазон по таблице не установлен.'))),
-      preview.reason&&h('p',{className:'dpa-warn'},preview.reason),
+      preview.reason&&h('p',{className:'dpa-warn',title:preview.reason},previewText(preview.reason)),
       !!preview.instructions.length&&h(CandidateListing,{preview,locate,visit,site}),
       !!preview.limits.length&&h('ul',{className:'dpa-dim'},
-        ...preview.limits.map((limit,i)=>h('li',{key:i},limit))))
+        ...preview.limits.map((limit,i)=>h('li',{key:i,title:limit},previewText(limit)))))
   }
 
   function Catalog({path,view,go,visit,scope,revision,working}){
@@ -754,10 +838,11 @@ export function createDeep(React,{api,download,notify,uiText:t}){
     const coverage=catalogCoverage(data,kind)
     const reset={catalogUnwind:false,catalogRange:null,catalogSite:null}
     const change=catalogPage=>{check(null);go({catalogPage,catalogPreview:catalogPage.rva||null,...reset})}
-    const locate=(rva,site=null)=>{
+    const locate=(rva,site=null,provider=null)=>{
       if(!canonicalRva(rva))return
       check(null)
-      if(!site&&page.rva===rva&&kind==='starts'&&view.catalogPreview===rva)retry()
+      if(provider)go({...reset,catalog:provider,catalogKind:'starts',catalogPage:{rva},catalogPreview:rva})
+      else if(!site&&page.rva===rva&&kind==='starts'&&view.catalogPreview===rva)retry()
       else go({catalogKind:'starts',catalogPage:{rva},catalogPreview:rva,catalogUnwind:!!site,
         catalogSite:site,catalogRange:null})
     }
@@ -1084,7 +1169,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
     const {id}=summary,path=projectURL(id)
     const [history,show]=useState(()=>historyCache.get(id)||timeline(firstView(summary.selection)))
     const [refine,toggle]=useState(true)
-    const [notes,update]=useState(0)
+    const notes=useNoteChanges()
     const [narrow,focusing]=useState(!!history.current.selected)
     const [collapsed,collapse]=useState(false)
     const list=useRef(),main=useRef(),opening=useRef(),snapshot=useRef(),focusAfter=useRef(false)
@@ -1178,7 +1263,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
               detail.loading&&busy(),h(Failure,{error:detail.error,retry:detail.retry}),
               detail.data&&!ready&&h(Failure,{error:{deepProblem:'identity'},retry:detail.retry}),
               ready&&h(FunctionView,{key:selected.module+selected.rva,path,detail:detail.data,
-                refine,toggle,view,go,visit,refresh:detail.retry,changed:()=>update(n=>n+1)}))))))
+                refine,toggle,view,go,visit,refresh:detail.retry}))))))
   }
 
   function Project({id,projects,open,add,back}){

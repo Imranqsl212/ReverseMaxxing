@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import {codeIndex,locate,markedText,siteAddress,targetOf,queryURL,post,noteDraft,focusIndex,symbolNames} from './deep-model.js'
+import {codeIndex,locate,markedText,siteAddress,targetOf,queryURL,post,noteDraft,focusIndex,symbolNames,recentViews} from './deep-model.js'
 import {pointerEvidence,typeRows,sourceParts,commentStarts,tokenFacts} from './flow.js'
 
 const names={
@@ -504,19 +504,32 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
           }))}))
   }
 
-  const drafts=new Map(),watchers=new Set()
-  let failed=[]
+  const drafts=new Map(),watchers=new Set(),confirmed=recentViews(24)
+  let failed=[],noteVersion=0
   const observe=fn=>{watchers.add(fn);return ()=>watchers.delete(fn)}
   const getFailures=()=>failed
+  const version=()=>noteVersion
+  const useNoteChanges=()=>useSyncExternalStore(observe,version,version)
   function editNote(path,row,note){
     const key=path+':'+row.module+':'+row.rva
     if(drafts.has(key))return drafts.get(key).draft
+    // A save can finish while the notes tab is unmounted. A slow detail
+    // response must not replace that newer receipt when the user returns.
+    const recent=confirmed.get(key)
+    let revision=note?.revision||0
+    if(recent&&recent.get().revision>revision)return recent
     const target=targetOf(row)
     const record={path,row:{...target,name:row.name,module_name:row.module_name}}
     const draft=noteDraft(note,change=>post(api,path+'/note',{...target,...change}),state=>{
+      const advanced=state.status==='saved'&&state.revision>revision
       if(state.status==='saved'){
         drafts.delete(key)
         unsaved.delete(key)
+        if(advanced){
+          confirmed.set(key,record.draft)
+          revision=state.revision
+          noteVersion++
+        }
       }else{
         drafts.set(key,record)
         unsaved.add(key)
@@ -524,7 +537,7 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
       const report=['failed','conflict','restored'].includes(state.status)
       const prior=record.status
       record.status=state.status
-      if(report!==failed.includes(record)||report&&prior!==state.status){
+      if(advanced||report!==failed.includes(record)||report&&prior!==state.status){
         failed=failed.filter(r=>r!==record)
         if(report)failed.push(record)
         for(const fn of watchers)fn()
@@ -570,19 +583,14 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
         button(t('Older revisions','Более ранние'),()=>set([...trail,data.next]),{disabled:!data?.next})))
   }
 
-  function Notes({path,row,note,refresh,changed}){
+  function Notes({path,row,note,refresh}){
     const draft=useMemo(()=>editNote(path,row,note),[path,row.module,row.rva])
     const state=useSyncExternalStore(draft.subscribe,draft.get,draft.get)
-    const revision=useRef(note?.revision||0)
     const input=useRef()
     useEffect(()=>{draft.receive(note)},[draft,note])
     useEffect(()=>()=>{if(draft.get().status==='pending')draft.write()},[draft])
     useEffect(()=>{
       if(state.status==='conflict'&&!state.remote)refresh()
-      if(state.status==='saved'&&state.revision>revision.current){
-        revision.current=state.revision
-        changed()
-      }
     },[state.status,state.revision])
     useEffect(()=>{if(state.manual)input.current?.focus()},[state.restoredFrom])
     return h('div',{className:'dpa-note'},
@@ -654,7 +662,7 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
       !!source.length&&small(source.join(' · ')),!!limits.length&&hint(limits.join(' · ')))
   }
 
-  function FunctionView({path,detail,refine,toggle,view,go,visit,refresh,changed}){
+  function FunctionView({path,detail,refine,toggle,view,go,visit,refresh}){
     const {function:row,note,body}=detail
     const symbol=symbolNames(row)
     const ask=(kind,choices={})=>go({panel:'questions',question:{request:{kind,query:'',start:targetOf(row),...choices}}})
@@ -713,8 +721,8 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
               body&&h(SelectionFacts,{body,index,links,jump}),
               h(Uses,{body,jump,ops,refine,toggle,path,row,ask})),
             tab==='blocks'&&h(Blocks,{body,index,links,jump}),
-            tab==='notes'&&h(Notes,{path,row,note,refresh,changed})))))
+            tab==='notes'&&h(Notes,{path,row,note,refresh})))))
   }
 
-  return {FunctionView,Edge,Reference,FailedNotes,factLabel:name}
+  return {FunctionView,Edge,Reference,FailedNotes,factLabel:name,useNoteChanges}
 }

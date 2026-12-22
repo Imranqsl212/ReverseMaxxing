@@ -53,10 +53,11 @@ REQUIRED = {
             "runtime.js", "runtime-worker.js", "lessons.js", "form.svg", "mark.svg")) + tuple(
         "reversemaxxing/" + name + ".py" for name in (
             "app", "components", "engine", "engine_worker", "copilot", "program", "mac_ai",
-            "deep_api", "deep_catalog", "deep_compare", "deep_cpp", "deep_engine", "deep_engine_symbols", "deep_engine_unwind",
+            "deep_api", "deep_catalog", "deep_compare", "deep_cpp", "deep_engine", "deep_engine_plt",
+            "deep_engine_ranges", "deep_engine_symbols", "deep_engine_unwind",
             "deep_facts", "deep_facts_flow", "deep_facts_layout", "deep_facts_pcode", "deep_facts_trace",
             "deep_graph", "deep_groups", "deep_index", "deep_inputs", "deep_preview", "deep_quality", "deep_reports",
-            "deep_runner", "deep_store", "deep_views", "deep_engine_ranges", "deep_ranges", "deep_questions",
+            "deep_questions", "deep_ranges", "deep_runner", "deep_store", "deep_views",
             "storage", "editor_runs", "workspace", "debug_session", "lesson_worker", "debug_compat",
             "__init__", "assembly", "config", "core15", "listing", "message_review", "models",
             "note_exchange", "pipeline_store", "program_worker", "project_io", "scripts",

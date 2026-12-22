@@ -144,6 +144,7 @@ port/independent/service/deep_catalog.py
 port/independent/service/deep_compare.py
 port/independent/service/deep_cpp.py
 port/independent/service/deep_engine.py
+port/independent/service/deep_engine_plt.py
 port/independent/service/deep_engine_ranges.py
 port/independent/service/deep_engine_symbols.py
 port/independent/service/deep_engine_unwind.py
@@ -296,6 +297,7 @@ tests/test_deep_catalog.py
 tests/test_deep_compare.py
 tests/test_deep_cpp.py
 tests/test_deep_engine.py
+tests/test_deep_engine_plt.py
 tests/test_deep_engine_quality.py
 tests/test_deep_engine_ranges.py
 tests/test_deep_engine_symbols.py
