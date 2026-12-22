@@ -627,6 +627,7 @@ class Documents:
     def __init__(self):
         self.active = Document()
         self.previous = None
+        self.deep = False
 
     def _drop_previous(self):
         if self.previous is not None:
@@ -639,8 +640,19 @@ class Documents:
         finally:
             self._drop_previous()
 
+    def deep_load(self, source, digest):
+        from .deep_engine import DeepReader
+        self.close()
+        self.active = DeepReader()
+        self.deep = True
+        return self.active.open(source, digest)
+
     def load(self, source, digest, *, resume=False, phase=None):
         try:
+            if self.deep:
+                self.close()
+                self.active = Document()
+                self.deep = False
             keep = (phase is None and self.active.digest != digest and _small(Path(source))
                     and self.active.small() and _heap_available())
             if keep:
@@ -691,6 +703,12 @@ def main():
                     data = documents.load(command["source"], command["digest"],
                                           resume=command.get("resume") is True,
                                           phase=report if command.get("report_phases") is True else None)
+                elif operation == "deep_load":
+                    data = documents.deep_load(command["source"], command["digest"])
+                elif operation == "deep_read":
+                    if not documents.deep or document.digest != command["digest"]:
+                        raise InvalidDocument("Reopen the selected Deep Analysis module.")
+                    data = document.read(command["action"], command["cursor"], command["limit"], command["rvas"])
                 elif operation == "listing":
                     try:
                         data = search_listing(document.program, **command["options"])

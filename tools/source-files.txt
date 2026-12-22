@@ -139,6 +139,14 @@ port/independent/service/copilot.py
 port/independent/service/core15.py
 port/independent/service/debug_compat.py
 port/independent/service/debug_session.py
+port/independent/service/deep_engine.py
+port/independent/service/deep_engine_symbols.py
+port/independent/service/deep_facts.py
+port/independent/service/deep_facts_flow.py
+port/independent/service/deep_facts_layout.py
+port/independent/service/deep_facts_pcode.py
+port/independent/service/deep_facts_trace.py
+port/independent/service/deep_index.py
 port/independent/service/deep_inputs.py
 port/independent/service/dwarf_info.py
 port/independent/service/editor_runs.py
@@ -262,6 +270,12 @@ tests/test_assembly.py
 tests/test_components.py
 tests/test_copilot_policy.py
 tests/test_debug.py
+tests/test_deep_engine.py
+tests/test_deep_engine_symbols.py
+tests/test_deep_facts.py
+tests/test_deep_facts_paths.py
+tests/test_deep_facts_pcode.py
+tests/test_deep_index.py
 tests/test_deep_inputs.py
 tests/test_desktop.py
 tests/test_dwarf_info.py

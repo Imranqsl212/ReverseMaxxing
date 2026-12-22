@@ -11,8 +11,10 @@ import os
 from pathlib import Path
 import re
 import signal
+import stat
 import sys
 import tempfile
+import time
 
 
 _ROOT = Path(__file__).resolve().parent.parent
@@ -257,7 +259,7 @@ async def _request(operation, timeout, **values):
     except (asyncio.CancelledError, TimeoutError, OSError, EOFError, ValueError, RuntimeError) as exc:
         # A partial reply must never be read as the result of a subsequent command.
         cancelled = isinstance(exc, asyncio.CancelledError)
-        await _stop(interrupted_load=cancelled and operation == "load")
+        await _stop(interrupted_load=cancelled and operation in ("load", "deep_load", "deep_read"))
         if cancelled:
             raise
         if isinstance(exc, TimeoutError):
@@ -338,6 +340,75 @@ async def browse(path: Path, digest: str, action: str, **options) -> dict:
     async with _LOCK:
         await _load(path, digest)
         return await _request(action, 60, **options)
+
+
+def _deep_identity(path, digest):
+    """Detect replacement of staged files without hashing every page.
+
+    Each import verifies the expected digest while copying. Pages always
+    read the worker's private snapshot, never the caller's mutable file.
+    """
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode):
+        raise ValueError("Choose a regular file for Deep Analysis.")
+    return ("deep", digest, path, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
+async def deep(path: Path, digest: str, action: str = "open", *, cursor=None, limit=256, rvas=None) -> dict:
+    """Read one page from the current or freshly reimported Deep module.
+
+    Functions and edges use the opaque next cursor. Bodies return a prefix
+    of the requested RVAs in order. Enqueue the remainder on the next call.
+    Module switches share the same lock and private worker as legacy views.
+    """
+    global _active
+    if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+        raise ValueError("Expected the file's SHA-256 digest.")
+    if action not in ("open", "functions", "edges", "bodies"):
+        raise ValueError("Unknown Deep Analysis view.")
+    if type(limit) is not int or not 1 <= limit <= 1024:
+        raise ValueError("Choose a page of 1 to 1024 items.")
+    if cursor is not None and (action not in ("functions", "edges") or not isinstance(cursor, str)
+                               or not 1 <= len(cursor) <= 256):
+        raise ValueError("Invalid Deep Analysis cursor.")
+    if action == "bodies":
+        if (not isinstance(rvas, list) or not 1 <= len(rvas) <= 16
+                or any(not isinstance(x, str) or not re.fullmatch(r"-?0x[0-9a-fA-F]{1,16}", x) for x in rvas)):
+            raise ValueError("Choose 1 to 16 hexadecimal function offsets.")
+        rvas = [hex(int(x, 16)) for x in rvas]
+    elif rvas is not None:
+        raise ValueError("Function offsets are only used for reading bodies.")
+    source = Path(path).absolute()
+    started = time.monotonic()
+    async with _LOCK:
+        waited = time.monotonic() - started
+        identity = _deep_identity(source, digest)
+        spin = time.monotonic()
+        await _start()
+        startup = time.monotonic() - spin
+        loaded = identity != _active
+        timings = {}
+        if loaded:
+            # A handled import error still leaves an idle private worker.
+            # Retain its ownership marker until deep_close or a new view.
+            _active = ("deep",)
+            report = await _request("deep_load", 420, source=str(source), digest=digest)
+            timings = report["timings_ms"]
+            _active = identity
+        if not loaded or action != "open":
+            report = await _request("deep_read", 60, digest=digest, action=action,
+                                    cursor=cursor, limit=limit, rvas=rvas)
+        report["timings_ms"].update(timings, queue=round(waited * 1000, 3), startup=round(startup * 1000, 3),
+                                    elapsed=round((time.monotonic() - started) * 1000, 3))
+        report["loaded"] = loaded
+        return report
+
+
+async def deep_close() -> None:
+    """Release the active Deep document without evicting an intervening legacy view."""
+    async with _LOCK:
+        if isinstance(_active, tuple) and _active[0] == "deep":
+            await _stop()
 
 
 async def close() -> None:
