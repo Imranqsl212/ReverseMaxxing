@@ -9,7 +9,8 @@ from __future__ import annotations
 import asyncio
 import threading
 
-from . import deep_calls, deep_catalog as catalog, deep_context as solver
+from . import deep_call_checks, deep_calls, deep_catalog as catalog, deep_context as solver
+from .deep_index import identity
 from .deep_store import member, project
 
 _MAX_ROWS = 4096
@@ -162,6 +163,8 @@ def _snapshot(store, pid, mid, symbol, anchors, selection):
         records = [dict(r) for r in rows]
         if len({r["site"] for r in records}) != len(records):
             return stop("conflicting-observation")
+        if selection:
+            result["revision"] = deep_call_checks.revision(db,pid,mid)
         return result, (owners,records,providers,scope)
 
 
@@ -217,4 +220,6 @@ async def search(store, pid, module, symbol, anchors, selection=None):
         witness["bytes"] = next(r["bytes"] for r in rows if r["site"] == witness["site"])
         witness["binding"] = response["bindings"][witness["symbol"]]
     response["result"] = proof
+    if selection:
+        response["token"] = identity("call-check/1",response)
     return response

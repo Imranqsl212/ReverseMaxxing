@@ -71,6 +71,11 @@ class CallContext(Model):
     selection: ChosenCall | None = None
 
 
+class SaveCallCheck(Model):
+    query: CallContext
+    expected: ModuleID
+
+
 class DeclarationStep(Model):
     module: ModuleID | None = None
     limit: int = Field(default=32, ge=1, le=64, strict=True)
@@ -316,8 +321,7 @@ class Service:
             from . import deep_calls
             return read(deep_calls.page, pid, q, module, cursor, limit)
 
-        @api.post("/deep/{pid}/call-context")
-        async def call_context(pid: ProjectID, item: CallContext, request: Request, response: Response):
+        async def checked_call(pid, item, request, response):
             from . import deep_call_context
             response.headers["Cache-Control"] = "no-store"
             async with self._verifying:
@@ -336,6 +340,37 @@ class Service:
                     if not job.done():
                         job.cancel()
                         await asyncio.gather(job, return_exceptions=True)
+
+        @api.post("/deep/{pid}/call-context")
+        async def call_context(pid: ProjectID, item: CallContext, request: Request, response: Response):
+            return await checked_call(pid, item, request, response)
+
+        @api.post("/deep/{pid}/call-checks")
+        async def save_call_check(pid: ProjectID, item: SaveCallCheck, request: Request, response: Response):
+            from . import deep_call_checks
+            if not item.query.selection or not item.query.anchors:
+                raise HTTPException(422, "Select a call and the additional symbols.")
+            current = await checked_call(pid, item.query, request, response)
+            if await request.is_disconnected():
+                raise HTTPException(409, "Call check stopped.")
+            try:
+                return await asyncio.to_thread(deep_call_checks.save, self.local().store, pid, current, item.expected)
+            except deep_views.Conflict as exc:
+                raise HTTPException(409, str(exc)) from None
+
+        @api.get("/deep/{pid}/call-checks")
+        def call_checks(pid: ProjectID, cursor: str | None = None,
+                        limit: Annotated[int, Field(ge=1, le=40)] = 20):
+            from . import deep_call_checks
+            return read(deep_call_checks.saved, pid, cursor, limit)
+
+        @api.get("/deep/{pid}/call-checks/{qid}")
+        def open_call_check(pid: ProjectID, qid: ModuleID):
+            from . import deep_call_checks
+            try:
+                return read(deep_call_checks.reopen, pid, qid)
+            except deep_views.Conflict as exc:
+                raise HTTPException(409, str(exc)) from None
 
         @api.get("/deep/{pid}/preview")
         async def preview(pid: ProjectID, module: ModuleID, rva: RVA, unwind: bool = False):

@@ -367,6 +367,24 @@ class API(unittest.IsolatedAsyncioTestCase):
             await self.post(path, json=dict(request, **changes), code=422)
         await self.post(path, json=dict(request,module="f"*64), code=404)
 
+    async def test_saved_call_checks_never_trust_client_answers_or_another_project(self):
+        pid = await self.submit()
+        await self.finish(pid)
+        mid = (await self.call(pid + "/modules"))["items"][0]["id"]
+        path = pid + "/call-checks"
+        self.assertEqual(await self.call(path), {"items": [], "next": None})
+        request = dict(module=mid, symbol="paint", anchors=["prepare", "finish"],
+                       selection=dict(owner="0x600", site="0x600", thunk="0x650"))
+        invalid = dict(query=request,expected="f"*64)
+        await self.post(path,json={**invalid,"result":{"status":"supported"}},code=422)
+        await self.post(path,json=invalid,code=409)
+        await self.post(path,json={**invalid,"query":dict(request,selection=None)},code=422)
+        await self.call(path + "/" + "e"*64,code=404)
+        self.assertEqual(await self.call(path), {"items": [], "next": None})
+        report = await self.call(pid + "/report")
+        self.assertEqual(report["call_checks"],[])
+        self.assertFalse(report["call_checks_clipped"])
+
     async def test_operation_observations_preserve_body_and_have_a_local_boundary(self):
         pid = await self.submit()
         await self.finish(pid)

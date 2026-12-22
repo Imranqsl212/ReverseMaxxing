@@ -1,0 +1,112 @@
+# SPDX-License-Identifier: MIT
+"""Local bookmarks for exact static call questions, with shareable name-free receipts."""
+from __future__ import annotations
+
+import json
+
+from . import deep_calls, deep_catalog
+from .deep_index import dump, identity, pack_cursor, stamp, unpack_cursor
+from .deep_store import one, project
+from .deep_views import Conflict
+
+
+def revision(db, pid, module):
+    # A multi-file project can acquire new compatible exports between decoding
+    # and saving. Only the selected image's reference index affects this lookup.
+    declarations = db.execute("""SELECT m.mid,c.status,c.snapshot FROM members m
+        LEFT JOIN catalog_state c ON c.mid=m.mid AND c.profile=?
+        WHERE m.pid=? ORDER BY m.mid""", (deep_catalog.Catalog.profile,pid))
+    inputs = [tuple(r) for r in declarations]
+    stats = db.execute("""SELECT r.snapshot,r.processed,r.status,a.digest,a.sites,a.clipped,a.omitted,a.status
+        FROM catalog_state c JOIN range_state r USING(cid) JOIN api_state a USING(rid)
+        WHERE c.mid=? AND c.profile=? AND r.profile=?""",
+                       (module,deep_catalog.Catalog.profile,deep_calls.PROFILE)).fetchone()
+    return identity("call-check/1", pid, module, inputs, tuple(stats) if stats else None)
+
+
+def _public(answer):
+    # Do not serialize the search terms, literal instructions, labels or a
+    # provider's display name. Include only a path that the service replayed.
+    result = answer["result"]
+    sites = []
+    for row in result["witnesses"]:
+        p = row["provider"]
+        sites.append(dict(owner=row["owner"], site=row["site"], thunk=row["target"], focus=row["focus"],
+                          binding=row["binding"], provider=dict(module=p["module"], rva=p["rva"])))
+    path = [{k: s[k] for k in ("owner","start","end","kind","next")} for s in result["path"]]
+    return dict(scope="selected-static-path", partial=True, status=result["status"], reason=result["reason"],
+                module=answer["module"], digest=answer["digest"], selection=answer["selection"],
+                additional_calls=len(answer["anchors"]), witnesses=sites, path=path,
+                coverage=answer["coverage"], runtime="unknown", global_unique=None)
+
+
+def save(store, pid, answer, expected):
+    # Called only with a fresh, server-computed answer. The client passes a
+    # request and a consistency token, never the evidence to be persisted.
+    if (not expected or answer["project"] != pid or not answer["selection"] or not answer["anchors"]
+            or answer.get("token") != expected):
+        raise Conflict("Check the selected call again before saving.")
+    query = {k: answer[k] for k in ("module","symbol","selection","anchors")}
+    key = identity("selected-call/1",pid,dict(query,anchors=sorted(query["anchors"])))
+    public = _public(answer)
+    with store.db(True) as db:
+        version = revision(db,pid,query["module"])
+        if version != answer["revision"]:
+            raise Conflict("The call inventory changed. Check the selection again.")
+        now = stamp()
+        db.execute("""INSERT INTO call_checks(pid,qid,request,receipt,version,updated)
+            VALUES(?,?,?,?,?,?) ON CONFLICT(pid,qid) DO UPDATE SET request=excluded.request,
+            receipt=excluded.receipt,version=excluded.version,updated=excluded.updated""",
+                   (pid,key,dump(query),dump(public),version,now))
+        db.execute("UPDATE projects SET updated=? WHERE id=?", (now,pid))
+    return dict(id=key,project=pid,token=expected,updated=now,status=public["status"])
+
+
+def saved(db, pid, cursor=None, limit=20, *, public=False):
+    project(db,pid)
+    if type(limit) is not int or not 1 <= limit <= 40:
+        raise ValueError("Choose a page size from 1 to 40.")
+    scope = "saved-calls",pid,public
+    before = unpack_cursor(scope,cursor,1)[0] if cursor else (1 << 63)-1
+    rows = db.execute("""SELECT * FROM call_checks WHERE pid=? AND seq<? ORDER BY seq DESC LIMIT ?""",
+                      (pid,before,limit+1)).fetchall()
+    items, versions = [], {}
+    for row in rows[:limit]:
+        receipt = json.loads(row["receipt"])
+        mid = receipt["module"]
+        if mid not in versions:
+            versions[mid] = revision(db,pid,mid)
+        changed = row["version"] != versions[mid]
+        if public:
+            items.append(dict(receipt, stale=changed))
+        else:
+            items.append(dict(id=row["qid"],project=pid,request=json.loads(row["request"]),
+                              digest=receipt["digest"],status=receipt["status"],updated=row["updated"],stale=changed))
+    next_page = pack_cursor(scope,rows[limit-1]["seq"]) if len(rows) > limit else None
+    return dict(items=items,next=next_page)
+
+
+def reopen(db, pid, qid):
+    """Reacquire one exact site without paging through an entire symbol search."""
+    row = one(db,"SELECT * FROM call_checks WHERE pid=? AND qid=?",pid,qid)
+    query, receipt = json.loads(row["request"]), json.loads(row["receipt"])
+    mid, point = query["module"], query["selection"]
+    info, modules = deep_calls._scope(db,pid,mid)
+    if len(modules) != 1 or modules[0]["sha256"] != receipt["digest"]:
+        raise Conflict("The image for this call is unavailable.")
+    module = modules[0]
+    current = db.execute("""SELECT a.*,b.proof,s.rva AS source FROM catalog_starts s
+        JOIN api_sites a ON a.seq=s.seq AND a.rid=?
+        JOIN api_stubs b ON b.rid=a.rid AND b.thunk=a.thunk
+        WHERE s.cid=? AND s.rva=? AND a.site=? AND b.symbol=? AND a.thunk=?""",
+                         (module["rid"],module["cid"],point["owner"],point["site"],
+                          query["symbol"],point["thunk"])).fetchone()
+    if not current:
+        raise Conflict("This saved call is not present in the current index.")
+    proof = deep_calls._evidence(db,pid,mid,json.loads(current["proof"]))
+    item = {k: current[k] for k in ("source","site","address","bytes","text","origin")}
+    item["import"] = proof
+    item.update(module=mid,module_name=module["name"],digest=module["sha256"])
+    page = dict(info,items=[item],total=1,start=1,next=None,start_cursor=None)
+    return dict(id=qid,project=pid,request=query,digest=receipt["digest"],page=page,
+                stale=revision(db,pid,mid) != row["version"])

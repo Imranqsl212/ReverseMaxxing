@@ -33,7 +33,7 @@ def _public_ref(ref):
 
 
 def report(db, pid):
-    from . import deep_questions
+    from . import deep_call_checks, deep_questions
     summary = deep_views.status(db, pid)
     public = {k: summary[k] for k in ("profile", "status", "phase", "files", "bytes", "modules",
                                        "loaded", "indexed", "linked", "selection", *deep_views.FIELDS)}
@@ -63,6 +63,10 @@ def report(db, pid):
                      "alternatives": len(row["candidates"]), "clipped": row["truncated"]})
     checks = deep_questions.saved(db, pid, limit=20, public=True)
     result.update(questions=checks["items"], questions_clipped=bool(checks["next"]))
+    paths = deep_call_checks.saved(db, pid, limit=20, public=True)
+    result.update(call_checks=paths["items"], call_checks_clipped=bool(paths["next"]))
+    if len(dump(result).encode()) > MAX_MANIFEST:
+        result.update(call_checks=[], call_checks_clipped=bool(paths["items"]))
     if len(dump(result).encode()) > MAX_MANIFEST:
         result.update(questions=[], questions_clipped=bool(checks["items"]))
     if len(dump(result).encode()) > MAX_MANIFEST:
@@ -188,8 +192,9 @@ def _match(db, pid, other, fn, support=None, details=False):
         row["evidence_keys"] = ["binding-role"]
         row["evidence"].append("Both builds link the import thunk to the declared export. The selected roles agree.")
     if before["module"] == after["module"]:
+        from .deep_page_hints import LOCAL_EVIDENCE
         left, right = (_targets(db, arm, before) for arm in (pid, other))
-        row["evidence"] = ["The same module content, analysis profile and offset are present in both builds."]
+        row["evidence"] = [LOCAL_EVIDENCE]
         if left != right or len(left) > 256:
             row.update(status="review", conflicts=["External bindings differ or the local review is incomplete."])
         elif not project(db, pid)["linked"] or not project(db, other)["linked"]:
@@ -246,5 +251,7 @@ def comparison(db, pid, other, module=None, rva=None, support=None, cursor=None,
     rows = db.execute("""SELECT f.* FROM members s JOIN functions f USING(mid)
                WHERE s.pid=? AND f.fid>? AND f.fid<=? ORDER BY f.fid LIMIT ?""",
                       (pid, last, high, limit+1)).fetchall()
-    return {"projects": projects, "items": [_match(db, pid, other, r) for r in rows[:limit]],
+    from .deep_page_hints import decorate
+    page = {"projects": projects, "items": [_match(db, pid, other, r) for r in rows[:limit]],
             "next": pack_cursor(context, high, rows[limit-1]["fid"]) if len(rows) > limit else None}
+    return decorate(db, pid, other, support, page)

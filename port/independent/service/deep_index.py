@@ -129,6 +129,12 @@ CREATE TABLE IF NOT EXISTS questions(
     updated INTEGER NOT NULL, UNIQUE(pid,qid)
 );
 CREATE INDEX IF NOT EXISTS saved_questions ON questions(pid,seq);
+CREATE TABLE IF NOT EXISTS call_checks(
+    seq INTEGER PRIMARY KEY, pid TEXT NOT NULL REFERENCES projects(id), qid TEXT NOT NULL,
+    request TEXT NOT NULL, receipt TEXT NOT NULL, version TEXT NOT NULL,
+    updated INTEGER NOT NULL, UNIQUE(pid,qid)
+);
+CREATE INDEX IF NOT EXISTS saved_calls ON call_checks(pid,seq);
 """
 
 

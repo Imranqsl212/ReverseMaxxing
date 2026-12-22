@@ -1,11 +1,13 @@
 # SPDX-License-Identifier: MIT
 """Service-adapter checks with inert loader tables and a decoded fixture."""
 import asyncio
+import json
 import unittest
 from unittest.mock import patch
 
 import test_deep_calls as fixture
-from service import deep_call_context as context, deep_catalog, deep_store
+from service import deep_call_context as context, deep_call_checks as checks, deep_catalog, deep_reports, deep_store
+from service.deep_views import Conflict
 
 
 class CallContext(unittest.TestCase):
@@ -108,3 +110,45 @@ class CallContext(unittest.TestCase):
         self.assertEqual(self.search(pid,mid,[])["result"]["reason"],"select-anchors")
         with self.store.db() as db:
             self.assertEqual(db.execute("SELECT count(*) FROM api_sites").fetchone()[0],1)
+
+    def test_saved_check_reopens_in_its_own_project_and_shares_only_offsets(self):
+        pid, mid, _, digest = self.setup_image()
+        other, _ = self.ingest(False)
+        with patch.object(deep_catalog,"preview",return_value=self.preview(mid,digest)):
+            a = self.search(pid,mid,["private_drawing","finish"])
+            b = self.search(pid,mid,["finish","private_drawing"])
+            c = self.search(pid,mid,["finish","prepare"])
+        self.assertEqual(a["result"]["reason"],"missing-anchor")
+        with self.assertRaises(Conflict):
+            checks.save(self.store,pid,b,a["token"])
+        with self.assertRaises(Conflict):
+            checks.save(self.store,other,a,a["token"])
+        first = checks.save(self.store,pid,a,a["token"])
+        self.assertEqual(first["id"],checks.save(self.store,pid,b,b["token"])["id"])
+        second = checks.save(self.store,pid,c,c["token"])
+        self.assertNotEqual(second["id"],first["id"])
+        with self.store.db() as db:
+            page = checks.saved(db,pid,limit=1)
+            self.assertEqual(page["items"][0]["id"],second["id"])
+            self.assertEqual(checks.saved(db,pid,page["next"])["items"][0]["id"],first["id"])
+            self.assertEqual(checks.saved(db,other)["items"],[])
+            with self.assertRaises(KeyError):
+                checks.reopen(db,other,first["id"])
+            with self.assertRaises(ValueError):
+                checks.saved(db,other,page["next"])
+            item = checks.reopen(db,pid,first["id"])
+            self.assertEqual(item["page"]["items"][0]["digest"],digest)
+            self.assertEqual(item["request"]["anchors"],b["anchors"])
+            self.assertFalse(item["stale"])
+            public = deep_reports.report(db,pid)["call_checks"]
+            self.assertEqual(len(public),2)
+            self.assertEqual(public[1]["selection"],self.selection)
+            for value in ("paint_width","private_drawing","finish","e8 4b","app.so",pid,"paint.so"):
+                self.assertNotIn(value,json.dumps(public))
+        with self.store.db(True) as db:
+            db.execute("UPDATE api_state SET omitted=omitted+1")
+        with self.assertRaises(Conflict):
+            checks.save(self.store,pid,a,a["token"])
+        with self.store.db() as db:
+            self.assertTrue(checks.reopen(db,pid,first["id"])["stale"])
+            self.assertTrue(all(r["stale"] for r in checks.saved(db,pid,public=True)["items"]))
