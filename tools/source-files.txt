@@ -68,6 +68,7 @@ docs/REVIEWS.md
 docs/STUDIO-NEXT.md
 docs/TESTING.md
 docs/THIRD-PARTY.md
+docs/adding-a-format.md
 docs/deep-index.md
 docs/demo/index.html
 docs/media/architecture.png
@@ -422,6 +423,7 @@ tests/test_sections.py
 tests/test_source_inventory.py
 tests/test_source_map.py
 tests/test_text_search.py
+tests/test_tint_header.py
 tests/test_type_info.py
 tests/test_windows_archive.py
 tests/test_workspace.py

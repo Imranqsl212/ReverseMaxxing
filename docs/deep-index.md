@@ -82,6 +82,8 @@ Use `compare?other=…` for a page. Supply both `module` and `rva` for a specifi
 - Empty files, resources, scripts, managed files and containers can remain inventory entries. A prefix often suffices. Managed PE detection can require a transfer. Archives stay packed. Rejected native images appear as `unsupported` with a reason.
 - For HTTP intake, send `name`, `files` (objects with `path` and `size`), optional `base` and `memory` to `POST /api/deep`. For each nonempty file send binary blocks to `chunks/{index}?offset=…` with a zero-based file index. Start at byte zero with at least the smaller of 4,096 bytes and the file size. Respect the returned `chunk` limit of 4 MiB, then follow `offset` until `done`. Call `start` once every transfer has finished.
 
+To try a new inventory label, follow the [file format exercise](adding-a-format.md). The tests use a fictional color header. The supported native formats stay the same.
+
 ## Progress and recovery
 
 | Status | Meaning and next action |

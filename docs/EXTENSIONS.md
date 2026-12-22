@@ -45,6 +45,8 @@ Extensions are declarative. Studio has no code-loading hook for a manifest. It u
 
 The list can hold eight definitions and must stay below 8,192 UTF-8 bytes of compact JSON. Leave one spare byte per enabled report because `false` is longer than `true`. If the switch cannot be saved at this limit, the report stays enabled. Export a definition, verify your copy and remove it from the list to free space.
 
+To recognize a new kind of file in Deep Analysis, try the [source-level format exercise](adding-a-format.md). Report definitions use an existing comparison.
+
 ### Recover local reports
 
 If storage is temporarily unavailable, restore access and choose **Reload list**. A failed read leaves the saved list untouched. Before writing an edit, Studio checks whether another window already changed the stored text. If so, it shows the current list. Review it and repeat the edit if needed. This check does not lock concurrent windows.
@@ -108,6 +110,8 @@ Manifest arrays must have an entry at every index. Labels are distinct after tri
 2. Раскройте сведения о файлах, чтобы сверить SHA-256 и размеры. Вкладки показывают секции, именованные функции, импорты и экспорты. Выберите тип изменения или найдите запись по имени. Раскройте строку для просмотра значений обеих сборок.
 3. В **Расширениях** нажмите **Добавить пример** либо загрузите [файл JSON](../examples/build-health.json). Проверьте метрики и включите импортированный отчёт. Его можно отключить, сохранить отдельно и удалить. Расширения описывают вычисления над текущим сравнением и не запускают сторонний код.
 4. **Сохранить сравнение** выгружает все записи, даже скрытые фильтром. Перед передачей проверьте имена, хеши и сигнатуры. Исходных байтов, заметок и переписки в отчёте нет. **Сохранить результаты** записывает метрики, определение расширения и хеши двух файлов.
+
+[Учебный пример на Python](adding-a-format.md) показывает, как распознать новый тип файла в описи Deep Analysis. JSON-отчёт работает с уже готовым сравнением сборок.
 
 ### Как перенести отчёт
 
