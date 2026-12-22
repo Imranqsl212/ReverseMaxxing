@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: MIT
+// A closed, bilingual vocabulary for choosing substrings of import names.
+// Terms are general words. This file has no programs, addresses or rules for
+// establishing a relationship. Every search term is shown before submission.
+const parts=line=>Object.freeze(line.split(' '))
+function word(kind,en,ru,terms,english,russian){
+  const group=parts(terms)
+  return Object.freeze({id:group[0],kind,label:Object.freeze([en,ru]),group,
+    forms:parts(english+' '+russian)})
+}
+
+export const actionWords=Object.freeze([
+  word('verb','Export','Экспорт','export write save','export exports exporting exported','экспорт экспорта экспорте экспортировать экспортирует экспортируем'),
+  word('verb','Save','Сохранение','save write export store','save saves saved saving store stores','сохранить сохранять сохраняет сохранение сохранения'),
+  word('verb','Write','Запись','write save store','write writes writing written','запись записи писать пишет записать записывает'),
+  word('verb','Open','Открытие','open load','open opens opening opened','открыть открывает открыться открытие открытия'),
+  word('verb','Load','Загрузка','load import read','load loads loading loaded import imports importing','загрузка загрузки загрузить загружает импорт импорта импортировать'),
+  word('verb','Read','Чтение','read load get','read reads reading','чтение чтения читать читает прочитать считывает'),
+  word('verb','Print','Печать','print spool','print prints printing','печать печати печатать напечатать печатает'),
+  word('verb','Draw','Рисование','draw render paint','draw draws drawing paint paints painting render renders rendering','рисование рисования рисовать рисует нарисовать отрисовка отрисовки отрисовать отрисовывает рендер'),
+  word('verb','Update','Обновление','update refresh redraw','update updates updating refresh refreshes redraw','обновить обновляет обновление обновления обновлять перерисовать'),
+  word('verb','Calculate','Расчёт','compute calc measure','calculate computes compute measures measure calculating calculation','расчет расчета расчету вычислить вычисление считает рассчитать измерить'),
+  word('verb','Convert','Преобразование','convert transform','convert converting conversion transform transforms','преобразование преобразования преобразует преобразовать конвертация конвертировать'),
+  word('verb','Create','Создание','create new make','create creates creating created make makes new','создать создает создавать создание создания новый новая новое'),
+  word('verb','Begin','Начало','begin start init','begin begins start starting starts initialize init','начало начинает запуск начать запускает запустить'),
+  word('verb','Finish','Завершение','end finish flush','end ends ending finish finishes flush','конец конца завершить завершение завершает закончить'),
+  word('verb','Close','Закрытие','close release destroy','close closes closing closed release destroy','закрыть закрывает закрытие закрытия'),
+  word('verb','Copy','Копирование','copy duplicate','copy copies copying duplicate','копия копирование копирования скопировать копирует'),
+  word('verb','Paste','Вставка','paste insert','paste pastes insert inserting','вставка вставить вставляет'),
+  word('verb','Select','Выбор','select choose pick','select selects selection choose pick','выбор выбрать выбирает выделение выделить'),
+  word('verb','Search','Поиск','search find lookup','search searches searching find finds lookup','поиск поискать найти ищет'),
+  word('verb','Scale','Масштаб','scale zoom resize','scale scaling zoom zooming reshape','масштаб масштабирование масштабирует увеличить уменьшить'),
+  word('verb','Rotate','Поворот','rotate rotation','rotate rotates rotating rotation','поворот поворота повернуть вращать вращение'),
+  word('verb','Move','Перемещение','move position','move moves moving reposition','перемещение переместить перемещает движение'),
+  word('verb','Play','Воспроизведение','play playback','play plays playback playing','воспроизведение проиграть воспроизводит'),
+  word('verb','Pause','Пауза','pause stop','pause paused stop stops','пауза паузу приостановить остановить'),
+  word('verb','Undo','Отмена','undo cancel','undo cancel cancelling','отменить отмена'),
+  word('verb','Compress','Сжатие','compress encode','compress compressed compression encode encoding','сжатие сжать сжимает кодирует кодирование'),
+  word('verb','Decode','Декодирование','decode decompress','decode decoding decompress decompression','декодирование декодировать распаковка распаковать'),
+  word('noun','Image','Изображение','image picture photo','image images picture pictures photo photos','изображение изображения изображений изображением картинка картинку картинки рисунок рисунка фото фотографию'),
+  word('noun','Window','Окно','window screen display','window windows','окно окна окне окну окон окном'),
+  word('noun','Screen','Экран','screen display window','screen screens display monitor','экран экрана экране экрану экраном монитор монитора дисплей дисплея'),
+  word('noun','Frame','Кадр','frame','frame frames','кадр кадра кадре кадров кадры'),
+  word('noun','Text','Текст','text string glyph','text strings string glyph glyphs','текст текста надпись надписи'),
+  word('noun','Font','Шрифт','font typeface','font fonts typeface','шрифт шрифта шрифты'),
+  word('noun','Layer','Слой','layer plane','layer layers','слой слоя слоев слои'),
+  word('noun','Document','Документ','document doc','document documents','документ документа документов'),
+  word('noun','File','Файл','file','file files','файл файла файле файлы файлов'),
+  word('noun','Folder','Папка','folder directory dir','folder folders directory directories','папка папку папки каталог каталога'),
+  word('noun','Page','Страница','page sheet','page pages sheet sheets','страница страницу страницы лист листа'),
+  word('noun','Row','Строка','row line','row rows line lines','строка строки строку строк строках ряд ряда ряды'),
+  word('noun','Column','Столбец','column col','column columns','столбец столбца столбцы колонка'),
+  word('noun','Table','Таблица','table grid','table tables grid','таблица таблицу таблицы сетка сетки'),
+  word('noun','Thumbnail','Миниатюра','thumbnail thumb preview','thumbnail thumbnails preview','миниатюра миниатюру миниатюры превью'),
+  word('noun','Video','Видео','video movie','video movie','видео ролик ролика'),
+  word('noun','Sound','Звук','sound audio','sound audio music','звук звука музыку музыка аудио'),
+  word('noun','Buffer','Буфер','buffer','buffer buffers','буфер буфера буфере'),
+  word('noun','Menu','Меню','menu','menu menus','меню'),
+  word('noun','Dialog','Диалог','dialog prompt','dialog dialogs prompt','диалог диалога'),
+  word('noun','Input','Ввод','input key mouse','input keyboard mouse keys key','ввод ввода клавиатура клавиатуры мышь мыши'),
+  word('feature','Size','Размер','size resolution dimension','size sizes resize resizing resolution dimensions width height','размер размеры размера размеров размеру разрешение разрешения ширина ширину ширины высота высоту высоты'),
+  word('feature','Color','Цвет','color colour','color colors colour colours','цвет цвета цветов цветом'),
+  word('feature','Format','Формат','format','format formats','формат формата формате'),
+  word('feature','Layout','Расположение','layout position','layout position positions','расположение расположения разметка разметки позиция положение'),
+  word('feature','Full screen','Полный экран','fullscreen full','fullscreen full','полноэкранный полноэкранного полноэкранном полный полного'),
+  word('feature','Mode','Режим','mode','mode modes','режим режиме режима'),
+  word('feature','Settings','Параметры','option setting config','settings configuration options parameter parameters','параметры параметров параметр настройка настройки настроек'),
+  word('general','Change','Изменение','change resize set','change changes changing adjust modify','изменить изменяет измениться изменения изменение меняет менять смена смены сменить поменять'),
+  word('general','Get','Получение','get fetch query','get gets fetch obtain','получить получение получает'),
+  word('general','Set','Установка','set apply','set setting sets apply','установить установка устанавливает задать задает'),
+  word('general','Switch','Переключение','switch toggle set','switch switching toggle toggles','переключить переключение переключения переключает'),
+  word('general','Show','Показ','show display present','show shows showing present','показ показать показывает отображение отображает')
+])

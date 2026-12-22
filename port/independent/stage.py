@@ -71,6 +71,7 @@ def web(dest, *, build=None):
                  "review-panel.js", "review-model.js",
                  "deep.js", "deep-model.js", "deep-inspector.js", "deep-questions.js", "deep-labels.js", "deep-classes.js", "deep.css",
                  "deep-call-context.js", "deep-call-checks.js",
+                 "deep-action-words.js", "deep-action-search.js", "deep-action-picker.js",
                  "deep-operations.js", "deep-arguments.js", "deep-place.js", "deep-declarations.js", "deep-frame-route.js",
                  "deep-references.js", "deep-calculations.js", "deep-switches.js", "deep-fragment.js",
                  "playground-lab.js", "playground-lab.css", "review.js", "reading.js",

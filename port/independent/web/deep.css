@@ -692,3 +692,39 @@
   .dpa-context-filter{grid-template-columns:minmax(0,1fr)}
   .dpa-context-result ol{padding-inline-start:18px}
 }
+
+/* Action search keeps wording, candidate sites and checked paths distinct. */
+.dpa-action,.dpa-action-options,.dpa-action-pick{
+  display:grid;grid-template-columns:minmax(0,1fr);gap:10px;align-content:start
+}
+.dpa-action :is(button,small,code,strong){white-space:normal;overflow-wrap:anywhere}
+.dpa-action :is(ul,ol):not([role=listbox]){margin:0;padding-inline-start:20px}
+.dpa-action-terms,.dpa-action-name{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px}
+.dpa-action-terms{gap:7px}
+.dpa-action-terms button,.dpa-action-sites button{
+  display:grid;grid-template-columns:12px minmax(0,1fr);gap:1px 9px;align-items:center;justify-items:start;
+  background:transparent;font-weight:400
+}
+.dpa-action-terms button::before,.dpa-action-sites button::before{
+  content:'';grid-row:1/3;width:10px;height:10px;border:1px solid var(--muted);border-radius:3px
+}
+.dpa-action :is(.dpa-action-terms,.dpa-action-sites) button[aria-pressed=true]{
+  background:var(--selected);color:var(--accent);border-color:var(--accent)
+}
+.dpa-action :is(.dpa-action-terms,.dpa-action-sites) button[aria-pressed=true]::before{
+  width:5px;height:10px;transform:rotate(45deg);border-width:0 2px 2px 0;border-radius:0;border-color:currentColor
+}
+.dpa-action-terms button strong{font-weight:570}
+.dpa-action-sites{display:grid;gap:4px;max-height:min(36vh,300px);overflow:auto;overscroll-behavior:contain}
+.dpa-action-sites button{width:100%;border-color:transparent;text-align:start}
+.dpa-action-sites button:not(:disabled):hover{background:var(--selected)}
+.dpa-action-pick{padding-block:10px;border-top:1px solid var(--line)}
+.dpa-action-pick>button{justify-self:start}
+.dpa-action-pick .dpa-context{padding:0}
+.dpa-action-pick code,.dpa-action-sites code{font-size:13px;color:var(--accent)}
+.dpa-action-name small{color:var(--secondary);font-weight:400}
+.dpa-action [data-action-focus]{scroll-margin-block:12px}
+@container dpa-reader (width < 520px){
+  .dpa-action-terms button{flex:1 1 120px}
+  .dpa-action .dpa-action-sites button{padding-inline:5px}
+}

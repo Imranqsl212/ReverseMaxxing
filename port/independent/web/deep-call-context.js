@@ -319,7 +319,7 @@ export function createCallContext(React,{api,t,button,tag,number}){
           t('Fingerprint','Отпечаток'),' ',h('code',null,frame.fingerprint)))))
   }
 
-  function Check({scope,active,activate,context,capture,catalog,renderSave}){
+  function Check({scope,active,activate,context,capture,catalog,renderSave,prepared,guide}){
     const {path,module,module_name}=scope
     const host=useRef(),toggle=useRef(),input=useRef(),pending=useRef(null)
     const panelId='dpa-context-'+module+'-'+scope.selection.site
@@ -327,12 +327,22 @@ export function createCallContext(React,{api,t,button,tag,number}){
     const empty={expanded:false,anchors:[],draft:'',index:-1,exported:false}
     const [state,set]=useState(()=>{
       const earlier=active?contextReturn(scope,context):[]
-      return earlier.length?{...empty,expanded:true,anchors:earlier,restored:true}:empty
+      if(earlier.length)return {...empty,expanded:true,anchors:earlier,restored:true}
+      if(!active||!prepared)return empty
+      // The action picker may have requested suggestions already. Check their
+      // scope again here and start with no names selected and no path claim.
+      try{
+        const first=contextAnswer(scope,[],prepared)
+        return first.data.result.reason==='select-anchors'?{...empty,expanded:true,options:first.data}:
+          {...empty,expanded:true,answer:first}
+      }catch{return {...empty,expanded:true,error:'identity'}}
     })
     const {anchors,draft,index,exported,answer,error,stopped,restored,options,loading}=state
     const expanded=active&&state.expanded
     const editing=!!(options&&!loading&&!answer&&!error&&!stopped)
-    const choices=options?.options||[]
+    const source=options?.options||[]
+    const tips=guide?.(source)
+    const choices=tips?[...source].sort((a,b)=>tips.get(a.symbol).rank-tips.get(b.symbol).rank):source
     const {items,problem,manual}=contextChoices(scope,exported?choices.filter(o=>o.exported):choices,anchors,draft)
     const current=items[index]
     const addable=anchors.length<6&&(!!current||!!draft&&!problem)
@@ -498,7 +508,8 @@ export function createCallContext(React,{api,t,button,tag,number}){
             ...items.map((item,i)=>h('li',marker('option',{key:item.symbol,id:listId+'-'+i,role:'option',
               'aria-selected':i===index,'aria-disabled':anchors.length===6,'data-symbol':item.symbol,
               onMouseDown:e=>e.preventDefault(),onClick:()=>choose(item.symbol)}),
-              h('code',null,item.symbol),
+              tips?.get(item.symbol)?.label?h('span',{className:'dpa-action-name'},
+                h('code',null,item.symbol),h('small',null,tips.get(item.symbol).label)):h('code',null,item.symbol),
               h('small',null,item.exported?t('Name in exports','Имя в экспортах'):t('Import','Импорт'))))),
           h('small',null,t('Suggestions do not establish a path. You can also enter a name missing from this list.',
             'Подсказки не подтверждают общий путь. Можно ввести имя, которого нет в списке.')),

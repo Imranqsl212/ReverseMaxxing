@@ -241,6 +241,9 @@ port/independent/web/arithmetic.js
 port/independent/web/boot.js
 port/independent/web/debug.css
 port/independent/web/debug.js
+port/independent/web/deep-action-picker.js
+port/independent/web/deep-action-search.js
+port/independent/web/deep-action-words.js
 port/independent/web/deep-arguments.js
 port/independent/web/deep-calculations.js
 port/independent/web/deep-call-checks.js
@@ -432,6 +435,8 @@ tools/capture-demo.cjs
 tools/check-lessons.mjs
 tools/claims.test.mjs
 tools/compare-function.test.mjs
+tools/deep-action-picker.test.mjs
+tools/deep-action-search.test.mjs
 tools/deep-arguments.test.mjs
 tools/deep-call-context.test.mjs
 tools/deep-declarations.test.mjs

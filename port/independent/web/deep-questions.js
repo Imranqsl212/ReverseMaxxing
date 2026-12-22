@@ -5,9 +5,11 @@ import {targetOf,sameTarget,queryURL,canonicalRva,post,symbolNames,siteAddress,l
 import {createLabels} from './deep-labels.js'
 import {createCallContext} from './deep-call-context.js'
 import {createCallChecks} from './deep-call-checks.js'
+import {createActionPicker} from './deep-action-picker.js'
 
 const kinds=['path','return','rounding','field']
 const titles={
+  action:['By action','По действию'],
   path:['Static path','Статический путь'],return:['Result','Результат'],
   rounding:['Rounding','Округление'],field:['Fields','Поля'],api:['API calls','Вызовы API'],
   labels:['Find exact label','Найти точную метку']
@@ -206,6 +208,7 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
   const CallContext=createCallContext(React,{api,t,button,tag,number})
   const {Save,Checks,Reopen}=createCallChecks(React,{api,t,button,tag,Failure,busy,unsaved,notify,useRead,CallContext,callRows})
   const Labels=createLabels(React,{api,t,button,tag,number,Modes})
+  const ActionPicker=createActionPicker(React,{api,t,button,tag,number,status,Failure,Modes,callRows,CallContext,previewText})
   const scopeFor=view=>view.module?{id:view.module,name:view.moduleName}:
     view.selected?{id:view.selected.module}:view.catalog
 
@@ -337,11 +340,11 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
 
   function Modes({kind,select}){
     return h('div',{className:'dpa-tabs',role:'group','aria-label':t('Question type','Тип вопроса')},
-      ...[...kinds,'api','labels'].map(key=>button(title(key),()=>select(key),
+      ...['action',...kinds,'api','labels'].map(key=>button(title(key),()=>select(key),
         tag('ask-'+key,{key,'aria-pressed':kind===key}))))
   }
 
-  function Form({draft,setDraft,current,execute,input,saving,browse,labels,anchors}){
+  function Form({draft,setDraft,current,execute,input,saving,browse,labels,anchors,action}){
     const {problem,request}=questionInput(draft)
     const change=patch=>setDraft({...draft,...patch})
     const choice=location=>{
@@ -358,7 +361,8 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
       e.preventDefault()
       if(request&&!saving)execute(request)
     }},
-      h(Modes,{kind:draft.kind,select:kind=>kind==='api'?browse(draft.query):kind==='labels'?labels():change({kind})}),
+      h(Modes,{kind:draft.kind,select:kind=>kind==='action'?action(draft.query):
+        kind==='api'?browse(draft.query):kind==='labels'?labels():change({kind})}),
       h('label',null,t(...prompts[draft.kind]),
         h('input',tag('question-query',{type:'search',ref:input,maxLength:500,spellCheck:false,
           placeholder:draft.start?t('Optional label for this question','Подпись для вопроса, если нужна'):
@@ -410,7 +414,7 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
         h(ImportDetails,{info})))
   }
 
-  function ApiCalls({lookup,path,view,working,go,catalog,visit,onSave}){
+  function ApiCalls({lookup,path,view,working,go,catalog,visit,onSave,action}){
     const {scope,query,trail}=lookup
     const [draft,type]=useState(query)
     const [focus,aim]=useState(lookup.focus)
@@ -471,7 +475,8 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
         if(!invalid)open(draft)
       }},
         h(Modes,{kind:'api',select:kind=>{
-          if(kind==='labels')go({question:{labels:true}})
+          if(kind==='action')action(draft)
+          else if(kind==='labels')go({question:{labels:true}})
           else if(kind!=='api')go({question:{draft:{kind,query:draft}}})
         }}),
         h('p',{className:'dpa-dim'},t('Search imported calls in ELF x86-64 images while the function analysis runs.',
@@ -535,6 +540,8 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
     const initial=session?.draft||request
     const signature=JSON.stringify(request)
     const input=useRef(null),mounted=useRef(false)
+    const actionSeed=useRef('')
+    const action=query=>{actionSeed.current=query;go({question:{action:{}}})}
     const [draft,setDraft]=useState(()=>questionDraft(initial))
     const [open,expand]=useState(false)
     const [saved,update]=useState({})
@@ -588,15 +595,22 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
         h(Saved,{path,revision:revision+':'+library,choose,anchors})),
       session?.check?h(Reopen,{key:path+':'+session.check,path,id:session.check,expected:session.expected,returned:lookup?.context,
         catalog,renderSave:onSave,leave:()=>go({question:{lookup:callLookup('')}})}):
+      session?.action?h(ActionPicker,{key:path+':'+(session.action.cursor||''),path,scopeOption:scopeFor(view),
+        initial:actionSeed.current,saved:session.action,returned:lookup?.context,catalog,onSave,select:kind=>{
+          if(kind==='labels')go({question:{labels:true}})
+          else if(kind==='api')go({question:{lookup:callLookup('')}})
+          else if(kinds.includes(kind))go({question:{draft:{kind}}})
+        }}):
       session?.labels?h(Labels,{key:path+':'+(scopeFor(view)?.id||''),path,scopeOption:scopeFor(view),modules,catalog,
         select:kind=>{
-          if(kind==='api')go({question:{lookup:callLookup('')}})
+          if(kind==='action')action('')
+          else if(kind==='api')go({question:{lookup:callLookup('')}})
           else if(kind!=='labels')go({question:{draft:{kind}}})
         }}):
-      lookup?h(ApiCalls,{lookup,path,go,visit,catalog,working,view,onSave}):h(Fragment,null,
+      lookup?h(ApiCalls,{lookup,path,go,visit,catalog,working,view,onSave,action}):h(Fragment,null,
       !answer.data&&h('p',{className:'dpa-dim'},t('Search the local index and inspect the available evidence. A saved question stays in this project and runs again when reopened.',
         'Поиск работает по локальному индексу. Сохранённый вопрос останется в этом проекте. При повторном открытии Studio проверит его заново.')),
-      h(Form,{draft,setDraft,current:view.selected,execute:choose,input,saving:!!active.saving,anchors,
+      h(Form,{draft,setDraft,current:view.selected,execute:choose,input,saving:!!active.saving,anchors,action,
         browse:query=>go({question:{lookup:callLookup(query)}}),labels:()=>go({question:{labels:true}})}),
       answer.loading&&h('div',{className:'dpa-head'},busy(),
         button(t('Stop','Остановить'),answer.cancel,tag('cancel-question'))),
