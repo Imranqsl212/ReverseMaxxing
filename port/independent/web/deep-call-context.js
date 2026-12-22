@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Check exact import names on one bounded static path. Suggestions are names
 // only. An example site in the picker may differ from the site on that path.
+import {queryURL} from './deep-model.js'
+import {createScaleGroup,pathCalculations} from './deep-calculations.js'
 const id=value=>typeof value==='string'&&/^[0-9a-f]{64}$/.test(value)
 const address=value=>typeof value==='string'&&/^0x(?:0|[1-9a-f][0-9a-f]{0,15})$/.test(value)
 const symbol=value=>typeof value==='string'&&/^[a-zA-Z0-9_$][a-zA-Z0-9_.$+@~-]{0,159}$/.test(value)
@@ -224,8 +226,9 @@ const countLabels={
   omitted:['Omitted declarations','Пропущенные объявления'],clipped:['Omitted sites','Неучтённые места вызова']
 }
 
-export function createCallContext(React,{api,t,button,tag,number}){
+export function createCallContext(React,{api,t,button,tag,number,status}){
   const {createElement:h,Fragment,useState,useRef,useLayoutEffect}=React
+  const ScaleGroup=createScaleGroup(React,{t,button,tag,number,status})
   const marker=(name,props)=>tag('context-'+name,props)
   const show=element=>{
     element?.focus({preventScroll:true})
@@ -290,7 +293,31 @@ export function createCallContext(React,{api,t,button,tag,number}){
         'data-rva':p.rva,'data-binding':binding,'aria-label':symbol+' · '+title})))
   }
 
-  function Result({answer,visit,openExport}){
+  function ScaleCheck({value,inspect,cancel,visit}){
+    const state=value?.state,reading=state==='loading'
+    const note=state==='found'?t(
+      'These instructions scale a stack value and truncate toward zero before the call. The input and rounding mode at runtime are unknown.',
+      'Здесь значение из стека умножают на коэффициент и перед вызовом отбрасывают дробную часть к нулю. Вход и режим округления при выполнении неизвестны.'):
+      state==='loading'?t('Rechecking instructions…','Повторная сверка инструкций…'):
+      state==='stopped'?t('Calculation check stopped.','Сверка расчётов остановлена.'):
+      state==='error'?t('The listing could not be verified against this path. Check the path again.',
+        'Не удалось сверить листинг с этим путём. Повторите проверку пути.'):
+      state==='empty'?t('No matching scale and truncation sequence was verified at these calls. Other calculations may exist.',
+        'У выбранных вызовов не подтверждена цепочка умножения с усечением. Другие расчёты возможны.'):
+      t('Check for a stack value multiplied by a float32 constant before a selected call.',
+        'Проверьте, умножается ли значение из стека на константу float32 перед выбранным вызовом.')
+    return h('div',{className:'dpa-calculations'},
+      h('div',{className:'dpa-actions'},
+        button(reading?t('Cancel check','Отменить проверку'):t('Check argument calculations','Проверить расчёт аргументов'),
+          reading?cancel:inspect,marker(reading?'scale-cancel':'check-scale',{className:'dpa-link'}))),
+      h('small',marker('scale-state',{role:'status','data-status':state||'idle','aria-live':'polite'}),note),
+      ...(value?.groups||[]).map(group=>h(ScaleGroup,{key:group.owner+':'+group.key,group,
+        jump:site=>visit(group.owner,site)})),
+      state==='found'&&h('small',null,t('This local check is separate from the saved path. Repeat it after reopening.',
+        'Расчёт не входит в сохранённый путь. После открытия выполните проверку снова.')))
+  }
+
+  function Result({answer,visit,openExport,scale,inspect,cancel}){
     const {data,links}=answer
     const {result,inventory,verified}=data
     const supported=result.status==='supported'
@@ -311,6 +338,7 @@ export function createCallContext(React,{api,t,button,tag,number}){
           'Путь показывает порядок вызовов. Какие значения аргументов передаются между вызовами, пока неизвестно.')),
       h('small',{className:'dpa-warn'},t('Branch feasibility, returns from calls and the library loaded at runtime are unknown.',
         'Неизвестно, выполнимы ли условия ветвей, вернут ли вызовы управление и какая библиотека загрузится.')),
+      supported&&h(ScaleCheck,{value:scale,inspect,cancel,visit}),
       h(Coverage,{data}),
       supported&&h(Steps,{path:result.path,visit}),
       h('details',null,h('summary',null,t('Sources and limits','Источники и ограничения')),
@@ -377,7 +405,36 @@ export function createCallContext(React,{api,t,button,tag,number}){
       set({...state,loading:null,stopped:true})
     }
     function edit(patch={}){
-      set({...state,answer:null,error:null,stopped:false,restored:false,index:-1,...patch})
+      abort()
+      set({...state,answer:null,scale:null,error:null,stopped:false,restored:false,index:-1,...patch})
+    }
+    function cancelScale(){
+      abort()
+      set({...state,scale:{state:'stopped'}})
+    }
+    async function inspect(){
+      if(pending.current||answer?.data.result.status!=='supported')return
+      const controller=new AbortController()
+      pending.current=controller
+      set({...state,scale:{state:'loading'}})
+      try{
+        const {data}=answer
+        const owners=new Set(data.result.witnesses.map(w=>w.owner))
+        requireValue(owners.size>0&&owners.size<=2)
+        const groups=[]
+        for(const owner of owners){
+          const preview=await api(queryURL(path+'/preview',{module,rva:owner,unwind:true}),{signal:controller.signal})
+          if(pending.current!==controller)return
+          groups.push(...pathCalculations(data,owner,preview))
+        }
+        const order=data.result.witnesses.map(w=>w.site)
+        groups.sort((a,b)=>order.indexOf(a.via.site)-order.indexOf(b.via.site))
+        set({...state,scale:{state:groups.length?'found':'empty',groups}})
+      }catch{
+        if(pending.current===controller)set({...state,scale:{state:'error'}})
+      }finally{
+        if(pending.current===controller)pending.current=null
+      }
     }
     function choose(name){
       if(!symbol(name)||anchors.length>=6||name===scope.symbol||anchors.includes(name))return
@@ -431,6 +488,7 @@ export function createCallContext(React,{api,t,button,tag,number}){
       if(e.key==='Escape'){
         e.preventDefault()
         if(loading)stop()
+        else if(state.scale?.state==='loading')cancelScale()
         else if(editing&&draft){edit({draft:''});show(input.current)}
         else close()
         return
@@ -523,9 +581,10 @@ export function createCallContext(React,{api,t,button,tag,number}){
         answer&&h(Fragment,null,
           h('div',{className:'dpa-head'},
             options&&button(t('Edit names','Изменить имена'),()=>edit(),marker('edit')),
-            button(t('Check again','Сверить снова'),()=>run(!!state.checking),marker('again',{'data-context-focus':true}))),
+            button(t('Check again','Сверить снова'),()=>run(!!state.checking),
+              marker('again',{'data-context-focus':true,disabled:state.scale?.state==='loading'}))),
           answer.data.result.status!=='supported'&&selected,
-          h(Result,{answer,visit,openExport}),
+          h(Result,{answer,visit,openExport,scale:state.scale,inspect,cancel:cancelScale}),
           state.checking&&valid&&renderSave?.({request:JSON.parse(contextRequest(scope,anchors).body),data:answer.data}))))
   }
 

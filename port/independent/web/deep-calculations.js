@@ -66,8 +66,87 @@ export function calculations(preview){
   return {groups:[...all.values()],rejected}
 }
 
-export function createCalculations(React,{t,number,status,button,tag}){
-  const {createElement:h,useState,useMemo,useId}=React
+const requireMatch=ok=>{
+  if(!ok)throw Object.assign(Error('identity'),{deepProblem:'identity'})
+}
+const within=(site,step)=>BigInt(step.start)<=BigInt(site)&&BigInt(site)<BigInt(step.end)
+const sameSites=(left,right)=>left.length===right.length&&left.every((site,i)=>site===right[i])
+const literalBytes=row=>{
+  requireMatch(typeof row?.bytes==='string'&&/^[0-9a-f]{2}( [0-9a-f]{2}){0,14}$/.test(row.bytes))
+  return row.bytes.split(' ').map(x=>parseInt(x,16))
+}
+
+// Cross-check the key operands before joining an on-demand listing to a
+// previously checked call path. Never treat an address as an observed value.
+function operands(row,listing){
+  const load=literalBytes(listing.get(row.load)),read=literalBytes(listing.get(row.input))
+  const mul=literalBytes(listing.get(row.multiply)),cut=literalBytes(listing.get(row.truncate))
+  const sse=(code,op)=>code[0]===0xf3&&code[1]===0x0f&&code[2]===op
+  const dest=code=>(code[3]>>3)&7
+  const displacement=bytes=>BigInt.asIntN(bytes.length*8,
+    bytes.reduceRight((v,b)=>v*256n+BigInt(b),0n))
+  requireMatch(load.length===8&&sse(load,0x10)&&(load[3]&0xc7)===5&&
+    BigInt(row.load)+8n+displacement(load.slice(4))===BigInt(row.data_rva))
+  const mode=read[3]>>6
+  requireMatch(sse(read,0x2a)&&(read[3]&7)===4&&read[4]===0x24&&read.length===[5,6,9][mode]&&
+    displacement(read.slice(5))===BigInt(row.stack_offset)&&dest(read)!==dest(load))
+  requireMatch(mul.length===4&&sse(mul,0x59)&&mul[3]>=0xc0&&dest(mul)===dest(read)&&
+    (mul[3]&7)===dest(load)&&cut.length===4&&sse(cut,0x2c)&&cut[3]>=0xc0&&
+    (cut[3]&7)===dest(mul)&&[7,6,2,1][row.via.slot-1]===dest(cut))
+}
+
+function sameTrail(earlier,steps,end,witnesses,owner){
+  if(!earlier)return false
+  const from=steps.findIndex(s=>s.owner===owner&&s.kind==='call'&&s.end===earlier.site)
+  if(from<0||from>=end||!within(earlier.pointer,steps[from])||
+    !witnesses.some(w=>w.site===earlier.site&&w.owner===owner&&w.symbol===earlier.symbol))return false
+  const trail=steps.slice(from+1,end)
+  return trail.every(s=>s.owner===owner)&&
+    sameSites(earlier.branches,trail.filter(s=>s.kind!=='call').map(s=>s.end))&&
+    sameSites(earlier.calls,trail.filter(s=>s.kind==='call').map(s=>s.end))
+}
+
+// The service checks call context only for x86-64 ELF. The view is a fresh
+// replay of one range. Only show chains leading to a call on this exact path.
+export function pathCalculations(data,owner,preview){
+  const checked=data.verified?.find(frame=>frame.owner===owner)
+  requireMatch(data.result?.status==='supported'&&checked&&preview?.fragmentable===true&&
+    preview.module===data.module&&preview.digest===data.digest&&preview.rva===owner&&
+    preview.fingerprint===checked.fingerprint&&preview.origin===checked.origin&&
+    referenceScope({path:'/deep/'+data.project,preview,format:'ELF',architecture:'x86-64'})&&
+    Array.isArray(preview.calculations)&&preview.calculations.length<=16)
+  const {path:steps,witnesses}=data.result
+  const {listing,edges}=previewSites(preview)
+  const selected=witnesses.filter(w=>w.owner===owner)
+  requireMatch(selected.length)
+  for(const w of selected){
+    const row=listing.get(w.site),info=edges.get(w.site)
+    requireMatch(row?.mnemonic==='call'&&row.bytes===w.bytes&&info?.thunk===w.target&&
+      info.symbol===w.symbol&&info.status===w.binding&&!info.truncated&&info.candidates.length===1&&
+      ['module','rva','library','version','symbol'].every(k=>info.candidates[0][k]===w.provider[k]))
+  }
+  const result=calculations(preview)
+  requireMatch(!result.rejected)
+  const visible=[]
+  for(const group of result.groups){
+    const {site,symbol}=group.via
+    if(!selected.some(w=>w.site===site&&w.symbol===symbol))continue
+    const end=steps.findIndex(s=>s.owner===owner&&s.kind==='call'&&s.end===site)
+    requireMatch(end>=0)
+    const step=steps[end]
+    if(!within(group.load,step))continue
+    const items=group.items.map(row=>{
+      requireMatch(BigInt(row.load)<BigInt(row.input)&&[row.input,row.multiply,row.truncate].every(p=>within(p,step)))
+      operands(row,listing)
+      return sameTrail(row.earlier,steps,end,witnesses,owner)?row:{...row,earlier:null,earlierStatus:null}
+    })
+    visible.push({...group,owner,items})
+  }
+  return visible
+}
+
+export function createScaleGroup(React,{t,number,status,button,tag}){
+  const {createElement:h,useState,useId}=React
   function Check({factor}){
     const id=useId()
     const [inputs,type]=useState(['',''])
@@ -128,7 +207,7 @@ export function createCalculations(React,{t,number,status,button,tag}){
           ...earlier.calls.map(site=>link('intervening',site,t('Intervening call','Промежуточный вызов'))))))
   }
 
-  function Group({group,jump}){
+  return function Group({group,jump}){
     const {via,factor}=group
     return h('section',tag('calculation-group',{className:'dpa-calculation-group','data-site':via.site,
         'data-factor':decimal(factor),'data-bits':group.bits}),
@@ -144,6 +223,11 @@ export function createCalculations(React,{t,number,status,button,tag}){
         h(Check,{factor})))
   }
 
+}
+
+export function createCalculations(React,ui){
+  const {createElement:h,useMemo}=React,{t,tag,number}=ui
+  const Group=createScaleGroup(React,ui)
   return function Calculations(input){
     const {preview,jump}=input
     const result=useMemo(()=>{

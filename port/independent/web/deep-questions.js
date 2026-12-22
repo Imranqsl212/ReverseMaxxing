@@ -205,7 +205,7 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
   const title=kind=>Object.hasOwn(titles,kind)?t(...titles[kind]):label(kind)
   const role=kind=>Object.hasOwn(roles,kind)?t(...roles[kind]):label(kind)
   const prose=(key,text)=>t(text,questionText(key,text))
-  const CallContext=createCallContext(React,{api,t,button,tag,number})
+  const CallContext=createCallContext(React,{api,t,button,tag,number,status})
   const {Save,Checks,Reopen}=createCallChecks(React,{api,t,button,tag,Failure,busy,unsaved,notify,useRead,CallContext,callRows})
   const Labels=createLabels(React,{api,t,button,tag,number,Modes})
   const ActionPicker=createActionPicker(React,{api,t,button,tag,number,status,Failure,Modes,callRows,CallContext,previewText})

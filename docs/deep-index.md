@@ -168,6 +168,14 @@ Saving the same question updates its receipt in that project. For a selected cal
 
 **Returning from an instruction.** For a search by action, Back looks up the same page and keeps up to three selected sites in history. The selected site must still match the project, module, digest, function, instruction, thunk and name. If another selected site is no longer on the page, check the remaining selection. **Compare sites** reloads the nearby names on request. **Check these calls** tests the selected path again. Restoring the names never reuses a path answer.
 
+### Check argument calculations on a selected path
+
+After checking an x86-64 ELF call path, choose **Check argument calculations**. The client requests the current unwind preview for each distinct witness range, at most two sequential reads. A range must still match the module, image digest, fingerprint and decoder. Each named call must match its instruction bytes, import stub and single candidate export. A changed or incomplete match stops the check. An empty result means that this narrow calculation pattern could not be verified.
+
+The supported pattern reads a signed 32-bit stack value, converts to binary32, multiplies by a read-only binary32 constant and truncates to an integer argument in the same straight-line segment as the selected call. The links open the corresponding instructions. An earlier pointer is shown only when the earlier call, branches and intervening calls agree with this path. This does not prove a write, a runtime input or the identity of an object. The number checker is an illustration with explicit rounding assumptions. It runs locally and does not execute the imported program.
+
+Cancelling the check leaves the path available. The additional listing, calculations and trial inputs stay out of saved path records and exported reports. Recheck them on demand after reopening.
+
 ## Export and verify
 
 **Export report** produces `rmx-deep-manifest-v1` JSON. It records the profile, summary, selected location, inventory digest over sorted image identities (SHA-256, architecture and format), up to 10,000 module observations, up to 20 incoming and 20 outgoing references for the selection and up to 20 saved receipts of each kind. Check the clipping and `more_*` flags. Whole sections can be omitted to meet the 16 MiB limit.

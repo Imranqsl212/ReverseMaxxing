@@ -1127,6 +1127,50 @@ test('A scalar argument calculation requires matching imports, operations and fl
   assert.equal(calculations({...preview,calculations:[{...scale,earlier:null}]}).groups.length,1)
 })
 
+test('A call path only inherits a calculation in its exact final segment and earlier addresses on the same trail',async()=>{
+  const {pathCalculations}=await import('../port/independent/web/deep-calculations.js')
+  const {preview}=drawingFrame(),owner=preview.rva
+  Object.assign(preview,{fragmentable:true,origin:'Capstone 5.0.9'})
+  const verified=[{owner,origin:preview.origin,fingerprint:preview.fingerprint}]
+  const witnesses=[2,3].map(i=>{
+    const {site,import:info}=preview.edges[i]
+    const provider={symbol:info.symbol,module:moduleB,library:'drawing.so',version:'',rva:'0x812'}
+    info.candidates=[{...provider,mid:moduleB}]
+    return {owner,site,symbol:info.symbol,bytes:preview.instructions.find(r=>r.rva===site).bytes,
+      target:info.thunk,binding:info.status,provider}
+  })
+  const path=[
+    {owner,start:'0x1018',end:'0x101b',kind:'call',next:'0x1020'},
+    {owner,start:'0x1020',end:'0x1022',kind:'if',next:'0x1026'},
+    {owner,start:'0x1026',end:'0x103b',kind:'call',next:null}
+  ]
+  const data={project:id,module:moduleA,digest:preview.digest,verified,result:{status:'supported',path,witnesses}}
+  const check=(d=data,p=preview)=>pathCalculations(d,owner,p)
+  const [group]=check()
+  assert.equal(group.items.length,1)
+  assert.equal(group.items[0].earlier.site,'0x101b')
+  for(const change of [p=>p.module=moduleB,p=>p.rva='0x1001',p=>p.digest='9'.repeat(64),
+    p=>p.fingerprint='6'.repeat(64),p=>p.origin='Capstone old',p=>p.fragmentable=false,p=>p.unwind=false,
+    p=>p.instructions.at(-1).bytes='e8 f1 00 00 00',p=>p.edges.at(-1).import.thunk='0x1131',
+    p=>p.edges.at(-1).import.symbol='other',p=>p.edges.at(-1).import.candidates[0].mid=moduleA,
+    p=>p.instructions.splice(10,1),p=>p.calculations[0].stack_offset=4,p=>p.calculations[0].data_rva='0x2201',
+    p=>p.calculations[0].register='edi',p=>p.calculations[0].factor=0.75,p=>p.calculations.push(p.calculations[0])]){
+    const p=structuredClone(preview)
+    change(p)
+    assert.throws(()=>check(data,p),e=>e.deepProblem==='identity',String(change))
+  }
+  const skipped=structuredClone(data)
+  skipped.result.path.at(-1).start='0x102e'
+  assert.deepEqual(check(skipped),[])
+  const different=structuredClone(data)
+  different.result.path[1].kind='call'
+  assert.equal(check(different)[0].items[0].earlier,null)
+  const empty=structuredClone(preview)
+  empty.calculations=[]
+  assert.deepEqual(check(data,empty),[])
+  assert.throws(()=>check({...data,result:{status:'unknown'}}),e=>e.deepProblem==='identity')
+})
+
 test('Local illustration rounds at two binary32 steps, truncates toward zero and handles int32 boundaries',async()=>{
   const {checkScale}=await import('../port/independent/web/deep-calculations.js')
   const {factor}=drawingFrame().scale

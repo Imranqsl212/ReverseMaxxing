@@ -260,28 +260,38 @@ test('A disconnected path, a false hop or mixed supplier evidence suppresses the
 })
 
 function component({ru=false,context=null,record=row,initiallyActive=true}={}){
-  const states=[],refs=[],effects=[],calls=[],visits=[]
+  const hooks=new Map(),refs=[],effects=[],calls=[],visits=[]
   const raw={focus:'row-4',cursor:'page-2',trail:[],query:'open'}
-  let n,r,k,writes=0,active=initiallyActive
-  const h=(type,p,...children)=>typeof type==='function'?type({...p,children}):{type,props:{...p,children}}
+  let states=[],n,r,k,writes=0,active=initiallyActive
+  // The paged listing and the optional scale calculator are different React
+  // components. Showing one cannot change the hook slots of the other.
+  const h=(type,p,...children)=>{
+    if(typeof type!=='function')return {type,props:{...p,children}}
+    const parent=states,position=n
+    if(!hooks.has(type))hooks.set(type,[])
+    states=hooks.get(type)
+    n=0
+    try{return type({...p,children})}
+    finally{states=parent;n=position}
+  }
   function effect(fn,deps){
     const i=k++,last=effects[i]
     if(last&&last.deps.every((one,j)=>one===deps[j]))return
     last?.clean?.()
     effects[i]={deps,clean:fn()}
   }
-  const React={createElement:h,Fragment:'fragment',useLayoutEffect:effect,
+  const React={createElement:h,Fragment:'fragment',useLayoutEffect:effect,useId:()=>'int32-example',
     useState(value){
-      const i=n++
-      if(i===states.length)states.push(typeof value==='function'?value():value)
-      return [states[i],next=>{
-        states[i]=typeof next==='function'?next(states[i]):next
+      const i=n++,cells=states
+      if(i===cells.length)cells.push(typeof value==='function'?value():value)
+      return [cells[i],next=>{
+        cells[i]=typeof next==='function'?next(cells[i]):next
         writes++
       }]
     },
     useRef(value){const i=r++;return refs[i]||(refs[i]={current:value})}}
   const api=(url,opts)=>new Promise((resolve,reject)=>calls.push({url,opts,resolve,reject}))
-  const type=createCallContext(React,{api,t:(en,local)=>ru?local:en,number:String,
+  const type=createCallContext(React,{api,t:(en,local)=>ru?local:en,number:String,status:String,
     tag:(key,props)=>({'data-deep':key,...props}),button:(label,onClick,p)=>h('button',{...p,onClick},label)})
   const render=()=>{
     n=r=k=0
@@ -322,6 +332,7 @@ function component({ru=false,context=null,record=row,initiallyActive=true}={}){
     await pending
   }
   return {many,one,render,click,input,enter,key,calls,visits,choose,ready,complete,
+    scale:key=>all(render(),p=>p['data-deep']===key),
     raw,unmount:()=>effects.forEach(e=>e.clean?.()),writes:()=>writes,
     hide:()=>{active=false;render()}}
 }
@@ -408,6 +419,134 @@ test('The optional save slot receives only checked selected answers, including a
   assert.equal(ui.many('argument-limit').length,0)
   assert.equal(ui.many('save').length,0)
   assert.equal(ui.many('export').length,0)
+})
+
+function drawingScale(){
+  const d=selected()
+  d.result.path.at(-1).end='0x15d'
+  Object.assign(d.result.witnesses.at(-1),{site:'0x15d',bytes:'e8 d4 00 00 00'})
+  const preview=owner=>{
+    const calls=d.result.witnesses.filter(w=>w.owner===owner)
+    const edges=calls.map(w=>({kind:'import',source:owner,site:w.site,target:null,import:{
+      thunk:w.target,origin:'ELF',symbol:w.symbol,library:w.provider.library,version:w.provider.version,
+      slot:'0x700',target_mid:supplier,target_rva:w.provider.rva,status:w.binding,
+      candidates:[{...w.provider,mid:supplier}]}}))
+    const instructions=calls.map(w=>({rva:w.site,address:w.site,bytes:w.bytes,mnemonic:'call'}))
+    const calculations=[]
+    if(owner==='0x140'){
+      for(const [rva,mnemonic,bytes] of [
+        ['0x148','movss','f3 0f 10 0d b0 00 00 00'],['0x150','cvtsi2ss','f3 0f 2a 04 24'],
+        ['0x155','mulss','f3 0f 59 c1'],['0x159','cvttss2si','f3 0f 2c f0']
+      ])instructions.push({rva,address:rva,bytes,mnemonic})
+      calculations.push({kind:'scale-f32',factor:0.800000011920929,bits:'0x3f4ccccd',load:'0x148',data_rva:'0x200',
+        input:'0x150',multiply:'0x155',truncate:'0x159',register:'esi',stack_offset:0,
+        via:{site:'0x15d',symbol:'finish_picture',slot:2},earlier:null})
+    }
+    return {module,rva:owner,address:owner,imagebase:'0x0',fingerprint,origin,digest,status:'preview',partial:true,
+      fragmentable:true,unwind:true,extent:{rva:owner},references:[],instructions,edges,calculations}
+  }
+  return {data:d,preview}
+}
+
+test('An explicit scale check replays each distinct owner once, and visits use the original question',async()=>{
+  for(const ru of [false,true]){
+    const ui=component({ru}),{data,preview}=drawingScale()
+    await ui.ready()
+    await ui.complete(data)
+    assert.equal(ui.calls.length,2)
+    const reading=ui.click('check-scale')
+    assert.equal(ui.one('scale-state')['data-status'],'loading')
+    for(const owner of ['0x100','0x140']){
+      const request=ui.calls.at(-1)
+      const url=new URL(request.url,'http://local')
+      assert.equal(url.pathname,path+'/preview')
+      assert.deepEqual(Object.fromEntries(url.searchParams),{module,rva:owner,unwind:'true'})
+      request.resolve(preview(owner))
+      await Promise.resolve()
+    }
+    await reading
+    assert.equal(ui.calls.length,4)
+    assert.equal(ui.one('scale-state')['data-status'],'found')
+    assert.equal(ui.scale('calculation-group')[0]['data-site'],'0x15d')
+    assert.equal(ui.scale('calculation-input')[0]['data-slot'],2)
+    ui.scale('scale-first')[0].onChange({target:{value:'10'}})
+    ui.scale('scale-second')[0].onChange({target:{value:'11'}})
+    ui.scale('scale-form')[0].onSubmit({preventDefault(){}})
+    assert.deepEqual(ui.scale('scale-result').map(item=>item['data-output']),[8,8])
+    assert.equal(ui.scale('scale-results')[0]['data-same'],true)
+    ui.scale('calculation-truncate')[0].onClick()
+    assert.deepEqual(ui.visits[0],[{id:module,name:row.module_name},'0x140','0x159',
+      {question:{lookup:{...ui.raw,context:returned}}}])
+    assert.equal(ui.many('argument-limit').length,1)
+  }
+})
+
+test('A cancelled listing cannot overwrite a newer result and the saved check remains independent',async()=>{
+  const ui=component(),{data,preview}=drawingScale()
+  data.token='5'.repeat(64)
+  await ui.ready()
+  await ui.complete(data)
+  const previous=structuredClone(ui.one('save').props)
+  const stale=ui.click('check-scale')
+  ui.calls.at(-1).resolve(preview('0x100'))
+  await Promise.resolve()
+  const old=ui.calls.at(-1)
+  ui.click('scale-cancel')
+  const retry=ui.click('check-scale')
+  ui.calls.at(-1).resolve(preview('0x100'))
+  await Promise.resolve()
+  ui.calls.at(-1).resolve(preview('0x140'))
+  await retry
+  old.reject({status:409})
+  await stale
+  assert.equal(old.opts.signal.aborted,true)
+  assert.equal(ui.one('scale-state')['data-status'],'found')
+  assert.deepEqual(ui.one('save').props,previous)
+  const repeat=ui.click('again')
+  assert.equal(ui.many('scale-state').length,0)
+  ui.calls.at(-1).resolve(data)
+  await repeat
+  assert.equal(ui.one('scale-state')['data-status'],'idle')
+  assert.equal(ui.scale('calculation-group').length,0)
+})
+
+test('Scale checks keep the original route on absence, interruption or evidence drift and ignore late data',async()=>{
+  for(const mode of ['escape','stop','hide','absence','changed','unmount','edit']){
+    const ui=component(),{data,preview}=drawingScale()
+    await ui.ready()
+    await ui.complete(data)
+    const waiting=ui.click('check-scale'),held=ui.calls.at(-1)
+    if(mode==='escape')ui.key('Escape')
+    if(mode==='stop')ui.click('scale-cancel')
+    if(mode==='edit')ui.click('edit')
+    if(mode==='hide')ui.hide()
+    if(mode==='unmount')ui.unmount()
+    if(mode==='absence'||mode==='changed'){
+      held.resolve(preview('0x100'))
+      await Promise.resolve()
+      const frame=preview('0x140')
+      if(mode==='absence')frame.calculations=[]
+      else frame.fingerprint='7'.repeat(64)
+      ui.calls.at(-1).resolve(frame)
+      await waiting
+      assert.equal(ui.one('scale-state')['data-status'],mode==='absence'?'empty':'error')
+    }else{
+      assert.equal(held.opts.signal.aborted,true)
+      const before=ui.writes()
+      held.resolve(preview('0x100'))
+      await waiting
+      assert.equal(ui.writes(),before)
+      if(['hide','unmount','edit'].includes(mode))continue
+      assert.equal(ui.one('scale-state')['data-status'],'stopped')
+    }
+    assert.equal(ui.one('answer')['data-status'],'supported')
+    assert.equal(ui.scale('calculation-group').length,0)
+    assert.equal(ui.many('check-scale').length,1)
+  }
+  const ui=component()
+  await ui.ready()
+  await ui.complete(unknown())
+  assert.equal(ui.many('check-scale').length,0)
 })
 
 test('Both locales show the direct transfer, distinguish export evidence and preserve a bounded return choice',async()=>{
