@@ -2,7 +2,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {operationObservations,callEvidence} from '../port/independent/web/deep-inspector.js'
-import {operationWindow,createOperations} from '../port/independent/web/deep-operations.js'
+import {operationWindow,createOperations,returnWidths} from '../port/independent/web/deep-operations.js'
 
 const module='b'.repeat(64)
 test('Only a same-project High call can link to a precise instruction above the JS integer boundary',()=>{
@@ -50,6 +50,44 @@ function reading(){
     pseudocode:'return width;',line_map:[{line:1,column:8,end_column:13,text:'width',address:site.address,kind:'variable'}]}
   return {item,detail:{function:fn,body}}
 }
+function widened(){
+  const {detail,item}=reading()
+  delete item.terminal
+  const conversion=point('convert','INT_ZEXT',item.site.address)
+  const end=point('ret','RETURN','0x5004')
+  const returned={kind:'return-conversion',input_bits:16,output_bits:64,path:['convert'],
+    sites:[conversion],returns:[end]}
+  const body=detail.body
+  body.high_operations.splice(1,0,{id:'convert',opcode:conversion.opcode,address:conversion.address,
+    block:conversion.block,width:64})
+  body.flow.operations.splice(1,0,{id:'convert',inputs:[{source:'load',bits:16}]})
+  body.flow.operations[2].inputs[1]={bits:64,source:'convert'}
+  return {detail,packet:{...observed(item),items:[returned,item]}}
+}
+
+test('Width comparison binds one direct load, conversion and return without asserting a source type',()=>{
+  const {packet,detail}=widened(),before=structuredClone({packet,detail})
+  const compare=(p,d)=>returnWidths(operationObservations(p,context(d)),d)
+  assert.deepEqual(compare(packet,detail),{
+    address:'0x5000',destination:'w0',instruction:'ldrh',written:32,operation:'INT_ZEXT',returned:64})
+  assert.deepEqual({packet,detail},before)
+  for(const edit of [
+    p=>p.partial=true,p=>p.enabled=false,p=>p.items.pop(),
+    p=>p.items.push(p.items[0]),p=>p.items.push(p.items[1]),
+    p=>p.items[0].returns.push(p.items[0].returns[0]),
+    p=>p.items[0].sites[0].address='0x5004',p=>p.items[0].input_bits=8,p=>p.items[0].output_bits=32,
+    (p,b)=>b.flow.operations[2].inputs[1].bits=32,(p,b)=>b.flow.operations[1].inputs[0].source='other',
+    (p,b)=>b.flow.operations[2].inputs[1].source='load',(p,b)=>b.flow.operations[1].inputs[0].bits=8,
+    (p,b)=>b.high_operations[1].width=32,(p,b)=>b.high_operations[1].block='7',
+    (p,b)=>b.high_operations.push({...b.high_operations[2],id:'other-ret'}),
+    (p,b)=>b.flow.partial=true,(p,b)=>b.status='partial',(p,b)=>b.instructions[0].text='ldrh w1,[x0]'
+  ]){
+    const sample=widened()
+    edit(sample.packet,sample.detail.body)
+    assert.equal(compare(sample.packet,sample.detail),null,String(edit))
+  }
+})
+
 function windowExample(){
   const source={module,rva:'0x1000',address:'0x4000',name:'paint'}
   const target={module,rva:'0x1400',address:'0x4400',name:'draw'}

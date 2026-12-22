@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import {codeIndex,locate,markedText,siteAddress,targetOf,sameTarget,queryURL,post,noteDraft,noteOrigin,focusIndex,symbolNames,recentViews} from './deep-model.js'
 import {pointerEvidence,typeRows,sourceParts,commentStarts,tokenFacts} from './flow.js'
-import {readEvidence,subrangeEvidence,createOperations} from './deep-operations.js'
+import {readEvidence,subrangeEvidence,createOperations,returnWidths} from './deep-operations.js'
 import {argumentSource,createArgument} from './deep-arguments.js'
 
 const names={
@@ -349,10 +349,20 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
     const result=operationObservations(packet,{edge,site,operation,ops,detail})
     if(!result)return null
     const {items,partial,reasons}=result
-    const title=t('Operation evidence','Данные об операциях')+' · '+number(items.length)
+    const widths=!edge&&returnWidths(result,detail)
+    const title=t('Operation evidence','Данные об операциях')+' · '+number(items.length)+
+      (widths?t(' · Widths differ',' · Ширина различается'):'')
     const warning=partial&&hint([t('Incomplete evidence','Данные неполны'),...reasons.map(name)].join(' · '))
     if(!items.length)return warning
-    return h(Fold,{title,open:items.length===1,tagName:'observations'},()=>h(Fragment,null,
+    return h(Fold,{title,open:items.length===1||!!widths,tagName:'observations'},()=>h(Fragment,null,
+      widths?h('div',tag('return-widths',{className:'dpa-fact','data-address':widths.address}),
+        h('strong',null,t('One read, two widths','Одно чтение, две разрядности'),' · ',widths.address),
+        h('p',null,t('Register write','Запись в регистр'),' · ',
+          h('code',null,widths.instruction,' ',widths.destination),' · ',bits(widths.written)),
+        h('p',null,t('High P-code return expression','Выражение возврата в High P-code'),' · ',
+          h('code',null,widths.operation),' · ',bits(widths.returned)),
+        small(t('These widths describe different steps. They do not establish the original return type.',
+          'У операций разная разрядность. По ней нельзя установить исходный тип результата.'))):
       small(t('Recorded operation widths alone cannot establish source types.',
         'Ширина операций сама по себе не определяет исходные типы.')),
       warning,

@@ -94,6 +94,31 @@ export function readEvidence(item,{detail,ops},validSite){
     linkedAddress(item,ops,flow)&&linkedReturn(item,ops,flow,validSite)
 }
 
+// Only compare validated observations when the recorded operands prove
+// LOAD -> extension -> RETURN. A shared address alone is insufficient.
+export function returnWidths(packet,detail){
+  if(!packet||packet.partial!==false||packet.reasons.length)return null
+  const reads=packet.items.filter(item=>item.kind==='read-conversion')
+  const results=packet.items.filter(item=>item.kind==='return-conversion')
+  if(reads.length!==1||results.length!==1)return null
+  const [read]=reads,[result]=results,{body}=detail
+  if(read.terminal||read.read_bits!==result.input_bits||read.write_bits===result.output_bits||
+     result.sites.length!==1||result.returns.length!==1)return null
+  const [convert]=result.sites,[exit]=result.returns
+  if(convert.address!==read.site.address||convert.block!==read.site.block||
+     convert.opcode!==(read.extension==='sign'?'INT_SEXT':'INT_ZEXT'))return null
+  const ops=body.high_operations,flow=body.flow.operations
+  const step=ops.find(op=>op.id===convert.operation)
+  const value=flow.find(op=>op.id===convert.operation)?.inputs
+  const returned=flow.find(op=>op.id===exit.operation)?.inputs
+  if(!match(convert,step)||step.width!==result.output_bits||ops.filter(op=>op.opcode==='RETURN').length!==1||
+     !list(value,1,1)||!list(returned,2,2))return null
+  const from=(arg,id,width)=>arg?.source===id&&arg.bits===width&&arg.raw==null&&arg.parameter==null
+  if(!from(value[0],read.site.operation,read.read_bits)||!from(returned[1],convert.operation,step.width))return null
+  return {address:convert.address,destination:read.destination,instruction:read.mnemonic,
+    written:read.write_bits,operation:convert.opcode,returned:step.width}
+}
+
 export function subrangeEvidence(item,{edge,operation,site},validSite){
   const {source,target}=edge||{}
   const {call,via,sites,delta}=item
