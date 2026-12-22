@@ -1490,3 +1490,38 @@ test('Loader start search follows a sparse snapshot and never presents candidate
   await assert.rejects(readStarts(fetch,projectURL(id),search,state.signal),{name:'AbortError'})
   assert.equal(seen.length,3)
 })
+
+test('Late catalog availability only redirects the untouched empty function index',async()=>{
+  const {autoStarts}=await import('../port/independent/web/deep-model.js')
+  const fresh=firstView(),early={known:0,indexed:false,early:{starts:500}}
+  assert.equal(autoStarts(early,fresh,true,''),true)
+  for(const view of [{...fresh,query:'a'},{...fresh,panel:'catalog'},{...fresh,module:moduleA},
+    {...fresh,selected:target},{...fresh,table:'files'},{...fresh,table:'starts'}])
+    assert.equal(autoStarts(early,view,true,''),false)
+  assert.equal(autoStarts(early,fresh,true,'draft'),false)
+  assert.equal(autoStarts(early,fresh,false,''),false)
+  assert.equal(autoStarts({...early,indexed:true},fresh,true,''),false)
+  assert.equal(autoStarts({...early,known:1},fresh,true,''),false)
+})
+
+test('Changing to loader starts preserves the entire query or reports a problem',async()=>{
+  const {startQueryError}=await import('../port/independent/web/deep-model.js')
+  for(const query of ['  symbol   ','-0xabc','0XDEADbeef','ᄂ'.repeat(128),'🖼'.repeat(128),''])
+    assert.equal(startQueryError(query),'')
+  for(const query of ['name'.repeat(33),'🖼'.repeat(129)])assert.equal(startQueryError(query),'length')
+  for(const query of ['0x','-0x','0xy','0x10000000000000000'])assert.equal(startQueryError(query),'rva')
+})
+
+test('A stale first page, wrong RVA and unfiltered row gaps cannot be rendered',async()=>{
+  const {readStarts}=await import('../port/independent/web/deep-model.js')
+  const row={module:moduleB,rva:'0x20',address:'0x420',module_name:'paint',row:7,module_row:7,status:'candidate',name:'resize'}
+  const page={start:7,items:[row],snapshot:moduleA,total:7,next:null,start_cursor:'pin',scanned:1,limited:false}
+  const read=(result,view={start:7})=>readStarts(async()=>result,projectURL(id),view,new AbortController().signal)
+  const stale={...page,start:6,items:[{...row,row:6}]}
+  await assert.rejects(read(stale),tagged('identity'))
+  await assert.rejects(read({...page,items:[]}),tagged('identity'))
+  await assert.rejects(read({...page,start:6},{start:6}),tagged('identity'))
+  await assert.rejects(read(page,{start:7,query:'0x21'}),tagged('identity'))
+  assert.deepEqual((await read(page,{start:7,query:'0X020'})).items,[row])
+  assert.deepEqual((await read(page)).items,[row])
+})

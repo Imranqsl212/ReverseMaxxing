@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import {prepareFiles,importDeep,queryURL,projectURL,post,firstView,openingView,readStarts,timeline,move,verifyReport,
+import {prepareFiles,importDeep,queryURL,projectURL,post,firstView,openingView,autoStarts,startQueryError,readStarts,timeline,move,verifyReport,
   selections,targetOf,sameTarget,focusIndex,adjacentPage,catalogNavigation,recentViews,canonicalRva,catalogURL,catalogCoverage,previewDetails,
   loaderImport,routeNodes,validRangePage,symbolNames,bindingEvidence,roleEvidence} from './deep-model.js'
 import {createInspector} from './deep-inspector.js'
@@ -678,12 +678,17 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         className:'dpa-link',key:i,title:[symbolNames(row).tooltip,row.module_name,row.rva].filter(Boolean).join(' · ')}))||[])
   }
 
-  function Explorer({path,summary,view,go,visit,scope,list,version,catalog,classes,snapshot,findCalls}){
+  function Explorer({path,summary,view,go,visit,scope,list,version,catalog,classes,snapshot,findCalls,untouched}){
     const {table,query,status:filter,module,cursor,start=1,group}=view
     const [draft,type]=useState(query)
     const [focus,aim]=useState(null)
     const lastPage=useRef('')
     const functions=table==='functions',starts=table==='starts',searchable=functions||starts
+    const issue=searchable&&(starts||summary.early?.starts>0)&&startQueryError(draft)
+    const suggest=autoStarts(summary,view,untouched,draft)
+    useLayoutEffect(()=>{
+      if(suggest)go({table:'starts',cursor:'',start:1,position:0,trail:[]},'replace')
+    },[suggest])
     const url=queryURL(path+'/'+table,{cursor,limit:60,...(searchable?{
       module,group,status:filter,q:query,start:cursor?'':start
     }:{})})
@@ -754,16 +759,18 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         button(t('Engine','Движок')+' · '+number(summary.known),
           ()=>change({table:'functions',query:draft.trim()}),tag('engine-index',{'aria-pressed':functions})),
         button(t('Starts','Адреса')+' · '+number(summary.early?.starts||0),
-          ()=>change({table:'starts',group:'',groupName:'',status:'',query:draft.trim().slice(0,128)}),
-          tag('early-index',{'aria-pressed':starts}))),
+          ()=>change({table:'starts',group:'',groupName:'',status:'',query:draft.trim()}),
+          tag('early-index',{'aria-pressed':starts,disabled:!!issue}))),
       searchable&&h('form',{className:'dpa-search',role:'search',onSubmit:e=>{
         e.preventDefault()
+        if(starts&&issue)return
         if(draft.trim()===query&&!cursor&&start===1)retry()
         else change({query:draft.trim()})
       }},
         h('label',null,starts?t('Catalog name or exact RVA','Имя в каталоге или точный RVA'):
           t('Name, type or hex address','Имя, тип или адрес в hex'),
-          h('input',tag('search',{type:'search',maxLength:starts?128:200,spellCheck:false,value:draft,
+          h('input',tag('search',{type:'search',maxLength:starts?256:200,spellCheck:false,value:draft,
+            'aria-invalid':starts&&!!issue,'aria-describedby':issue?'dpa-query-limit':undefined,
             onChange:e=>type(e.target.value),placeholder:starts?t('Search starts','Поиск адресов'):t('Search functions','Поиск функций'),
             onKeyDown:e=>{
               if(e.key==='ArrowDown'&&scanned.length&&draft.trim()===query){
@@ -771,12 +778,16 @@ export function createDeep(React,{api,download,notify,uiText:t}){
                 list.current?.querySelector(starts?'[data-deep=start][tabindex="0"]':'[data-deep=function][tabindex="0"]')?.focus()
               }
             }}))),
+        !!issue&&h('small',tag('query-limit',{id:'dpa-query-limit',className:'dpa-warn',role:'status'}),
+          issue==='length'?t('Starts accepts up to 128 characters. Shorten the query to search there.',
+            'Для поиска по адресам сократите запрос до 128 символов.'):
+            t('For Starts, enter a full RVA such as 0x120.','Для поиска по адресам введите полный RVA, например 0x120.')),
         h('div',{className:'dpa-head'},
           starts?h('small',null,t('Possible starts only','Предварительные данные')):
           h('select',tag('filter',{'aria-label':t('Body status','Статус тела'),value:filter,
             onChange:e=>change({status:e.target.value,query:draft.trim()})}),
             option('',t('All statuses','Все статусы')),...['pending','ok','partial','error','skipped'].map(k=>option(k,label(k)))),
-          h('button',tag('submit-search',{type:'submit'}),t('Find','Найти'))),
+          h('button',tag('submit-search',{type:'submit',disabled:starts&&!!issue}),t('Find','Найти'))),
         !!(module||group||filter||query)&&button(t('Clear','Сбросить')+' · '+
           [view.moduleName||module.slice(0,10),view.groupName||group,label(filter||'')!=='—'?label(filter):'',query].filter(Boolean).join(' · '),
           ()=>{type('');reset(table)},{className:'dpa-link'})),
@@ -1744,7 +1755,8 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         focusing(true)
       }}),
       h('div',{className:'dpa-work','data-focus':narrow?'detail':'index','data-collapsed':collapsed},
-        h(Explorer,{path,summary,view,go,visit,scope,list,catalog,classes,snapshot,findCalls,version:revision+':'+notes}),
+        h(Explorer,{path,summary,view,go,visit,scope,list,catalog,classes,snapshot,findCalls,version:revision+':'+notes,
+          untouched:!history.back.length&&!history.forward.length}),
         h('div',{className:'dpa-content'},
           h('div',{className:'dpa-viewbar'},
             button(collapsed?t('Show index','Показать индекс'):t('Hide index','Скрыть индекс'),

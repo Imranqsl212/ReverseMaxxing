@@ -123,10 +123,25 @@ export function openingView(summary){
     {...view,table:'starts'}:view
 }
 
+// The initial status after import can predate the first catalog transaction.
+// An explicit navigation, module scope or in-progress search takes precedence.
+export function autoStarts(summary,view,untouched,draft){
+  return !!(untouched&&view.table==='functions'&&view.panel==='overview'&&!view.selected&&
+    !view.module&&!view.group&&!view.status&&!view.query&&!draft&&!view.cursor&&
+    !summary.known&&!summary.indexed&&summary.early?.starts>0)
+}
+
+export function startQueryError(value){
+  const q=value.trim()
+  if(Array.from(q).length>128)return 'length'
+  return /^-?0x/i.test(q)&&!rva(q)?'rva':''
+}
+
 // A bounded name scan can return an empty intermediate page. Read ahead in
 // the same snapshot, while leaving a usable cursor for very large projects.
 export async function readStarts(api,path,view,signal){
   const module=view.module||'',q=view.query||''
+  const exact=/^-?0x/i.test(q)?canonicalRva(q):''
   let cursor=view.cursor||'',first=null,last=null
   const rows=[],seen=new Set()
   for(let i=0;i<16;i++){
@@ -138,10 +153,13 @@ export async function readStarts(api,path,view,signal){
     if(signal?.aborted)throw new DOMException('Cancelled','AbortError')
     if(!moduleId(page?.snapshot)||!Array.isArray(page.items)||rows.length+page.items.length>60||
       !Number.isSafeInteger(page.total)||page.total<0||!Number.isSafeInteger(page.start)||page.start<1||
+      (!cursor&&page.start!==(view.start||1))||
       (first&&(page.snapshot!==first.snapshot||page.total!==first.total||page.start<=last.start))||
       (cursor&&page.start_cursor!==cursor))throw fail('identity')
+    if(!q&&page.items.length!==Math.max(0,Math.min(60,page.total-page.start+1)))throw fail('identity')
     for(const item of page.items){
       if(!targetOf(item)||item.status!=='candidate'||(module&&module!==item.module)||
+         (exact&&item.rva!==exact)||(!q&&item.row!==page.start+rows.length)||
          !Number.isSafeInteger(item.row)||item.row<page.start||item.row>page.total||
          item.row<=(rows.at(-1)?.row||0)||!Number.isSafeInteger(item.module_row)||item.module_row<1||
          typeof item.module_name!=='string'||typeof item.name!=='string'||!rva(item.address))throw fail('identity')
