@@ -627,6 +627,16 @@ def mac_dependencies(a, rows, *, modern=False, decoder=False):
                     and notice == RES + kit.decoder.NOTICE, "Unexpected decoder metadata")
             provenance["origins"] = [origin("https://github.com/capstone-engine/capstone/releases/tag/" + version,
                 "release-notes", "Capstone. The pinned Mac wheel and digest are recorded separately in decoder.py.")]
+        if name.startswith("Ghidra GNU demangler "):
+            gnu = kit.gnu
+            require(modern and version in gnu.VERSIONS and name == "Ghidra GNU demangler " + version
+                    and path == RES + gnu.HELPERS[gnu.VERSIONS.index(version)] and notice == RES + gnu.NOTICE
+                    and label == "GPL-3.0" and a.sha(path) in (
+                        gnu.RAW[r["path"]]["sha256"], gnu.SIGNED[r["path"]]["sha256"]),
+                    "Unexpected native GNU demangler")
+            provenance["origins"] = [origin(kit.engine122.GHIDRA_URL, "distribution",
+                "Source archive. The local arm64 helper has its own digest.", kit.engine122.GHIDRA_SHA, "SHA-256")]
+            exact = True
         if name in RUNTIME_SOURCES:
             expected, url = RUNTIME_SOURCES[name]
             if modern and name in ("Java", "Ghidra"):

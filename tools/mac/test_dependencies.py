@@ -62,6 +62,21 @@ def font_names(font):
 
 
 class Dependencies(unittest.TestCase):
+    def test_optional_demanglers_are_an_exact_pair_separate_from_the_unmodified_kit(self):
+        import engine122, gnu
+        item = dict(sha256="d"*64, kind="file", size=16)
+        base = {"packages/pyghidra-3.2.0.dist-info/METADATA": item,
+                "jre/release": item, "engines/ghidra/Ghidra/application.properties": item}
+        with patch.object(engine122, "TREE", engine122.tree(base)):
+            for extra in ({}, gnu.RAW, gnu.SIGNED):
+                self.assertTrue(engine122.check({**base, **extra}))
+            for extra in ({gnu.HELPERS[0]: gnu.SIGNED[gnu.HELPERS[0]]},
+                          {**gnu.SIGNED, gnu.HELPERS[0]: item},
+                          {**gnu.SIGNED, gnu.PREFIX+"other": item},
+                          {**gnu.SIGNED, "jre/release": dict(item, size=2)}):
+                with self.assertRaises(ValueError):
+                    engine122.check({**base, **extra})
+
     def test_updated_runtime_is_a_complete_second_lock(self):
         import engine122
         req = build.ROOT / "port/requirements.txt"

@@ -17,6 +17,32 @@ SECOND = fixture.FILE_BYTES + b"-second"
 
 
 class Evidence(unittest.IsolatedAsyncioTestCase):
+    async def test_native_demangler_composition_distinguishes_analysis_without_editing_old_results(self):
+        self.props.write_text("application.version=12.2\n",encoding="utf-8")
+        root = self.props.parent.parent / "GPL/DemanglerGnu/os/mac_arm_64"
+        root.mkdir(parents=True)
+        ev = self.api.evidence
+        with patch("sys.platform", "darwin"), patch("platform.machine", return_value="arm64"):
+            self.assertEqual(ev.engine_id(), "Ghidra 12.2")
+            modern = root / "demangler_gnu_v2_41"
+            classic = root / "demangler_gnu_v2_24"
+            modern.write_bytes(b"fixture A")
+            modern.chmod(0o755)
+            self.assertIn("incomplete",ev.engine_id())
+            classic.write_bytes(b"fixture B")
+            classic.chmod(0o755)
+            first = ev.engine_id()
+            self.assertTrue(first.startswith("Ghidra 12.2 + GNU 2.41,2.24 @"))
+            self.assertEqual(first,ev.engine_id())
+            classic.write_bytes(b"fixture C")
+            self.assertNotEqual(first,ev.engine_id())
+            self.assertLessEqual(len(ev.engine_id()),128)
+            if os.name == "posix":
+                classic.chmod(0o644)
+                self.assertIn("incomplete",ev.engine_id())
+        with patch("sys.platform","linux"):
+            self.assertEqual(ev.engine_id(), "Ghidra 12.2")
+
     async def asyncSetUp(self):
         await fixture.Workspace.asyncSetUp(self)
         self.props = self.home / "Тест комплекта" / "Ghidra" / "application.properties"

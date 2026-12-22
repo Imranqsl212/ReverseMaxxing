@@ -129,6 +129,11 @@ def inventory(resources):
         lines.append(f"- Capstone 5.0.9 · {link(licence, 'BSD-3-Clause license')} · local instruction previews")
     if additional.is_dir():
         lines.append(f"- {link(additional, 'Ghidra GPL component notices')} ({len(files(additional))} files)")
+    if (engine / "GPL/DemanglerGnu/os/mac_arm_64").is_dir():
+        lines.append("- Ghidra GNU demanglers 2.41 and 2.24 for Apple Silicon · " +
+                     link(engine / "GPL/DemanglerGnu/LICENSE.txt", "component terms") + " · " +
+                     link(additional / "GPL_3.html", "GNU GPL version 3") +
+                     ". Built separately from the official Ghidra 12.2 source bundle.")
     wrapper = engine / "Ghidra/Features/GhidraServer/data/yajsw-stable-13.18"
     if not wrapper.exists():
         interface = engine / "Ghidra/Features/GhidraServer/lib/GhidraServer.jar"

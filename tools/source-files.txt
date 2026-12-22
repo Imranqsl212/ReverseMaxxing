@@ -362,6 +362,7 @@ tests/test_independent_engine.py
 tests/test_independent_storage.py
 tests/test_integer_info.py
 tests/test_legacy_projects.py
+tests/test_mac_gnu.py
 tests/test_migration.py
 tests/test_offline_help.py
 tests/test_public.py
@@ -418,6 +419,7 @@ tools/mac/editor.lock.json
 tools/mac/editor_inputs.py
 tools/mac/engine122.py
 tools/mac/example_test.cjs
+tools/mac/gnu.py
 tools/mac/inputs.lock.json
 tools/mac/inputs.py
 tools/mac/jvm.entitlements

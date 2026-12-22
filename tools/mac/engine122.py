@@ -17,6 +17,7 @@ import tarfile
 import zipfile
 
 from archives import sha256
+import gnu
 from normalize import normalize_records
 
 GHIDRA = "ghidra_12.2_PUBLIC"
@@ -51,7 +52,8 @@ def check(files):
     """The optional variant must be complete and byte-for-byte pinned."""
     if "packages/" + DIST_INFO + "/METADATA" not in files:
         return False
-    actual = {k: v for k, v in files.items() if replaced(k) and k != HELPER}
+    optional = gnu.HELPERS if gnu.check(files) else ()
+    actual = {k: v for k, v in files.items() if replaced(k) and k != HELPER and k not in optional}
     if tree(actual) != TREE:
         raise ValueError("Installed Mac engine, Java or PyGhidra differs from the 12.2 kit")
     return True

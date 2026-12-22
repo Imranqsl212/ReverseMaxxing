@@ -1,10 +1,14 @@
 # SPDX-License-Identifier: MIT
 """Project-local review notebook. Never included in a legacy project export."""
-from hashlib import file_digest
+from hashlib import file_digest, sha256
+from functools import lru_cache
 import json
 import os
+import platform
 from pathlib import Path
 import re
+import stat
+import sys
 from typing import Annotated, Literal
 
 from fastapi import HTTPException
@@ -21,6 +25,43 @@ Short = Annotated[str, Field(max_length=500)]
 Line = Annotated[int, Field(strict=True, ge=0, le=100_000)]
 
 
+def _helper_state(path):
+    try:
+        row = path.lstat()
+    except FileNotFoundError:
+        return None
+    if not (stat.S_ISREG(row.st_mode) and 0 < row.st_size <= 4 << 20 and row.st_mode & 0o111):
+        return "invalid"
+    return row.st_dev, row.st_ino, row.st_size, row.st_ctime_ns, row.st_mtime_ns
+
+
+@lru_cache(maxsize=8)
+def _helper_identity(paths, states):
+    digest = sha256()
+    for path, state in zip(paths, states):
+        if state in (None, "invalid"):
+            digest.update(str(state).encode("ascii"))
+            continue
+        with os.fdopen(os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)), "rb") as stream:
+            digest.update(file_digest(stream, "sha256").digest())
+        if state != _helper_state(path):
+            raise OSError("Engine helper changed during identification.")
+    return digest.hexdigest()[:20]
+
+
+def _mac_gnu_profile(root):
+    """Keep the base 12.2 identity for projects created without either helper."""
+    if sys.platform != "darwin" or platform.machine() != "arm64":
+        return ""
+    folder = Path(root) / "GPL/DemanglerGnu/os/mac_arm_64"
+    paths = tuple(folder / ("demangler_gnu_v" + version) for version in ("2_41", "2_24"))
+    states = tuple(map(_helper_state, paths))
+    if not any(states):
+        return ""
+    pair = "incomplete" if any(s in (None, "invalid") for s in states) else "2.41,2.24"
+    return " + GNU " + pair + " @" + _helper_identity(paths, states)
+
+
 def engine_id():
     root = os.getenv("GHIDRA_INSTALL_DIR")
     if not root:
@@ -28,7 +69,9 @@ def engine_id():
     try:
         props = (Path(root) / "Ghidra/application.properties").read_text(encoding="utf-8")
         match = re.search(r"(?m)^application.version=([\w.-]{1,64})$", props)
-        return "Ghidra " + match[1] if match else ""
+        if not match:
+            return ""
+        return "Ghidra " + match[1] + (_mac_gnu_profile(root) if match[1] == "12.2" else "")
     except (OSError, UnicodeError):
         return ""
 

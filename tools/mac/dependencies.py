@@ -15,6 +15,7 @@ from archives import sha256
 import decoder
 import editor_inputs
 import engine122
+import gnu
 import inputs
 import notices
 
@@ -161,6 +162,10 @@ def dependency_rows(resources, build, files):
     if decoder.check(files):
         rows.append(("Capstone", decoder.VERSION, "BSD-3-Clause", decoder.LIBRARY, decoder.NOTICE,
                      "Pinned macOS wheel " + decoder.SHA256))
+    if modern and gnu.check(files):
+        for release, path in zip(gnu.VERSIONS, gnu.HELPERS):
+            rows.append(("Ghidra GNU demangler " + release, release, "GPL-3.0", path, gnu.NOTICE,
+                         "Local arm64 build from the Ghidra 12.2 GNU source inventory " + gnu.TREE))
     for key, name, license_name, notice, origin in (
             ("ghidra", "Ghidra", "Apache-2.0 + component notices", "engines/ghidra/LICENSE", "application.properties"),
             ("java", "Java", "GPL-2.0 + Classpath Exception", "jre/legal/java.base/LICENSE", "jre/release"),
