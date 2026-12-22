@@ -119,6 +119,12 @@ CREATE TABLE IF NOT EXISTS assignments(
 );
 CREATE INDEX IF NOT EXISTS cluster_members ON assignments(pid,cluster,fid);
 CREATE INDEX IF NOT EXISTS component_members ON assignments(pid,component,fid);
+CREATE TABLE IF NOT EXISTS questions(
+    seq INTEGER PRIMARY KEY, pid TEXT NOT NULL REFERENCES projects(id), qid TEXT NOT NULL,
+    request TEXT NOT NULL, receipt TEXT NOT NULL, dependencies TEXT NOT NULL, version TEXT NOT NULL,
+    updated INTEGER NOT NULL, UNIQUE(pid,qid)
+);
+CREATE INDEX IF NOT EXISTS saved_questions ON questions(pid,seq);
 """
 
 

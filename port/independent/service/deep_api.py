@@ -8,7 +8,7 @@ from typing import Annotated, Literal
 from fastapi import HTTPException, Request
 from pydantic import Field
 
-from . import deep_catalog, deep_graph, deep_groups, deep_inputs, deep_reports, deep_views
+from . import deep_catalog, deep_graph, deep_groups, deep_inputs, deep_questions, deep_reports, deep_views
 from .deep_runner import Runner
 from .deep_store import DeepStore, project
 from .models import Model
@@ -23,6 +23,24 @@ RowNumber = Annotated[int, Field(ge=1, le=2**53-1)]
 class Selection(Model):
     module: ModuleID
     rva: RVA | None = None
+
+
+class Location(Model):
+    module: ModuleID
+    rva: RVA
+
+
+class Question(Model):
+    kind: Literal["path", "return", "rounding", "field"]
+    query: str = Field(default="", max_length=500)
+    start: Location | None = None
+    goal: Location | None = None
+    offset: int | None = Field(default=None, strict=True, ge=-(2**31), lt=2**31)
+    parameter: int | None = Field(default=None, strict=True, ge=0, le=255)
+
+
+class SaveQuestion(Question):
+    expected: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")] | None = None
 
 
 class Note(Model):
@@ -194,6 +212,24 @@ class Service:
             if record is None:
                 raise HTTPException(409, "This function is still pending.")
             return trace_value(record, operation=operation, parameter=parameter, direction=direction, limit=64)
+
+        @api.post("/deep/{pid}/question")
+        def answer(pid: ProjectID, change: Question):
+            return read(deep_questions.answer, pid, change.model_dump(exclude_none=True))
+
+        @api.post("/deep/{pid}/questions")
+        def save_question(pid: ProjectID, change: SaveQuestion):
+            try:
+                request = change.model_dump(exclude_none=True, exclude={"expected"})
+                prepared = read(deep_questions.prepare, pid, request, change.expected)
+                with self.local().store.db(True) as db:
+                    return deep_questions.save(db, pid, prepared)
+            except deep_views.Conflict as exc:
+                raise HTTPException(409, str(exc)) from None
+
+        @api.get("/deep/{pid}/questions")
+        def questions(pid: ProjectID, cursor: str | None = None, limit: PageSize = 20):
+            return read(deep_questions.saved, pid, cursor, limit)
 
         @api.get("/deep/{pid}/groups")
         def groups(pid: ProjectID, cursor: str | None = None, limit: PageSize = 60):

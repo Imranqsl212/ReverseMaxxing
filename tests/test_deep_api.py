@@ -175,6 +175,65 @@ class API(unittest.IsolatedAsyncioTestCase):
                          ["items"][0]["status"], "stable")
         self.assertEqual((await self.post(pid + "/activate"))["active"], pid[1:])
 
+    async def test_questions_are_local_to_one_project_and_reviewable(self):
+        pid = await self.submit()
+        await self.finish(pid)
+        first, second = (await self.call(pid + "/modules"))["items"]
+        start = dict(module=first["id"], rva="0x1000")
+        goal = dict(module=second["id"], rva="0x1000")
+        request = dict(kind="path", query="private question", start=start, goal=goal)
+        before = len(self.backend.calls)
+        result = await self.post(pid + "/question", json=request)
+        self.assertEqual(result["status"], "observed")
+        self.assertRegex(result["token"], "^[a-f0-9]{64}$")
+        self.assertEqual([link["kind"] for link in result["links"]], ["direct", "import"])
+        self.assertEqual(result["links"][-1]["target"]["module"], second["id"])
+        self.assertEqual(result["steps"][0]["address"], "0x401004")
+        self.assertEqual((await self.call(pid + "/questions"))["items"], [])
+        saved = await self.post(pid + "/questions", json=dict(request, expected=result["token"]))
+        self.assertFalse(saved["stale"])
+        self.assertEqual((await self.post(pid + "/questions", json=request))["id"], saved["id"])
+        await self.api.deep.close()
+        record, = (await self.call(pid + "/questions"))["items"]
+        self.assertEqual(record["request"], request)
+        await self.post(pid + "/note", json=dict(goal, rva="0x1010", text="unrelated", revision=0))
+        self.assertFalse((await self.call(pid + "/questions"))["items"][0]["stale"])
+        await self.post(pid + "/note", json=dict(start, rva="0x1010", text="review", revision=0))
+        await self.post(pid + "/questions", json=dict(request, expected=result["token"]), code=409)
+        self.assertTrue((await self.call(pid + "/questions"))["items"][0]["stale"])
+        report = await self.call(pid + "/report")
+        self.assertTrue(report["questions"][0]["stale"])
+        self.assertEqual(report["questions"][0]["links"][-1]["target"], goal)
+        for secret in ("private question", "paint.dll", "save_details", "private memo", "/* sample */"):
+            self.assertNotIn(secret, json.dumps(report))
+        self.assertFalse((await self.post(pid + "/questions", json=request))["stale"])
+        self.assertEqual(len(self.backend.calls), before)
+        other = await self.submit(files=(DEFAULT[0],), base=pid[1:])
+        await self.finish(other)
+        self.assertEqual((await self.call(other + "/questions"))["items"], [])
+        await self.post(other + "/question", json=request, code=404)
+
+    async def test_questions_validation_and_negative_answers(self):
+        pid = await self.submit()
+        await self.finish(pid)
+        for payload in (dict(kind="path"), dict(kind="field", query="x", offset=True),
+                        dict(kind="path", query="x", offset=0), dict(kind="return", query="x", parameter=256),
+                        dict(kind="rounding", query="x"*501), dict(kind="rounding", query="x", parameter=1.0),
+                        dict(kind="field", query="x", offset=2**31), dict(kind="field", query="\x00")):
+            await self.post(pid + "/question", json=payload, code=422)
+        for query in ("this symbol was never compiled", "never" * 100):
+            result = await self.post(pid + "/question", json=dict(kind="return", query=query))
+            self.assertEqual((result["status"], result["steps"]), ("unknown", []))
+            self.assertTrue(result["limits"])
+            await self.post(pid + "/questions", json=dict(kind="return", query=query))
+        page = await self.call(pid + "/questions?limit=1")
+        self.assertIsNotNone(page["next"])
+        more = await self.call(pid + "/questions", params=dict(cursor=page["next"]))
+        self.assertNotEqual(more["items"][0]["id"], page["items"][0]["id"])
+        self.assertIsNone(more["next"])
+        result = await self.post(pid + "/question", json=dict(kind="field", query="0x1000"))
+        self.assertEqual((result["status"], len(result["anchors"])), ("unknown", 2))
+
     async def test_pause_restart_cancel_resume_do_not_repeat_saved_pages(self):
         self.backend.block = ("save", "bodies")
         pid = await self.submit()

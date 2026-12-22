@@ -35,6 +35,7 @@ def _public_ref(ref):
 
 
 def report(db, pid):
+    from . import deep_questions
     summary = deep_views.status(db, pid)
     public = {k: summary[k] for k in ("profile", "status", "phase", "files", "bytes", "modules",
                                        "loaded", "indexed", "linked", "selection", *deep_views.FIELDS)}
@@ -62,6 +63,10 @@ def report(db, pid):
                 result["references"].append({"source": _public_ref(row["source"]), "site": row["site"],
                      "target": _public_ref(row["target"]), "kind": row["kind"], "status": row["status"],
                      "alternatives": len(row["candidates"]), "clipped": row["truncated"]})
+    checks = deep_questions.saved(db, pid, limit=20, public=True)
+    result.update(questions=checks["items"], questions_clipped=bool(checks["next"]))
+    if len(dump(result).encode()) > MAX_MANIFEST:
+        result.update(questions=[], questions_clipped=bool(checks["items"]))
     if len(dump(result).encode()) > MAX_MANIFEST:
         result.update(observations=[], observations_clipped=True)
     if len(dump(result).encode()) > MAX_MANIFEST:
