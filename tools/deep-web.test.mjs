@@ -31,6 +31,48 @@ test('Saved questions identify one reviewed answer even when the query and statu
   for(const patch of [{id:moduleB},{token:other},{status:'unknown'},{stale:true},{token:undefined},{id:'x'}]){
     assert.equal(questionReceipt(session,data,{...receipt,...patch}),false)
   }
+  const legacy={status:'partial'}
+  assert.equal(questionReceipt(session,legacy,{...receipt,token:undefined}),false)
+  assert.equal(questionStored(session,{id:moduleA,legacy},legacy),false)
+})
+
+test('A late question write cannot replace a different answer, clear a conflict or unlock another write',async()=>{
+  const {questionWrites}=await import('../port/independent/web/deep-questions.js')
+  const saves=questionWrites()
+  const path=projectURL(id),other=projectURL('b'.repeat(32))
+  const a={kind:'return',start:target,query:''},b={...a,start:{...target,module:moduleB}}
+  const events=[]
+  const remove=saves.watch(path,saved=>events.push(saved))
+  const finishA=saves.begin(path,a),finishB=saves.begin(path,b)
+  assert.equal(saves.begin(path,{...a}),null)
+  assert.equal(saves.begin(path,{start:{rva:'0x01FF',module:moduleA},kind:'return',query:' '}),null)
+  assert.equal(saves.current(path,{...a,parameter:0}).saving,undefined)
+  saves.forget(path,a)
+  assert.ok(saves.current(path,a).saving)
+  assert.equal(saves.current(other,a).saving,undefined)
+  const elsewhere=saves.begin(other,a)
+  elsewhere({id:moduleB})
+  const error={status:409}
+  finishB({error})
+  assert.equal(saves.current(path,b).error,error)
+  assert.equal(saves.current(path,a).saving,true)
+  finishA({id:moduleA})
+  assert.equal(saves.current(path,b).error,error)
+  assert.equal(saves.current(path,a).id,moduleA)
+  saves.forget(path,b)
+  assert.equal(saves.current(path,b).error,undefined)
+  assert.equal(saves.current(path,a).id,moduleA)
+  remove()
+  const count=events.length
+  assert.equal(events.filter(Boolean).length,1)
+  const final=saves.begin(path,a)
+  for(let i=0;i<60;i++)saves.begin(path,{...b,query:String(i)})({id:moduleB})
+  assert.equal(saves.current(path,{...b,query:'0'}).id,undefined)
+  assert.equal(saves.current(path,a).saving,true)
+  finishA({error})
+  assert.equal(saves.current(path,a).saving,true)
+  final({id:moduleA})
+  assert.equal(events.length,count)
 })
 
 test('Free space before import uses exact bytes and separates inspection from a working estimate',async()=>{

@@ -144,14 +144,56 @@ export function questionSave(request,answer){
 
 export function questionReceipt(session,data,record){
   return digest(record?.id)&&(!session.id||session.id===record.id)&&record.stale===false&&
-    record.status===data.status&&record.token===data.token&&(data.token==null||digest(data.token))
+    record.status===data.status&&record.token===data.token&&digest(data.token)
 }
 
 export function questionStored(session,active,data){
   // A local save supersedes the receipt that opened this history entry.
   const record=active.id?active:session
   if(!digest(record.id)||record.stale||session.id&&record.id!==session.id)return false
-  return digest(data.token)?record.token===data.token:active.legacy===data
+  return digest(data.token)&&record.token===data.token
+}
+
+// A write can finish after navigation, including after a second question
+// finished saving. Keep pending writes separate from the bounded history.
+export function questionWrites(){
+  const pending=new Map(),recent=new Map(),listeners=new Set()
+  // Match the service's question identity across the editor, saved list and
+  // history, including equivalent spellings of a hexadecimal address.
+  const point=ref=>ref?[ref.module,canonicalRva(ref.rva)]:null
+  const key=(path,q)=>JSON.stringify([path,q?.kind,(q?.query||'').trim(),
+    point(q?.start),point(q?.goal),q?.offset,q?.parameter])
+  const signal=(path,saved=false)=>{for(const entry of listeners)if(entry.path===path)entry.notify(saved)}
+  return {
+    watch(path,notify){
+      const entry={path,notify}
+      listeners.add(entry)
+      return ()=>listeners.delete(entry)
+    },
+    current(path,request){
+      const id=key(path,request)
+      return pending.get(id)||recent.get(id)||{}
+    },
+    forget(path,request){
+      if(recent.delete(key(path,request)))signal(path)
+    },
+    begin(path,request){
+      const id=key(path,request)
+      if(pending.has(id))return null
+      const operation={saving:true}
+      pending.set(id,operation)
+      recent.delete(id)
+      signal(path)
+      return receipt=>{
+        if(pending.get(id)!==operation)return
+        pending.delete(id)
+        recent.set(id,receipt)
+        if(recent.size>50)recent.delete(recent.keys().next().value)
+        signal(path,!!receipt.id)
+      }
+    },
+    changed:path=>signal(path,true)
+  }
 }
 
 const malformed=()=>Object.assign(Error('Invalid local answer'),{deepProblem:'receipt'})
@@ -220,6 +262,7 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
   const role=kind=>Object.hasOwn(roles,kind)?t(...roles[kind]):label(kind)
   const prose=(key,text)=>t(text,questionText(key,text))
   const CallContext=createCallContext(React,{api,t,button,tag,number,status})
+  const writes=questionWrites()
   const {Save,Checks,Reopen}=createCallChecks(React,{api,t,button,tag,Failure,busy,unsaved,notify,useRead,CallContext,callRows})
   const Labels=createLabels(React,{api,t,button,tag,number,Modes})
   const ActionPicker=createActionPicker(React,{api,t,button,tag,number,status,Failure,Modes,callRows,CallContext,previewText})
@@ -553,29 +596,32 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
     const lookup=session?.lookup
     const initial=session?.draft||request
     const signature=JSON.stringify(request)
-    const input=useRef(null),mounted=useRef(false)
+    const input=useRef(null)
     const actionSeed=useRef('')
     const action=query=>{actionSeed.current=query;go({question:{action:{}}})}
     const [draft,setDraft]=useState(()=>questionDraft(initial))
     const [open,expand]=useState(false)
-    const [saved,update]=useState({})
+    const [,update]=useState(0)
     const [library,bump]=useState(0)
     const checksRevision=JSON.stringify([callRevision,revision,library])
-    const onSave=renderSave||(({request,data})=>h(Save,{key:data.token,path,request,data,changed:()=>bump(n=>n+1)}))
+    const onSave=renderSave||(({request,data})=>h(Save,{key:data.token,path,request,data,changed:()=>writes.changed(path)}))
     const answer=useAnswer(path,request,revision)
     const anchors=[...(answer.data?.anchors||[]),...(answer.data?.alternatives||[]),...(session?.anchors||[])]
-    useEffect(()=>{mounted.current=true;return ()=>{mounted.current=false}},[])
+    useEffect(()=>writes.watch(path,saved=>{
+      update(n=>n+1)
+      if(saved)bump(n=>n+1)
+    }),[path])
     useEffect(()=>{setDraft(questionDraft(initial))},[JSON.stringify(initial)])
-    const active=saved.signature===signature?saved:{}
+    const active=writes.current(path,request)
     const conflict=active.error?.status===409
     const retry=()=>{
-      if(active.error)update({})
+      if(active.error)writes.forget(path,request)
       answer.retry()
     }
     const choose=(next,id=null,stale=false,anchors=[],token)=>{
       expand(false)
       setDraft(questionDraft(next))
-      if(id)update({})
+      if(id)writes.forget(path,next)
       if(JSON.stringify(next)===signature)retry()
       if(JSON.stringify(next)!==signature||id)go({question:{request:next,id,stale,anchors,token}})
     }
@@ -585,20 +631,19 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
     }
     async function save(){
       if(!request||!answer.data||active.saving||conflict)return
-      update({signature,saving:true})
-      const task=post(api,path+'/questions',questionSave(request,answer.data))
-      unsaved.add(task)
+      const finish=writes.begin(path,request)
+      if(!finish)return
+      let task
       try{
+        task=post(api,path+'/questions',questionSave(request,answer.data))
+        unsaved.add(task)
         const record=await task
         if(!questionReceipt(session,answer.data,record))throw malformed()
-        if(mounted.current){
-          update({signature,id:record.id,token:record.token,legacy:record.token?null:answer.data})
-          bump(n=>n+1)
-        }
+        finish({id:record.id,token:record.token})
       }catch(error){
-        if(mounted.current)update({signature,error})
+        finish({error})
         notify(t('Could not save the question.','Не удалось сохранить вопрос.'))
-      }finally{unsaved.delete(task)}
+      }finally{if(task)unsaved.delete(task)}
     }
     return h('section',{className:'dpa-questions'},
       h('div',{className:'dpa-head'},

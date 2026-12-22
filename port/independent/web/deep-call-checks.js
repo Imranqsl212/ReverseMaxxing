@@ -68,7 +68,8 @@ export function createCallChecks(React,{api,t,button,tag,Failure,busy,unsaved,no
       try{
         const reply=await task
         if(!savedReceipt(path,data,reply))refuse()
-        if(mounted.current){set('saved');changed?.()}
+        if(mounted.current)set('saved')
+        changed?.()
       }catch(error){
         if(mounted.current)set(error?.status===409?'stale':'error')
         else notify(t('Could not save this call check.','Не удалось сохранить проверку вызовов.'))
