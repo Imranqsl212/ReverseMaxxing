@@ -17,11 +17,12 @@ def revision(db, pid, module):
         LEFT JOIN catalog_state c ON c.mid=m.mid AND c.profile=?
         WHERE m.pid=? ORDER BY m.mid""", (deep_catalog.Catalog.profile,pid))
     inputs = [tuple(r) for r in declarations]
-    stats = db.execute("""SELECT r.snapshot,r.processed,r.status,a.digest,a.sites,a.clipped,a.omitted,a.status
+    stats = db.execute("""SELECT r.snapshot,r.processed,r.status,r.skipped,r.limited,
+                                 a.digest,a.sites,a.clipped,a.omitted,a.status
         FROM catalog_state c JOIN range_state r USING(cid) JOIN api_state a USING(rid)
         WHERE c.mid=? AND c.profile=? AND r.profile=?""",
                        (module,deep_catalog.Catalog.profile,deep_calls.PROFILE)).fetchone()
-    return identity("call-check/1", pid, module, inputs, tuple(stats) if stats else None)
+    return identity("call-check/2", pid, module, inputs, tuple(stats) if stats else None)
 
 
 def _public(answer):
@@ -34,10 +35,13 @@ def _public(answer):
         sites.append(dict(owner=row["owner"], site=row["site"], thunk=row["target"], focus=row["focus"],
                           binding=row["binding"], provider=dict(module=p["module"], rva=p["rva"])))
     path = [{k: s[k] for k in ("owner","start","end","kind","next")} for s in result["path"]]
+    point = {k: answer["selection"][k] for k in ("owner","site","thunk")}
+    fields = ("status","imports","skipped","limited","omitted","clipped","neighbors_clipped","options_clipped")
+    coverage = {k: answer["coverage"][k] for k in fields if k in answer["coverage"]}
     return dict(scope="selected-static-path", partial=True, status=result["status"], reason=result["reason"],
-                module=answer["module"], digest=answer["digest"], selection=answer["selection"],
+                module=answer["module"], digest=answer["digest"], selection=point,
                 additional_calls=len(answer["anchors"]), witnesses=sites, path=path,
-                coverage=answer["coverage"], runtime="unknown", global_unique=None)
+                coverage=coverage, runtime="unknown", global_unique=None)
 
 
 def save(store, pid, answer, expected):

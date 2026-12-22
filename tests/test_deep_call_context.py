@@ -111,6 +111,29 @@ class CallContext(unittest.TestCase):
         with self.store.db() as db:
             self.assertEqual(db.execute("SELECT count(*) FROM api_sites").fetchone()[0],1)
 
+    def test_receipt_projects_nested_fields_and_copies_them(self):
+        pid, mid, _, digest = self.setup_image()
+        with patch.object(deep_catalog,"preview",return_value=self.preview(mid,digest)):
+            answer = self.search(pid,mid,["private_drawing","finish"])
+        original = checks._public(answer)
+        expected = json.loads(json.dumps(original))
+        answer["selection"] = dict(answer["selection"], label="private_drawing")
+        answer["coverage"]["debug"] = {"path":"private.so"}
+        self.assertEqual(checks._public(answer),expected)
+        self.assertEqual(original,expected)
+
+    def test_receipt_invalidated_by_changes_in_range_coverage(self):
+        pid, mid, _, digest = self.setup_image()
+        with patch.object(deep_catalog,"preview",return_value=self.preview(mid,digest)):
+            answer = self.search(pid,mid,["private_drawing","finish"])
+        item = checks.save(self.store,pid,answer,answer["token"])
+        for field in ("skipped","limited"):
+            with self.subTest(field=field), self.store.db(True) as db:
+                self.assertFalse(checks.reopen(db,pid,item["id"])["stale"])
+                db.execute(f"UPDATE range_state SET {field}={field}+1")
+                self.assertTrue(checks.reopen(db,pid,item["id"])["stale"])
+                db.execute(f"UPDATE range_state SET {field}={field}-1")
+
     def test_saved_check_reopens_in_its_own_project_and_shares_only_offsets(self):
         pid, mid, _, digest = self.setup_image()
         other, _ = self.ingest(False)
