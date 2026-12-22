@@ -163,9 +163,11 @@ port/independent/service/debug_session.py
 port/independent/service/deep_addresses.py
 port/independent/service/deep_api.py
 port/independent/service/deep_calculations.py
+port/independent/service/deep_call_context.py
 port/independent/service/deep_calls.py
 port/independent/service/deep_catalog.py
 port/independent/service/deep_compare.py
+port/independent/service/deep_context.py
 port/independent/service/deep_cpp.py
 port/independent/service/deep_declarations.py
 port/independent/service/deep_dependencies.py
@@ -347,9 +349,11 @@ tests/test_debug.py
 tests/test_deep_addresses.py
 tests/test_deep_api.py
 tests/test_deep_calculations.py
+tests/test_deep_call_context.py
 tests/test_deep_calls.py
 tests/test_deep_catalog.py
 tests/test_deep_compare.py
+tests/test_deep_context.py
 tests/test_deep_cpp.py
 tests/test_deep_declarations.py
 tests/test_deep_dependencies.py

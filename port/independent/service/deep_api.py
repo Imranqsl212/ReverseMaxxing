@@ -54,6 +54,23 @@ class FrameRoute(Location):
     q: str = Field(min_length=2, max_length=128)
 
 
+Symbol = Annotated[str, Field(pattern=r"^[a-zA-Z0-9_$][a-zA-Z0-9_.$+@~-]{0,159}$")]
+PositiveRVA = Annotated[str, Field(pattern=r"^0x(?:0|[1-9a-f][0-9a-f]{0,15})$")]
+
+
+class ChosenCall(Model):
+    owner: PositiveRVA
+    site: PositiveRVA
+    thunk: PositiveRVA
+
+
+class CallContext(Model):
+    module: ModuleID
+    symbol: Symbol
+    anchors: list[Symbol] = Field(max_length=6)
+    selection: ChosenCall | None = None
+
+
 class DeclarationStep(Model):
     module: ModuleID | None = None
     limit: int = Field(default=32, ge=1, le=64, strict=True)
@@ -298,6 +315,27 @@ class Service:
                       cursor: str | None = None, limit: Annotated[int, Field(ge=1, le=60)] = 24):
             from . import deep_calls
             return read(deep_calls.page, pid, q, module, cursor, limit)
+
+        @api.post("/deep/{pid}/call-context")
+        async def call_context(pid: ProjectID, item: CallContext, request: Request, response: Response):
+            from . import deep_call_context
+            response.headers["Cache-Control"] = "no-store"
+            async with self._verifying:
+                if await request.is_disconnected():
+                    raise HTTPException(409, "Call check stopped.")
+                job = asyncio.create_task(deep_call_context.search(self.local().store, pid, **item.model_dump()))
+                try:
+                    while not job.done():
+                        await asyncio.wait([job], timeout=.1)
+                        if not job.done() and await request.is_disconnected():
+                            raise HTTPException(409, "Call check stopped.")
+                    return job.result()
+                except deep_call_context.Stale as exc:
+                    raise HTTPException(409, str(exc)) from None
+                finally:
+                    if not job.done():
+                        job.cancel()
+                        await asyncio.gather(job, return_exceptions=True)
 
         @api.get("/deep/{pid}/preview")
         async def preview(pid: ProjectID, module: ModuleID, rva: RVA, unwind: bool = False):

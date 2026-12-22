@@ -348,6 +348,25 @@ class API(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(reverse["projects"], {"current": next_pid[1:], "other": pid[1:], "support": None})
         self.assertEqual((await self.post(pid + "/activate"))["active"], pid[1:])
 
+    async def test_static_call_context_refuses_unknown_sites_and_unsupported_frames(self):
+        pid = await self.submit()
+        await self.finish(pid)
+        mid = (await self.call(pid + "/modules"))["items"][0]["id"]
+        path = pid + "/call-context"
+        request = dict(module=mid, symbol="paint", anchors=["prepare", "finish"])
+        reply = await self.post(path, json=request)
+        self.assertEqual(reply["project"], pid[1:])
+        self.assertEqual(reply["result"]["status"], "unknown")
+        self.assertEqual(reply["result"]["reason"], "unsupported-image")
+        self.assertIsNone(reply["result"]["role"])
+        self.assertIsNone(reply["global_unique"])
+        self.assertTrue(reply["partial"])
+        for changes in (dict(anchors=[]),dict(anchors=["prepare"]),dict(anchors=["paint","finish"]),
+                        dict(anchors=["one"]*7),dict(anchors=["a","a"]),dict(symbol=" "),
+                        dict(role="verified"),dict(selection={"owner":"0x10","site":"0x13"})):
+            await self.post(path, json=dict(request, **changes), code=422)
+        await self.post(path, json=dict(request,module="f"*64), code=404)
+
     async def test_operation_observations_preserve_body_and_have_a_local_boundary(self):
         pid = await self.submit()
         await self.finish(pid)

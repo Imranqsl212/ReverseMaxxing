@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Transactional call-site lookup, including changing provider sets in shared modules."""
 from time import monotonic
+import hashlib
 import unittest
 from unittest.mock import patch
 
@@ -53,6 +54,7 @@ class Calls(unittest.TestCase):
         first = self.read(calls.page, pid, limit=1)
         item, = first["items"]
         self.assertEqual((item["module"],item["source"],item["site"]), (app,"0x600","0x600"))
+        self.assertEqual(item["digest"],hashlib.sha256(image()).hexdigest())
         self.assertEqual(item["import"]["status"], "possible")
         self.assertEqual(item["import"]["candidates"][0]["mid"], lib)
         self.assertIsNone(item["import"]["target_mid"])

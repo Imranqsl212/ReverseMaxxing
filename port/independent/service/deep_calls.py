@@ -119,7 +119,7 @@ def _scope(db, pid, module):
     project(db, pid)
     if module is not None:
         member(db, pid, module)
-    rows = db.execute("""SELECT s.mid,s.name,m.format,m.architecture,c.cid,c.status AS catalog,
+    rows = db.execute("""SELECT s.mid,s.name,m.sha256,m.format,m.architecture,c.cid,c.status AS catalog,
             r.rid,r.status AS state,a.sites,a.status,a.omitted,a.clipped,a.reason,
             old.rid AS legacy FROM members s JOIN modules m USING(mid)
             LEFT JOIN catalog_state c ON c.mid=s.mid AND c.profile=?
@@ -216,7 +216,7 @@ def page(db, pid, q="", module=None, cursor=None, limit=24):
             resolved[key] = _evidence(db, pid, row["mid"], json.loads(site["proof"]))
         data = {k: site[k] for k in ("source","site","address","bytes","text","origin")}
         data["import"] = resolved[key]
-        items.append(dict(data, module=row["mid"], module_name=row["name"]))
+        items.append(dict(data, module=row["mid"], module_name=row["name"], digest=row["sha256"]))
     current = pack_cursor(context,high,rid,after,start,total)
     following = None
     if len(matches) > limit:
