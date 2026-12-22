@@ -204,6 +204,13 @@ class Service:
                     cursor: str | None = None, limit: PageSize = 60, start: RowNumber = 1, rva: RVA | None = None):
             return read(deep_catalog.page, pid, module, kind, cursor=cursor, limit=limit, start=start, rva=rva)
 
+        @api.get("/deep/{pid}/starts")
+        def early_starts(pid: ProjectID, response: Response, q: str = "", module: ModuleID | None = None,
+                         cursor: str | None = None, limit: Annotated[int, Field(ge=1, le=60)] = 24,
+                         start: RowNumber = 1):
+            response.headers["Cache-Control"] = "no-store"
+            return read(deep_catalog.starts, pid, q, module, cursor, limit, start)
+
         @api.get("/deep/{pid}/functions")
         def functions(pid: ProjectID, module: ModuleID | None = None, q: str = "", status: str = "", group: str = "",
                       cursor: str | None = None, limit: PageSize = 60, start: RowNumber = 1):

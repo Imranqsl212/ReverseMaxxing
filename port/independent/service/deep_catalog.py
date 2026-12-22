@@ -8,6 +8,7 @@ Candidate observations never enter the engine's functions or coverage tables.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import sqlite3
@@ -157,6 +158,129 @@ def page(db, pid, mid, kind, cursor=None, limit=60, start=1, rva=None):
             raise ValueError("The saved catalog page is unavailable.")
     return {"metadata": metadata, "items": items, "start": first, "total": end,
             "next": pack_cursor(context, end, last) if last < end else None}
+
+
+# Cross-module preview search uses loader starts only. An ordinary engine
+# function, a frame declaration and a call site have different denominators.
+_SEARCH_ROWS = 16_384
+_SEARCH_MODULES = 256
+
+
+def early(db, pid):
+    """Sum published counters. Do not read symbols, instructions or engine bodies."""
+    from . import deep_calls, deep_engine_ranges
+    result = dict(_ZERO, catalogs=0, incomplete=0, frames=0, direct=0, sites=0, limited=0)
+    for row in db.execute("""SELECT c.indexed,c.status,coalesce(r.processed,l.processed,0) AS frames,
+            coalesce(r.edges,l.edges,0) AS direct,coalesce(a.sites,0) AS sites,
+            coalesce(r.limited,l.limited,0) AS limited
+            FROM members s JOIN catalog_state c ON c.mid=s.mid AND c.profile=?
+            LEFT JOIN range_state r ON r.cid=c.cid AND r.profile=?
+            LEFT JOIN range_state l ON l.cid=c.cid AND l.profile=?
+            LEFT JOIN api_state a ON a.rid=r.rid WHERE s.pid=?""",
+                          (Catalog.profile, deep_calls.PROFILE, deep_engine_ranges.RANGE_PROFILE, pid)):
+        counts = json.loads(row["indexed"])
+        for field in _ZERO:
+            result[field] += counts[field]
+        result["catalogs"] += row["status"] in ("ready", "partial")
+        result["incomplete"] += row["status"] != "ready"
+        for field in ("frames", "direct", "sites", "limited"):
+            result[field] += row[field]
+    return result
+
+
+def _start_scope(db, pid, module, offset):
+    """Bind navigation to the committed start count of *each* immutable image.
+
+    This stream never pulls all start names into memory. An advancing producer
+    invalidates the multi-image cursor rather than inserting rows behind it.
+    """
+    from .deep_store import member, project
+    if module is None:
+        project(db, pid)
+    else:
+        member(db, pid, module)
+    sql = """SELECT s.mid,s.name,m.architecture,c.cid,c.snapshot,c.indexed
+             FROM members s JOIN modules m USING(mid)
+             JOIN catalog_state c ON c.mid=s.mid AND c.profile=? WHERE s.pid=?"""
+    params = [Catalog.profile, pid]
+    if module:
+        sql += " AND s.mid=?"
+        params.append(module)
+    digest = hashlib.sha256()
+    total, selected = 0, []
+    for row in db.execute(sql + " ORDER BY s.rank,s.mid", params):
+        count = json.loads(row["indexed"])["starts"]
+        if not count:
+            continue
+        digest.update(dump([row["mid"], row["cid"], row["snapshot"], count]).encode())
+        if total + count > offset and len(selected) < _SEARCH_MODULES:
+            selected.append((row, total, count))
+        total += count
+    return total, selected, digest.hexdigest()
+
+
+def starts(db, pid, q="", module=None, cursor=None, limit=24, start=1):
+    """Return a bounded slice of committed catalog starts in module and sequence order.
+
+    Rows refer to the unfiltered catalog. Both exact RVA probes and ordinal
+    jumps use existing indexes. If a name scan ends early, advance its cursor
+    even when it found no matches.
+    """
+    if (type(start) is not int or not 1 <= start < 1 << 63 or type(limit) is not int
+            or not 1 <= limit <= 60 or not isinstance(q, str) or len(q) > 128
+            or any(not c.isprintable() for c in q) or cursor is not None and start != 1):
+        raise ValueError("Choose a start, one line to search and a page of 1 to 60 entries.")
+    query = q.strip().casefold()
+    exact = hexadecimal(query) if query.startswith(("0x", "-0x")) else None
+    scope = ("loader-starts/1", Catalog.profile, pid, module, query)
+    if cursor is not None:
+        offset, first, second = unpack_cursor(scope, cursor, 3)
+    else:
+        offset = start - 1
+    total, modules, stamp = _start_scope(db, pid, module, offset)
+    marker = int(stamp[:15], 16), int(stamp[15:30], 16)
+    if cursor is not None and ((first, second) != marker or offset > total):
+        raise ValueError("The loader catalog changed. Refresh the results.")
+    items = []
+    result = dict(snapshot=stamp, items=items, scanned=0, start=offset+1, total=total,
+                  start_cursor=pack_cursor(scope, offset, *marker) if offset <= total else None,
+                  limited=False, next=None)
+    for row, previous, count in modules:
+        after = max(offset - previous, 0)
+        imagebase = None
+        if exact is not None:
+            rows = db.execute("""SELECT * FROM catalog_starts
+                WHERE cid=? AND rva=? AND seq>? AND seq<=?""", (row["cid"], exact, after, count))
+            offset = previous + count
+            result["scanned"] += 1
+        else:
+            maximum = min(count, after + _SEARCH_ROWS - result["scanned"])
+            rows = db.execute("""SELECT * FROM catalog_starts
+                WHERE cid=? AND seq>? AND seq<=? ORDER BY seq""", (row["cid"], after, maximum))
+        for entry in rows:
+            seq = entry["seq"]
+            if exact is None:
+                if previous + seq != offset + 1:
+                    raise ValueError("The saved start sequence is incomplete.")
+                result["scanned"] += 1
+                offset += 1
+                if query and query not in entry["name"].casefold():
+                    continue
+            if imagebase is None:
+                metadata, = db.execute("SELECT metadata FROM catalog_state WHERE cid=?", (row["cid"],)).fetchone()
+                imagebase = int(json.loads(metadata)["imagebase"], 16)
+            item = _public_row("starts", entry, imagebase)
+            items.append(dict(item, module=row["mid"], module_name=row["name"], architecture=row["architecture"],
+                              row=previous + seq, module_row=seq))
+            if len(items) == limit:
+                break
+        if len(items) == limit or result["scanned"] >= _SEARCH_ROWS:
+            break
+        if offset < previous + count:
+            raise ValueError("The saved start sequence is incomplete.")
+    if offset < total:
+        result.update(next=pack_cursor(scope, offset, *marker), limited=len(items) < limit)
+    return result
 
 
 def _phase(counts, indexed):

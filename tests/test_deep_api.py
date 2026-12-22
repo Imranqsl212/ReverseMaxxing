@@ -501,6 +501,24 @@ class API(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(point["label"], str(await self.call(pid + "/report")))
         self.assertEqual(state, await self.call(pid))
 
+    async def test_browse_catalog_starts_without_touching_engine_counts_or_annotations(self):
+        from test_deep_catalog import unwind_table
+        image, first = unwind_table(115, 0x400000)
+        pid = await self.submit([("catalog-input", image)])
+        status = await self.finish(pid)
+        self.assertEqual(status["early"]["starts"], 115)
+        module = (await self.call(pid + "/modules"))["items"][0]["id"]
+        endpoint = pid + "/starts"
+        chosen = await self.call(endpoint, params={"start":104, "limit":3})
+        self.assertEqual([r["row"] for r in chosen["items"]], [104, 105, 106])
+        again = await self.call(endpoint, params={"cursor":chosen["start_cursor"],"limit":3})
+        self.assertEqual(chosen, again)
+        exact = await self.call(endpoint, params={"module":module,"q":hex(first+103*4)})
+        self.assertEqual(exact["items"], chosen["items"][:1])
+        await self.call(endpoint, params={"cursor":chosen["next"],"q":"something"}, code=422)
+        await self.call(endpoint, params={"module":"f"*64}, code=404)
+        self.assertEqual(await self.call(pid), status)
+
     async def test_walk_a_verified_direct_call_into_an_export_before_engine_navigation(self):
         from test_deep_engine_unwind import CAPSTONE
         from test_deep_range_imports import drawing

@@ -75,8 +75,9 @@ def _place(db, pid):
 
 
 def workspace(db, pid):
+    from .deep_catalog import early
     # Private navigation state is deliberately absent from reports and analysis snapshots.
-    return dict(status(db, pid), place=_place(db, pid))
+    return dict(status(db, pid), place=_place(db, pid), early=early(db, pid))
 
 
 def change_place(db, pid, expected, point=None):
