@@ -92,6 +92,18 @@ class Runner:
                 return dict(member(db, pid, mid))
         return None
 
+    def _early_references(self, pid):
+        from . import deep_ranges
+        with self.store.db() as db:
+            db.execute("BEGIN")
+            pending = deep_ranges.waiting(db, pid)
+        if pending:
+            self.store.set_phase(pid, "ranges")
+        for mid in pending:
+            if self.stopping.is_set() or not deep_ranges.run(self.store, pid, mid, self.stopping.is_set):
+                return False
+        return True
+
     async def _project(self, pid):
         check = self.stopping.is_set
         await asyncio.to_thread(self.store.set_phase, pid, "inventory")
@@ -101,6 +113,8 @@ class Runner:
                 break
             if await asyncio.to_thread(deep_catalog.run, self.store, pid, job, check) is None:
                 return
+        if check() or self.closing or not await asyncio.to_thread(self._early_references, pid):
+            return
         current = phase = None
         while not check() and not self.closing:
             job = await asyncio.to_thread(self.store.next_job, pid, current)

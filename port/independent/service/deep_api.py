@@ -138,6 +138,12 @@ class Service:
                     limit: PageSize = 60, start: RowNumber = 1):
             return read(deep_catalog.missing, pid, module, cursor, limit, start)
 
+        @api.get("/deep/{pid}/ranges")
+        def ranges(pid: ProjectID, module: ModuleID, rva: RVA | None = None,
+                   direction: Literal["in", "out"] = "out", cursor: str | None = None, limit: PageSize = 60):
+            from . import deep_ranges
+            return read(deep_ranges.page, pid, module, rva, direction, cursor, limit)
+
         @api.get("/deep/{pid}/preview")
         async def preview(pid: ProjectID, module: ModuleID, rva: RVA, unwind: bool = False):
             return await deep_catalog.preview(self.local().store, pid, module, rva, unwind=unwind)

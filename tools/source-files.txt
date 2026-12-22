@@ -143,6 +143,7 @@ port/independent/service/deep_api.py
 port/independent/service/deep_catalog.py
 port/independent/service/deep_compare.py
 port/independent/service/deep_engine.py
+port/independent/service/deep_engine_ranges.py
 port/independent/service/deep_engine_symbols.py
 port/independent/service/deep_engine_unwind.py
 port/independent/service/deep_facts.py
@@ -156,6 +157,7 @@ port/independent/service/deep_index.py
 port/independent/service/deep_inputs.py
 port/independent/service/deep_preview.py
 port/independent/service/deep_quality.py
+port/independent/service/deep_ranges.py
 port/independent/service/deep_reports.py
 port/independent/service/deep_runner.py
 port/independent/service/deep_store.py
@@ -291,15 +293,18 @@ tests/test_deep_catalog.py
 tests/test_deep_compare.py
 tests/test_deep_engine.py
 tests/test_deep_engine_quality.py
+tests/test_deep_engine_ranges.py
 tests/test_deep_engine_symbols.py
 tests/test_deep_engine_unwind.py
 tests/test_deep_facts.py
 tests/test_deep_facts_paths.py
 tests/test_deep_facts_pcode.py
 tests/test_deep_graph.py
+tests/test_deep_groups.py
 tests/test_deep_index.py
 tests/test_deep_inputs.py
 tests/test_deep_preview.py
+tests/test_deep_ranges.py
 tests/test_deep_store.py
 tests/test_desktop.py
 tests/test_dwarf_info.py
