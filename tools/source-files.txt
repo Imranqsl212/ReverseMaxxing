@@ -441,6 +441,7 @@ tools/studio/launcher/resume.go
 tools/studio/launcher/resume_test.go
 tools/studio/package.py
 tools/studio/platforms.json
+tools/studio/scale_index.py
 tools/studio/setup.py
 tools/studio/windows-diagnostics.cjs
 tools/studio/windows-smoke.cjs
