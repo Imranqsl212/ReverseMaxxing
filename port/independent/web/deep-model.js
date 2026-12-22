@@ -484,6 +484,49 @@ export function focusIndex(key,current,count,step=10){
   return Object.hasOwn(choices,key)?Math.max(0,Math.min(count-1,choices[key])):null
 }
 
+// A loader ordinal belongs to one catalog snapshot. The RVA alone is not
+// unique across the images of a project. Never retain rows, code or notes.
+export function indexEntry(table,item){
+  const target=targetOf(item)
+  if(!target||item.table&&item.table!==table)return null
+  if(table==='functions')return {table,...target}
+  return table==='starts'&&Number.isSafeInteger(item.row)&&item.row>0?
+    {table,...target,row:item.row}:null
+}
+
+export function indexEntryAt(table,items,entry){
+  if(!entry||entry.table!==table||!indexEntry(table,entry))return -1
+  const matches=item=>sameTarget(item,entry)&&(table!=='starts'||item.row===entry.row)
+  const at=items.findIndex(matches)
+  return at>=0&&!items.slice(at+1).some(matches)?at:-1
+}
+
+// Keep the opening row on the reader step. Forward can repeat a visit,
+// while an unrelated link from the reader starts its own return path.
+export function workspaceMove(history,{mode='push',origin,change={},...rest}){
+  const row=indexEntry(history.current.table,origin)
+  if(mode==='push'&&(row||history.current.indexOrigin))change={...change,indexOrigin:row}
+  const next=move(history,{...rest,mode,change})
+  const restore=mode==='back'&&next!==history?indexEntry(next.current.table,history.current.indexOrigin):null
+  return {history:next,restore}
+}
+
+export function indexCommand(event,current,page,view){
+  if(event.defaultPrevented||event.isComposing||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return null
+  const row=indexEntry(view.table,page?.items?.[current])
+  if(!row)return null
+  const key=event.key
+  if(key==='Escape'||key==='ArrowUp'&&current===0)return {action:'search'}
+  if(key==='ArrowLeft'||key==='ArrowRight'){
+    const target=adjacentPage(page,{...view,focus:row},view.trail,key==='ArrowRight',view.table==='functions'||!view.query)
+    if(!target)return null
+    const {focus,...change}=target
+    return {action:'page',change,focus:focus||null}
+  }
+  const index=focusIndex(key,current,page.items.length)
+  return index==null?null:{action:'row',index}
+}
+
 // The loader knows how many rows it parsed before the catalog pager can
 // show them all. A cursor may refer to an even earlier committed snapshot.
 export function catalogURL(path,module,kind,page={}){

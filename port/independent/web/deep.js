@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
-import {prepareFiles,importDeep,queryURL,projectURL,post,firstView,openingView,autoStarts,startQueryError,readStarts,timeline,move,verifyReport,
+import {prepareFiles,importDeep,queryURL,projectURL,post,firstView,openingView,autoStarts,startQueryError,readStarts,timeline,verifyReport,
   selections,targetOf,sameTarget,focusIndex,adjacentPage,catalogNavigation,recentViews,canonicalRva,catalogURL,catalogCoverage,previewDetails,
+  workspaceMove,indexEntry,indexEntryAt,indexCommand,
   loaderImport,routeNodes,validRangePage,symbolNames,bindingEvidence,roleEvidence} from './deep-model.js'
 import {createInspector} from './deep-inspector.js'
 import {createQuestions,callLookup} from './deep-questions.js'
@@ -678,13 +679,17 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         className:'dpa-link',key:i,title:[symbolNames(row).tooltip,row.module_name,row.rva].filter(Boolean).join(' · ')}))||[])
   }
 
-  function Explorer({path,summary,view,go,visit,scope,list,version,catalog,classes,snapshot,findCalls,untouched}){
+  function Explorer({path,summary,view,go,visit,scope,list,version,catalog,classes,snapshot,findCalls,untouched,
+    indexRequest,focusIndexPane}){
     const {table,query,status:filter,module,cursor,start=1,group}=view
     const [draft,type]=useState(query)
     const [focus,aim]=useState(null)
-    const lastPage=useRef('')
+    const lastPage=useRef(''),search=useRef()
+    const [missing,setMissing]=useState('')
     const functions=table==='functions',starts=table==='starts',searchable=functions||starts
     const issue=searchable&&(starts||summary.early?.starts>0)&&startQueryError(draft)
+    const clear=[t('Clear','Сбросить'),view.moduleName||module?.slice(0,10),view.groupName||group,
+      filter&&label(filter),query].filter(Boolean).join(' · ')
     const suggest=autoStarts(summary,view,untouched,draft)
     useLayoutEffect(()=>{
       if(suggest)go({table:'starts',cursor:'',start:1,position:0,trail:[]},'replace')
@@ -704,20 +709,40 @@ export function createDeep(React,{api,download,notify,uiText:t}){
       snapshot.current=data?.start_cursor||''
       if(!data)return
       setPublished(starts?summary.early?.starts:summary.known)
-      if(list.current&&lastPage.current!==url)list.current.scrollTop=view.position
+      if(list.current?.clientHeight&&lastPage.current!==url)list.current.scrollTop=view.position
       lastPage.current=url
     },[url,data])
     const change=patch=>go({cursor:'',start:1,position:0,trail:[],...patch})
     const reset=next=>change({table:next,module:'',moduleName:'',group:'',groupName:'',query:'',status:''})
     const scanned=searchable?data?.items||[]:[]
-    const focused=scanned.findIndex(item=>sameTarget(item,focus))
-    const current=focused>=0?focused:Math.max(0,scanned.findIndex(item=>sameTarget(item,view.selected)))
+    const focused=indexEntryAt(table,scanned,focus)
+    const activeRow=starts?{module:view.catalog?.id,rva:view.catalogPreview}:view.selected
+    const current=focused>=0?focused:Math.max(0,scanned.findIndex(item=>sameTarget(item,activeRow)))
+    const rowButton=index=>list.current?.querySelectorAll(starts?'[data-deep=start]':'[data-deep=function]')[index]
+    useLayoutEffect(()=>{
+      const request=indexRequest?.current
+      if(!request||loading)return
+      indexRequest.current=null
+      const active=document.activeElement
+      if(active&&active!==request.owner&&active!==document.body)return
+      const target=request.entry?indexEntryAt(table,scanned,request.entry):request.first?0:current
+      const row=target>=0&&scanned[target]&&rowButton(target)
+      setMissing(request.entry&&!row&&!error?url:'')
+      const node=row||search.current||list.current
+      node?.focus({preventScroll:true})
+      node?.scrollIntoView({block:'nearest',inline:'nearest'})
+    })
+    function turn(patch,fromIndex=null){
+      const {focus,...change}=patch
+      go({...change,position:0},'push',searchable?{fromIndex,indexPage:{focus}}:null)
+    }
     function jumpTo(e,index){
-      if(e.shiftKey||e.ctrlKey||e.metaKey||e.altKey)return
-      const target=focusIndex(e.key,index,scanned.length)
-      if(target==null)return
+      const command=indexCommand(e,index,data,view)
+      if(!command)return
       e.preventDefault()
-      list.current?.querySelectorAll(starts?'[data-deep=start]':'[data-deep=function]')[target]?.focus()
+      if(command.action==='search')search.current?.focus()
+      else if(command.action==='page')turn({...command.change,focus:command.focus},indexEntry(table,scanned[index]))
+      else rowButton(command.index)?.focus()
     }
     const render=(item,i)=>{
       if(starts){
@@ -729,9 +754,9 @@ export function createDeep(React,{api,download,notify,uiText:t}){
           h('small',null,item.module_name),h('small',null,
             item.name&&h('code',null,address+' · '),item.architecture,' · ',t('Row ','Строка '),number(item.row))),
           ()=>catalog({id:item.module,name:item.module_name,architecture:item.architecture,
-            frame:frame&&item.architecture==='x86-64'},item.rva),
+            frame:frame&&item.architecture==='x86-64'},item.rva,null,{fromIndex:indexEntry(table,item)}),
           tag('start',{className:'dpa-row','data-module':item.module,'data-rva':item.rva,'data-ordinal':item.row,
-            tabIndex:i===current?0:-1,onFocus:()=>aim(targetOf(item)),onKeyDown:e=>jumpTo(e,i),
+            tabIndex:i===current?0:-1,onFocus:()=>aim(indexEntry(table,item)),onKeyDown:e=>jumpTo(e,i),
             title:[item.name,address,item.module_name,item.origin].filter(Boolean).join(' · '),
             'aria-current':selected?'location':undefined}))
       }
@@ -744,13 +769,14 @@ export function createDeep(React,{api,download,notify,uiText:t}){
       return button(h(Fragment,null,h('span',null,symbol.display),
         h('small',null,item.module_name||item.module.slice(0,10)),
         h('small',null,h('code',null,'RVA ',item.rva),'  ·  ',status(item.status))),
-      ()=>visit(item),tag('function',{className:'dpa-row','data-module':item.module,'data-rva':item.rva,
+      ()=>visit(item,null,null,{fromIndex:indexEntry(table,item)}),tag('function',{className:'dpa-row','data-module':item.module,'data-rva':item.rva,
         'data-status':item.status,
-        tabIndex:i===current?0:-1,onFocus:()=>aim(targetOf(item)),onKeyDown:e=>jumpTo(e,i),
+        tabIndex:i===current?0:-1,onFocus:()=>aim(indexEntry(table,item)),onKeyDown:e=>jumpTo(e,i),
         title:[symbol.tooltip,item.signature,item.address,item.module_name].filter(Boolean).join(' · '),
         'aria-current':sameTarget(view.selected,item)?'location':undefined}))
     }
-    return h('aside',{className:'dpa-explorer','aria-label':t('Project index','Индекс проекта')},
+    return h('aside',{className:'dpa-explorer',id:'dpa-index',onFocusCapture:focusIndexPane,
+      'aria-label':t('Project index','Индекс проекта')},
       h('div',{className:'dpa-tabs',role:'group','aria-label':t('Browse','Раздел индекса')},
         ...['functions','modules','groups','files'].map(name=>button(label(name),
           ()=>reset(name),tag('browse-'+name,{key:name,'aria-pressed':name===table||name==='functions'&&starts})))),
@@ -769,11 +795,13 @@ export function createDeep(React,{api,download,notify,uiText:t}){
       }},
         h('label',null,starts?t('Catalog name or exact RVA','Имя в каталоге или точный RVA'):
           t('Name, type or hex address','Имя, тип или адрес в hex'),
-          h('input',tag('search',{type:'search',maxLength:starts?256:200,spellCheck:false,value:draft,
+          h('input',tag('search',{type:'search',ref:search,maxLength:starts?256:200,spellCheck:false,value:draft,
             'aria-invalid':starts&&!!issue,'aria-describedby':issue?'dpa-query-limit':undefined,
-            onChange:e=>type(e.target.value),placeholder:starts?t('Search starts','Поиск адресов'):t('Search functions','Поиск функций'),
+            onChange:e=>{if(indexRequest)indexRequest.current=null;type(e.target.value)},
+            placeholder:starts?t('Search starts','Поиск адресов'):t('Search functions','Поиск функций'),
             onKeyDown:e=>{
-              if(e.key==='ArrowDown'&&scanned.length&&draft.trim()===query){
+              if(e.key==='ArrowDown'&&scanned.length&&draft.trim()===query&&!e.isComposing&&!e.altKey&&
+                !e.ctrlKey&&!e.shiftKey&&!e.metaKey){
                 e.preventDefault()
                 list.current?.querySelector(starts?'[data-deep=start][tabindex="0"]':'[data-deep=function][tabindex="0"]')?.focus()
               }
@@ -788,14 +816,18 @@ export function createDeep(React,{api,download,notify,uiText:t}){
             onChange:e=>change({status:e.target.value,query:draft.trim()})}),
             option('',t('All statuses','Все статусы')),...['pending','ok','partial','error','skipped'].map(k=>option(k,label(k)))),
           h('button',tag('submit-search',{type:'submit',disabled:starts&&!!issue}),t('Find','Найти'))),
-        !!(module||group||filter||query)&&button(t('Clear','Сбросить')+' · '+
-          [view.moduleName||module.slice(0,10),view.groupName||group,label(filter||'')!=='—'?label(filter):'',query].filter(Boolean).join(' · '),
-          ()=>{type('');reset(table)},{className:'dpa-link'})),
+        !!(module||group||filter||query)&&button(clear,
+          ()=>{type('');reset(table)},{className:'dpa-link',title:clear})),
       !!(published!=null&&data&&searchable&&(starts?summary.early?.starts:summary.known)!==published)&&
         button(t('Index changed · refresh','Индекс обновился · показать'),()=>{change({});retry()},{className:'dpa-link'}),
       h('div',{className:'dpa-list',ref:list,tabIndex:scanned.length?-1:0,role:'region',
-        'aria-label':starts?t('Catalog starts','Начала в каталоге'):label(table),'aria-busy':loading},
+        'aria-label':starts?t('Catalog starts','Начала в каталоге'):label(table),'aria-busy':loading,
+        'aria-description':scanned.length?t('Use arrow keys for rows and pages. Escape returns to search.',
+          'Стрелки перемещают по строкам и страницам. Escape возвращает к поиску.'):undefined},
         loading&&busy(),h(Failure,{error,retry}),
+        missing===url&&h('p',{className:'dpa-empty dpa-warn',role:'status'},t(
+          'The previous row is no longer on this page. Check the current index.',
+          'Прежняя запись больше не видна на этой странице. Сверьте текущий индекс.')),
         error&&cursor&&button(t('Start a new page sequence','Обновить с первой страницы'),()=>change({})),
         data&&!data.items.length&&h('p',{className:'dpa-empty'},starts&&data.next?
           t('No matches in this section. Continue on the next page.','Здесь совпадений нет. Поиск можно продолжить на следующей странице.'):
@@ -813,7 +845,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         ...data?.items.map((item,i)=>h(Fragment,{key:item.id||item.path||item.module+'-'+item.rva},render(item,i)))||[]),
       data&&h(Pager,{page:data,start:view,trail:view.trail,allowJump:functions||starts&&!query,
         prefix:starts?'early-':'',filtered:starts&&!!query,
-        go:patch=>go({...patch,position:0})}))
+        go:turn}))
   }
 
   const {Code,FunctionView,Edge,Reference,FailedNotes,factLabel,useNoteChanges}=createInspector(React,{
@@ -881,7 +913,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
             tag('range-next',{disabled:!data.next})))))
   }
 
-  function CandidatePreview({module,candidate,path,format,architecture,unwind=false,extend,locate,follow,visit,range,change,working,site,projectStatus,proposal,labelSource,place,route}){
+  function CandidatePreview({module,moduleName,candidate,path,format,architecture,unwind=false,extend,locate,follow,visit,range,change,working,site,projectStatus,proposal,labelSource,place,route}){
     const declared=format==='ELF'&&candidate.origins?.includes('ELF .eh_frame_hdr')
     const extended=!!declared&&unwind
     return h('div',{className:'dpa-preview-region'},
@@ -891,7 +923,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         button(t('Direct calls in ranges','Прямые вызовы в диапазонах'),()=>change(range?null:{}),
           tag('range-open',{'aria-expanded':!!range}))),
       range&&h(RangeCalls,{module,candidate,path,view:range,change,locate,working}),
-      h(CandidateBody,{key:[path,module,candidate.rva,extended,site].join(':'),module,candidate,path,format,architecture,
+      h(CandidateBody,{key:[path,module,candidate.rva,extended,site].join(':'),module,moduleName,candidate,path,format,architecture,
         unwind:extended,locate,follow,visit,site,projectStatus,proposal,labelSource,place,route}))
   }
 
@@ -1028,7 +1060,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         ...visibleEdges.map((edge,i)=>h(PreviewTransfer,{key:i,edge,module:preview.module,jump,locate,visit}))))
   }
 
-  function CandidateBody({module,candidate,path,format,architecture,unwind,locate,follow,visit,site,projectStatus,proposal,labelSource,place,route}){
+  function CandidateBody({module,moduleName,candidate,path,format,architecture,unwind,locate,follow,visit,site,projectStatus,proposal,labelSource,place,route}){
     const {data,error,loading,retry}=useRead(queryURL(path+'/preview',{module,rva:candidate.rva,unwind:unwind||''}))
     if(error)return h(Failure,{error,retry})
     if(loading)return h('p',{role:'status'},t('Reading the local candidate…','Читаем локальный фрагмент…'))
@@ -1044,7 +1076,8 @@ export function createDeep(React,{api,download,notify,uiText:t}){
     return h('section',tag('preview-pane',{className:'dpa-preview','data-rva':candidate.rva,'data-module':module,
       'data-status':preview.status,'data-partial':preview.partial,'data-unwind':unwind}),
       h('div',{className:'dpa-head'},
-        h('h3',null,t('Candidate preview','Просмотр кандидата'),' · RVA ',candidate.rva),
+        h('h3',null,t('Candidate preview','Просмотр кандидата'),' · RVA ',candidate.rva,
+          moduleName&&h('small',tag('preview-module',{title:module}),' · ',moduleName)),
         h('span',{className:'dpa-warn',role:'status'},preview.status==='preview'?
           t('Partial listing','Фрагмент инструкций'):t('Preview unavailable','Просмотр недоступен'))),
       h('p',null,t('This decoder uses the preferred image base. The function boundaries and calls still need review. Preview rows do not count toward coverage.',
@@ -1216,7 +1249,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
                 ...action('check',checkName)})),
           wanted===item.rva&&!found&&h(Fragment,null,match.loading&&busy(),h(Failure,{error:match.error}),
             match.data&&h('p',{className:'dpa-warn'},t('No indexed function here yet.','Здесь пока нет функции в индексе.')))),
-        expanded&&h(CandidatePreview,{path,module:module.id,candidate:item,format:meta?.format,projectStatus,
+        expanded&&h(CandidatePreview,{path,module:module.id,moduleName:module.name,candidate:item,format:meta?.format,projectStatus,
           architecture:meta?.architecture||module.architecture,locate,follow,visit,
           working,place,route:{back:page.frameBack,open:openFrame},site:view.catalogSite,range:view.catalogRange,
           proposal:view.catalogProposal,labelSource:view.catalogSource,
@@ -1669,9 +1702,10 @@ export function createDeep(React,{api,download,notify,uiText:t}){
     const [history,show]=useState(()=>historyCache.get(id)||timeline(openingView(summary)))
     const [refine,toggle]=useState(true)
     const notes=useNoteChanges()
-    const [narrow,focusing]=useState(!!history.current.selected)
+    const [narrow,focusing]=useState(history.current.panel!=='overview')
     const [collapsed,collapse]=useState(false)
     const list=useRef(),main=useRef(),opening=useRef(),snapshot=useRef(),focusAfter=useRef(false)
+    const indexRequest=useRef()
     const view=history.current,{selected,panel}=view
     const changed=revision+':'+notes+':'+summary.phase+':'+(active(summary.status)?'working':summary.status)
     const detail=useRead(selected&&panel==='function'&&queryURL(path+'/function',{...selected,refine:refine?'':false}),{
@@ -1685,9 +1719,23 @@ export function createDeep(React,{api,download,notify,uiText:t}){
       poll:data=>data.function?.status==='pending'&&active(summary.status)?1300:null
     })
     const otherProjects=useMemo(()=>projects.filter(p=>p.id!==id),[projects,id])
+    function revealIndex(entry=null,first=false){
+      focusAfter.current=false
+      indexRequest.current={entry,first,owner:document.activeElement}
+      collapse(false)
+      focusing(false)
+    }
+    function focusIndexPane(){
+      indexRequest.current=null
+      focusAfter.current=false
+      focusing(false)
+    }
     function go(change,mode='push',capture){
-      const current=capture?{...history,current:{...history.current,...capture}}:history
-      const next=move(current,{mode,change,position:list.current?.scrollTop,snapshot:snapshot.current})
+      const {fromIndex,indexPage,...saved}=capture||{}
+      const current=capture?{...history,current:{...history.current,...saved}}:history
+      const position=list.current?.clientHeight?list.current.scrollTop:undefined
+      const {history:next,restore}=workspaceMove(current,{mode,change,position,snapshot:snapshot.current,origin:fromIndex})
+      indexRequest.current=null
       const to=next.current
       if(!sameTarget(to.selected,selected)||(!to.selected&&to.module!==view.module)){
         const where=to.selected||(to.module?{module:to.module,rva:null}:null)
@@ -1699,11 +1747,14 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         focusing(to.panel!=='overview')
         if(main.current)main.current.scrollTop=0
       }
+      if(restore||indexPage)revealIndex(restore||indexPage?.focus,!!indexPage&&!indexPage.focus)
     }
     function visit(row,site=null,absolute=null,capture){
       const target=targetOf(row)
       if(!target)return notify(t(...problems.identity))
-      focusAfter.current=document.activeElement?.matches(':focus-visible')||matchMedia('(max-width:1040px)').matches
+      const owner=document.activeElement
+      focusAfter.current=owner?.matches(':focus-visible')||matchMedia('(max-width:1040px)').matches?
+        {target,owner}:null
       go({selected:target,panel:'function',inspector:'links',address:site,absolute,destination:null},'push',capture)
       focusing(true)
       if(matchMedia('(max-width:1040px)').matches)collapse(true)
@@ -1743,7 +1794,10 @@ export function createDeep(React,{api,download,notify,uiText:t}){
     const ready=detail.data&&sameTarget(detail.data.function,selected)
     useLayoutEffect(()=>{
       if(focusAfter.current&&ready&&panel==='function'){
-        main.current?.querySelector('.dpa-function h2')?.focus({preventScroll:true})
+        const {target,owner}=focusAfter.current
+        if(sameTarget(target,selected)&&(document.activeElement===owner||document.activeElement===document.body)){
+          main.current?.querySelector('.dpa-function h2')?.focus({preventScroll:true})
+        }
         focusAfter.current=false
       }
     },[ready,panel,selected])
@@ -1755,19 +1809,22 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         focusing(true)
       }}),
       h('div',{className:'dpa-work','data-focus':narrow?'detail':'index','data-collapsed':collapsed},
-        h(Explorer,{path,summary,view,go,visit,scope,list,catalog,classes,snapshot,findCalls,version:revision+':'+notes,
+        h(Explorer,{path,summary,view,go,visit,scope,list,catalog,classes,snapshot,findCalls,indexRequest,focusIndexPane,version:revision+':'+notes,
           untouched:!history.back.length&&!history.forward.length}),
         h('div',{className:'dpa-content'},
           h('div',{className:'dpa-viewbar'},
             button(collapsed?t('Show index','Показать индекс'):t('Hide index','Скрыть индекс'),
-              ()=>collapse(!collapsed),tag('toggle-index',{className:'dpa-wide-switch','aria-expanded':!collapsed})),
+              ()=>{if(collapsed)revealIndex();else{collapse(true);focusing(true)}},
+              tag('toggle-index',{className:'dpa-wide-switch','aria-controls':'dpa-index','aria-expanded':!collapsed})),
             button(narrow?t('Browse index','Открыть индекс'):t('Show detail','Открыть сведения'),
-              ()=>focusing(!narrow),tag('switch-pane',{className:'dpa-collapse'})),
+              ()=>narrow?revealIndex():focusing(true),
+              tag('switch-pane',{className:'dpa-collapse','aria-controls':narrow?'dpa-index':'dpa-detail'})),
             button('←',()=>go({},'back'),tag('back',{disabled:!history.back.length,'aria-label':t('Back','Назад')})),
             button('→',()=>go({},'forward'),tag('forward',{disabled:!history.forward.length,'aria-label':t('Forward','Вперёд')})),
             ...tabs.map(([key,name])=>button(name,()=>{if(panel!==key)go({panel:key});focusing(true)},
               tag('show-'+key,{key,'aria-pressed':key===panel,disabled:key==='function'&&!selected})))),
-          h('div',{className:'dpa-reader',ref:main,tabIndex:0,'data-panel':panel},
+          h('div',{className:'dpa-reader',id:'dpa-detail',ref:main,tabIndex:0,'data-panel':panel,
+            onFocusCapture:()=>{indexRequest.current=null;focusing(true)}},
             panel==='overview'&&h(Overview,{data:summary,scope,findCalls,declarations,explore:()=>{
               go({panel:'questions',question:null})
               focusing(true)
@@ -1813,7 +1870,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
       const where=targetOf(row)
       if(where){
         const trail=historyCache.get(id)||timeline(firstView())
-        historyCache.set(id,move(trail,{change:{selected:where,panel:'function',inspector,address:null,absolute,destination:null}}))
+        historyCache.set(id,workspaceMove(trail,{change:{selected:where,panel:'function',inspector,address:null,absolute,destination:null}}).history)
       }
       savePosition(id,where)
       upload.clear()

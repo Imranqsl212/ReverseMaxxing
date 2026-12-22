@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: MIT
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {firstView,timeline,workspaceMove,indexEntry,indexEntryAt,indexCommand}
+  from '../port/independent/web/deep-model.js'
+
+const a='a'.repeat(64),b='b'.repeat(64)
+const left={module:a,rva:'0x9e20',row:23235},right={module:b,rva:'0x9e20',row:25555}
+const items=[left,right]
+const page={items,next:'next',start:1,start_cursor:'checked'}
+const early={...firstView(),table:'starts',query:'0x9e20'}
+const origin=indexEntry('starts',right)
+
+test('Back restores the caller in the index and never serializes its label or preview',()=>{
+  const row=indexEntry('starts',{...right,name:'display',note:'draft',body:{instructions:[]}})
+  assert.deepEqual(row,{table:'starts',...right})
+  const initial=timeline(early)
+  const opened=workspaceMove(initial,{mode:'push',origin:row,position:317,snapshot:'checked',
+    change:{panel:'catalog',catalog:{id:b},catalogPreview:right.rva}})
+  assert.equal(opened.restore,null)
+  const hop=workspaceMove(opened.history,{change:{catalogPreview:'0x1000'}})
+  const local=workspaceMove(hop.history,{mode:'back'})
+  assert.equal(local.restore,null)
+  const back=workspaceMove(local.history,{mode:'back'})
+  assert.deepEqual(back.restore,row)
+  assert.equal(back.history.current.position,317)
+  assert.equal(back.history.current.query,'0x9e20')
+  assert.equal(back.history.current.cursor,'checked')
+  assert.equal(indexEntryAt('starts',items,back.restore),1)
+  const redo=workspaceMove(back.history,{mode:'forward'})
+  assert.equal(redo.restore,null)
+  assert.equal(redo.history.current.catalogPreview,right.rva)
+  assert.deepEqual(workspaceMove(redo.history,{mode:'back'}).restore,row)
+  assert.deepEqual(initial,timeline(early))
+})
+
+test('An unavailable, moved, ambiguous or cross-index row cannot focus a different program',()=>{
+  assert.equal(indexEntryAt('starts',[left],origin),-1)
+  assert.equal(indexEntryAt('starts',[{...right,row:right.row+1}],origin),-1)
+  assert.equal(indexEntryAt('starts',[right,right],origin),-1)
+  assert.equal(indexEntryAt('functions',[right],origin),-1)
+  assert.equal(indexEntryAt('starts',items,{...origin,table:'functions'}),-1)
+  assert.equal(indexEntry('starts',{...right,row:0}),null)
+  assert.equal(indexEntry('starts',{...right,module:'invalid'}),null)
+  assert.equal(indexEntry('labels',right),null)
+  assert.equal(indexEntry('functions',null),null)
+})
+
+test('Opening a different full function from the index retains its exact invoking row',()=>{
+  const old={module:a,rva:left.rva}
+  const view=firstView(old),clicked=indexEntry('functions',right)
+  const open=workspaceMove(timeline(view),{origin:clicked,change:{selected:{module:b,rva:right.rva}}})
+  const back=workspaceMove(open.history,{mode:'back'})
+  assert.deepEqual(back.history.current.selected,old)
+  assert.deepEqual(back.restore,{table:'functions',module:b,rva:right.rva})
+  assert.equal(indexEntryAt('functions',[right,left],back.restore),0)
+  const elsewhere=workspaceMove(back.history,{change:{panel:'compare'}})
+  assert.equal(workspaceMove(elsewhere.history,{mode:'back'}).restore,null)
+})
+
+test('Index arrows use the same cursor as paging and restore the original ordinal',()=>{
+  const next=indexCommand({key:'ArrowRight'},1,page,early)
+  assert.equal(next.action,'page')
+  assert.deepEqual(next.change,{cursor:'next',start:3,trail:[{cursor:'checked',start:1,focus:origin}]})
+  assert.equal(next.focus,null)
+  const prior=indexCommand({key:'ArrowLeft'},0,{...page,start:3}, {...early,...next.change})
+  assert.deepEqual(prior,{action:'page',focus:origin,change:{cursor:'checked',start:1,trail:[]}})
+  assert.equal(indexCommand({key:'ArrowLeft'},0,page,early),null)
+  assert.equal(indexCommand({key:'ArrowRight'},0,{...page,next:null},early),null)
+  assert.equal(indexCommand({key:'ArrowLeft'},1,{...page,start:23235},early),null)
+})
+
+test('Search handoff ignores composition, modifiers and unrelated shortcuts',()=>{
+  for(const query of [early,firstView()]){
+    for(const key of ['Escape','ArrowUp'])assert.deepEqual(indexCommand({key},0,page,query),{action:'search'})
+    assert.deepEqual(indexCommand({key:'ArrowUp'},1,page,query),{action:'row',index:0})
+    assert.deepEqual(indexCommand({key:'End'},0,page,query),{action:'row',index:1})
+    for(const modifier of ['isComposing','metaKey','ctrlKey','shiftKey','altKey','defaultPrevented']){
+      assert.equal(indexCommand({key:'ArrowRight',[modifier]:true},1,page,query),null)
+    }
+    assert.equal(indexCommand({key:'Tab'},0,page,query),null)
+    assert.equal(indexCommand({key:'Home'},1,{items:[]},query),null)
+  }
+})

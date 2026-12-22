@@ -413,6 +413,7 @@ tools/deep-place.test.mjs
 tools/deep-registrations.test.mjs
 tools/deep-switches.test.mjs
 tools/deep-web.test.mjs
+tools/deep-workspace.test.mjs
 tools/demo-ui.cjs
 tools/desk-review-ui.cjs
 tools/desktop-ui.cjs

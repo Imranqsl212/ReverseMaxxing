@@ -97,7 +97,9 @@
 .dpa-work[data-collapsed=true]{grid-template-columns:minmax(0,1fr)}
 .dpa-work[data-collapsed=true]>.dpa-explorer{display:none}
 .dpa-content,.dpa-explorer{display:flex;flex-direction:column;min-height:0}
-.dpa-explorer{background:var(--paper);border-right:1px solid var(--line)}
+.dpa-explorer{
+  background:var(--paper);border-right:1px solid var(--line);overflow:auto;overscroll-behavior:contain
+}
 .dpa-explorer>.dpa-tabs,.dpa-viewbar{padding:8px 10px;border-bottom:1px solid var(--line);min-height:48px;flex:none}
 .dpa-explorer>.dpa-tabs.dpa-sources{padding-block:3px;min-height:38px;background:var(--soft)}
 .dpa .dpa-sources button{font-size:11.5px;font-variant-numeric:tabular-nums;white-space:normal}
@@ -114,9 +116,14 @@
 .dpa .dpa-collapse{display:none}
 .dpa .dpa-tabs>button{flex:1 1 auto}
 .dpa-list,.dpa-reader,.dpa-inspect-scroll,.dpa-code{overflow:auto;overscroll-behavior:contain;min-height:0;flex:1}
+/* If wrapping or touch targets consume the available height, let the
+   explorer itself scroll. Keep at least one result and the pager reachable. */
+.dpa-explorer>.dpa-list{min-height:clamp(96px,19vh,154px);overscroll-behavior:auto}
+.dpa-explorer .dpa-row{scroll-margin-block:5px}
 .dpa-reader{container:dpa-reader/inline-size}
-.dpa-search{display:grid;gap:8px;padding:12px;border-bottom:1px solid var(--line)}
+.dpa-search{display:grid;gap:8px;padding:12px;border-bottom:1px solid var(--line);flex:none}
 .dpa-search label{font-size:12px}
+.dpa .dpa-search>.dpa-link{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .dpa-search select{flex:1}
 .dpa-search button[type=submit]{color:var(--accent)}
 .dpa .dpa-row,.dpa-file{
@@ -558,7 +565,7 @@
 .dpa-place-control{padding-block:3px}
 .dpa-place-control small{flex:1 1 220px}
 .dpa-place-control [data-saved=true]{opacity:1;color:var(--sea)}
-.dpa-preview-code [role=option]{cursor:pointer}
+.dpa-preview-code [role=option]{cursor:pointer;scroll-margin-block:1.5em}
 .dpa-preview-code [role=option]:hover{background:var(--soft)}
 .dpa-preview-code [role=option]:focus-visible{outline-offset:-1px}
 .dpa [data-deep=place-origin]{border-inline-start:2px solid var(--accent);padding:7px 10px;background:var(--soft)}
