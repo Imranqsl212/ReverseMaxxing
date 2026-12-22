@@ -102,6 +102,16 @@ docs/site/site.js
 examples/README.md
 examples/build-health.json
 examples/review-export.json
+examples/thumbnail/README.md
+examples/thumbnail/answers.json
+examples/thumbnail/build.py
+examples/thumbnail/editor.c
+examples/thumbnail/probe.c
+examples/thumbnail/sizing.c
+examples/thumbnail/test_verify.py
+examples/thumbnail/thumbnail.h
+examples/thumbnail/tiles.c
+examples/thumbnail/verify.py
 examples/visit.c
 port/Info.plist
 port/assistant.css
