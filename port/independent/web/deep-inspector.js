@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import {codeIndex,locate,markedText,siteAddress,targetOf,queryURL,post,noteDraft,focusIndex,symbolNames,recentViews} from './deep-model.js'
+import {codeIndex,locate,markedText,siteAddress,targetOf,sameTarget,queryURL,post,noteDraft,focusIndex,symbolNames,recentViews} from './deep-model.js'
 import {pointerEvidence,typeRows,sourceParts,commentStarts,tokenFacts} from './flow.js'
 
 const names={
@@ -40,6 +40,7 @@ const names={
   'return-conversion':['Conversion before return','Преобразование перед возвратом'],
   'indexed-read':['Indexed read','Чтение по индексу'],
   'forwarded-address':['Address passed to a function','Передача адреса в функцию'],
+  'call-result-arithmetic':['Arithmetic on call results','Арифметика с результатами вызовов'],
   'invalid-observations':['Invalid operation data','Некорректные данные об операциях'],
   'incomplete-observations':['Incomplete operation data','Данных об операциях недостаточно'],
   'observation-limit':['Operation summary limit reached','Достигнут предел сводки операций'],
@@ -61,9 +62,83 @@ const names={
   'no-pseudocode':['Pseudocode unavailable.','Псевдокод недоступен.']
 }
 
+// Check the bounded dependency graph in each direction. The caller's input
+// indices can also be checked against the displayed body. Never join nodes
+// from two functions merely because their operation identifiers coincide.
+function resultPath(starts,steps,ends,links,bits,flow){
+  if(!Array.isArray(links)||links.length>16)return false
+  if(!starts.length)return !steps.length&&!ends.length&&!links.length
+  if(!ends.length)return false
+  const all=[...starts,...steps,...ends]
+  const nodes=new Map(all.map(row=>[row.operation,row]))
+  if(nodes.size!==all.length)return false
+  const uses=new Map(),seen=new Set(),visiting=new Set()
+  for(const link of links){
+    const source=nodes.get(link?.source),target=nodes.get(link?.target)
+    if(!source||!target||source.opcode==='RETURN'||target.opcode==='CALL'||link.bits!==bits||
+        !Number.isSafeInteger(link.input)||link.input<0||(target.opcode==='RETURN'&&link.input!==1)||
+        (['INT_DIV','INT_REM'].includes(target.opcode)&&link.input!==0))return false
+    const references=uses.get(link.target)||new Map()
+    if(references.has(link.input))return false
+    if(flow){
+      const arg=flow.get(link.target)?.inputs?.[link.input]
+      if(arg?.source!==link.source||arg.bits!==bits)return false
+    }
+    references.set(link.input,source)
+    uses.set(link.target,references)
+  }
+  function visit(row){
+    if(visiting.has(row))return false
+    if(seen.has(row))return true
+    visiting.add(row)
+    const inputs=uses.get(row.operation)
+    if(inputs?![...inputs.values()].every(visit):!starts.includes(row))return false
+    visiting.delete(row)
+    seen.add(row)
+    return true
+  }
+  return ends.every(visit)&&seen.size===nodes.size
+}
+
+function resultObservation(item,detail,ops,validSite,recorded){
+  const row=detail?.function,body=detail?.body,edges=detail?.outgoing
+  const {output_bits:bits,calls,returns,sites}=item
+  const locations=(rows,max)=>Array.isArray(rows)&&rows.length<=max&&rows.every(validSite)
+  if(!targetOf(row)||!sameTarget(item,row)||row.status!=='ok'||body?.status!=='ok'||
+      body.address!==row.address||body.rva!==row.rva||body.facts?.partial||body.flow?.version!==1||body.flow.partial||
+      !Array.isArray(body.flow?.operations)||item.scope!=='operation-use-only'||![32,64].includes(bits)||
+      !/^[0-9a-f]{64}$/.test(item.module_sha256)||(body.module_sha256!=null&&body.module_sha256!==item.module_sha256)||
+      (body.module!=null&&body.module!==row.module)||!Array.isArray(edges)||detail.more_outgoing||
+      !locations(calls,4)||calls.length<2||calls.length!==edges.length||
+      !locations(sites,16)||!sites.length||!locations(returns,1)||returns[0]?.opcode!=='RETURN'||
+      ![...calls,...sites,...returns].every(recorded)||![...calls,...sites].every(s=>ops.get(s.operation).width===bits))return false
+  const flow=new Map(body.flow.operations.map(op=>[op?.id,op]))
+  if(flow.has(undefined)||flow.size!==body.flow.operations.length)return false
+  const math=['COPY','INT_ADD','INT_SUB','INT_MULT']
+  if(!sites.every(s=>math.includes(s.opcode))||!resultPath(calls,sites,returns,item.path,bits,flow))return false
+  const targets=new Set()
+  for(const call of calls){
+    const target=call.target,match=edges.find(edge=>edge?.site===call.site)
+    if(call.opcode!=='CALL'||!targetOf(target)||target.module!==row.module||target.rva===row.rva||
+        !match||match.status!=='linked'||match.kind!=='direct'||match.computed||match.truncated||
+        match.candidates?.length||match.conflicts?.length||!sameTarget(row,match.source)||row.address!==match.source.address||
+        !sameTarget(target,match.target)||target.address!==match.target.address||targets.has(target.address)||
+        siteAddress(row,call.site)!==call.address||siteAddress(row,target.rva)!==target.address||
+        flow.get(call.operation)?.target!==target.address||typeof call.catalog_conflict!=='boolean'||
+        !locations(call.witnesses,4)||!locations(call.sites,16)||!locations(call.returns,4)||!call.returns.length||
+        !call.returns.every(s=>s.opcode==='RETURN'&&typeof s.contributes==='boolean')||
+        !call.sites.every(s=>math.includes(s.opcode)||s.opcode==='MULTIEQUAL')||
+        !call.witnesses.every(s=>['INT_DIV','INT_REM'].includes(s.opcode)&&/^0x[0-9a-f]{1,16}$/.test(s.divisor)&&
+          BigInt(s.divisor)>1n&&BigInt(s.divisor)<(1n<<BigInt(bits-1)))||
+        !resultPath(call.witnesses,call.sites,call.returns.filter(s=>s.contributes),call.path,bits))return false
+    targets.add(target.address)
+  }
+  return calls.some(call=>call.witnesses.length)
+}
+
 // Operation summaries do not change engine declarations. Bind each site to
 // the displayed operation or a verified direct call in the same image.
-function validObservation(item,{ops,edge,site,operation}){
+function validObservation(item,{ops,edge,site,operation,detail}){
   const index=n=>Number.isSafeInteger(n)&&n>=0&&n<127
   const positive=n=>Number.isSafeInteger(n)&&n>0
   const validSite=s=>typeof s?.operation==='string'&&s.operation&&typeof s.opcode==='string'&&
@@ -72,6 +147,11 @@ function validObservation(item,{ops,edge,site,operation}){
     (s.block==null||typeof s.block==='string'||Number.isSafeInteger(s.block))&&
     Array.isArray(s.lines)&&s.lines.length<=8&&s.lines.every(positive)
   const bounded=sites=>Array.isArray(sites)&&sites.length>0&&sites.length<=8&&sites.every(validSite)
+  const recorded=s=>{
+    const op=ops?.get(s.operation)
+    return op?.address===s.address&&op.opcode===s.opcode&&op.block===s.block
+  }
+  if(!edge&&item?.kind==='call-result-arithmetic')return resultObservation(item,detail,ops,validSite,recorded)
   if(!bounded(item?.sites))return false
   if(edge){
     const {source,target}=edge
@@ -83,10 +163,6 @@ function validObservation(item,{ops,edge,site,operation}){
       index(item.caller_parameter)&&index(item.callee_parameter)&&item.sites.every(s=>
         Number.isSafeInteger(s.offset)&&positive(s.size_bytes)&&
         (s.access==='read'&&s.opcode==='LOAD'||s.access==='write'&&s.opcode==='STORE'))
-  }
-  const recorded=s=>{
-    const op=ops?.get(s.operation)
-    return op?.address===s.address&&op.opcode===s.opcode&&op.block===s.block
   }
   if(!item.sites.every(recorded))return false
   const is=opcode=>item.sites.every(s=>s.opcode===opcode)
@@ -107,7 +183,7 @@ export function operationObservations(data,context){
     !Array.isArray(data.reasons)||!data.reasons.every(code=>typeof code==='string')){
     return {items:[],partial:true,reasons:['invalid-observations']}
   }
-  const items=data.items.filter(item=>validObservation(item,context))
+  const items=data.items.filter(item=>!(data.partial&&item?.kind==='call-result-arithmetic')&&validObservation(item,context))
   if(items.length!==data.items.length)return {items,partial:true,reasons:[...data.reasons,'observation-mismatch']}
   return items.length||data.partial?data:null
 }
@@ -150,7 +226,40 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
       !!item.lines.length&&h('small',null,'L',item.lines.join(' · L')))
   }
 
-  function Observation({item,edge,visit,jump}){
+  function ResultObservation({item,detail,visit,jump}){
+    const site=(row,refRow)=>h(ObservationSite,{key:row.operation,item:row,refRow,visit,jump})
+    const calls=[...item.calls].sort((a,b)=>b.witnesses.length-a.witnesses.length)
+    return h('article',{className:'dpa-fact','data-observation':item.kind},
+      h('strong',null,name(item.kind),' · ',bits(item.output_bits)),
+      small(t('An unsigned quotient or remainder contributes on a recorded return path. The source return type and input signs remain unknown.',
+        'На одном из путей в результат входит частное или остаток беззнакового деления. Исходный тип результата и знаковость входов не установлены.')),
+      ...calls.map(call=>{
+        const target=detail.outgoing.find(edge=>edge.site===call.site).target
+        const result=call.returns.filter(row=>row.contributes)
+        return h('section',tag('observation-call',{key:call.operation,className:'dpa-fact',
+          'data-site':call.site,'data-rva':target.rva,'data-witnesses':call.witnesses.length,
+          'data-catalog-conflict':call.catalog_conflict}),
+          site(call),h(Reference,{row:target,visit,action:'observation-target'}),
+          ...call.witnesses.map(row=>h('div',{key:row.operation},
+            h('p',null,row.opcode==='INT_DIV'?t('Unsigned quotient','Частное беззнакового деления'):
+              t('Unsigned remainder','Остаток беззнакового деления'),
+              ' · ',t('Divisor','Делитель'),' ',h('code',null,row.divisor)),
+            site(row,target))),
+          call.catalog_conflict&&hint(t('The engine catalog and operation evidence disagree in this function.',
+            'В этой функции данные каталога движка расходятся с наблюдаемыми операциями.')),
+          result.length?h(Fold,{title:t('Path to the returned value','Путь к результату функции'),
+            tagName:'observation-path'},()=>h(Fragment,null,
+              ...call.sites.map(row=>site(row,target)),...result.map(row=>site(row,target)))):
+            small(t('No unsigned quotient or remainder was established for this result.',
+              'Для этого результата частное или остаток беззнакового деления не подтверждены.')))
+      }),
+      h(Fold,{title:t('Operations in the caller','Операции вызывающей функции'),tagName:'observation-caller'},
+        ()=>h(Fragment,null,...item.sites.map(row=>site(row)),...item.returns.map(row=>site(row)))),
+      h(Explore,{operation:item.sites[0].operation}))
+  }
+
+  function Observation({item,edge,detail,visit,jump}){
+    if(item.kind==='call-result-arithmetic')return h(ResultObservation,{item,detail,visit,jump})
     const parameter=i=>name('parameter')+' '+number(i+1)
     const low=t('Low bits retained','Сохранено младших битов')
     const site=(row,refRow)=>h(ObservationSite,{key:(refRow?.rva||'')+row.operation,item:row,refRow,visit,jump})
@@ -180,8 +289,8 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
       !edge&&h(Explore,{operation:item.sites[0].operation}))
   }
 
-  function Observations({packet,edge,site,operation,ops,visit,jump}){
-    const result=operationObservations(packet,{edge,site,operation,ops})
+  function Observations({packet,edge,site,operation,ops,detail,visit,jump}){
+    const result=operationObservations(packet,{edge,site,operation,ops,detail})
     if(!result)return null
     const {items,partial,reasons}=result
     const title=t('Operation evidence','Данные об операциях')+' · '+number(items.length)
@@ -191,7 +300,7 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
       small(t('Recorded operation widths alone cannot establish source types.',
         'Ширина операций сама по себе не определяет исходные типы.')),
       warning,
-      ...items.map((item,i)=>h(Observation,{item,key:i,edge,visit,jump}))))
+      ...items.map((item,i)=>h(Observation,{item,key:i,edge,detail,visit,jump}))))
   }
 
   function CompareCall({path,id,edge,visit}){
@@ -567,7 +676,7 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
       h(Rows,{items:[...nodes.values()],render}))
   }
 
-  function Uses({body,jump,ops,refine,toggle,path,row,ask}){
+  function Uses({body,jump,ops,refine,toggle,path,row,ask,detail,visit}){
     const [trace,explore]=useState(null)
     const origin=useRef(null)
     useLayoutEffect(()=>{
@@ -588,7 +697,7 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
       h('label',{className:'dpa-check'},
         h('input',tag('refine',{type:'checkbox',checked:refine,onChange:e=>toggle(e.target.checked)})),
         t('Show usage evidence','Показать факты использования')),
-      refine&&h(Observations,{packet:body?.observations,ops,jump}),
+      refine&&h(Observations,{packet:body?.observations,ops,jump,detail,visit}),
       enabled?h(Fragment,null,
         small(t('A use describes an operation at a specific address. The original declaration can remain unknown.',
           'Операции видны по конкретным адресам. Исходное объявление может оставаться неизвестным.')),
@@ -848,7 +957,7 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
             tab==='links'&&h(Edges,{path,detail,visit,jump,refine}),
             tab==='uses'&&h(Fragment,null,
               body&&h(SelectionFacts,{body,index,links,jump}),
-              h(Uses,{body,jump,ops,refine,toggle,path,row,ask})),
+              h(Uses,{body,jump,ops,refine,toggle,path,row,ask,detail,visit})),
             tab==='blocks'&&h(Blocks,{body,index,links,jump}),
             tab==='notes'&&h(Notes,{path,row,note,refresh})))))
   }

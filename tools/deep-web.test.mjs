@@ -1081,3 +1081,91 @@ test('Local illustration rounds at two binary32 steps, truncates toward zero and
   for(const input of ['2147483648','-2147483649','','-',' 10','1.5','1e9',null])assert.equal(checkScale(input,1).error,'input')
   for(const value of [0.8,Infinity,NaN])assert.equal(checkScale('10',value).error,'factor')
 })
+
+function resultFixture(){
+  const row={module:moduleA,rva:'0x140',address:'0x100140',status:'ok'}
+  const one={module:moduleA,rva:'0x200',address:'0x100200',name:'pages'}
+  const two={module:moduleA,rva:'0x280',address:'0x100280',name:'price'}
+  const sum=location('sum','INT_ADD','0x100150')
+  const end=location('end','RETURN','0x100152')
+  const link=(source,target,input)=>({source,target,input,bits:32})
+  const a={...location('a','CALL','0x100142'),site:'0x142',target:one,catalog_conflict:true,
+    witnesses:[{...location('q','INT_DIV','0x100204'),divisor:'0xb'}],sites:[],
+    returns:[{...location('r','RETURN','0x100208'),contributes:true}],path:[link('q','r',1)]}
+  const b={...location('b','CALL','0x100148'),site:'0x148',target:two,catalog_conflict:false,
+    witnesses:[],sites:[],returns:[{...location('r','RETURN','0x100288'),contributes:false}],path:[]}
+  const calls=[a,b]
+  const flow={version:1,partial:false,operations:[
+    ...calls.map(call=>({id:call.operation,target:call.target.address,inputs:[{bits:64}]})),
+    {id:'sum',inputs:[{source:'a',bits:32},{source:'b',bits:32}]},
+    {id:'end',inputs:[{bits:64},{source:'sum',bits:32}]}]}
+  const outgoing=calls.map(call=>({source:row,target:call.target,site:call.site,status:'linked',kind:'direct'}))
+  const detail={function:row,body:{address:row.address,rva:row.rva,status:'ok',flow},outgoing}
+  const ops=new Map([...calls,sum,end].map(op=>[op.operation,{...op,width:op===end?null:32}]))
+  const item={kind:'call-result-arithmetic',module:moduleA,module_sha256:'7'.repeat(64),
+    rva:row.rva,scope:'operation-use-only',output_bits:32,calls,sites:[sum],returns:[end],
+    path:[link('a','sum',0),link('b','sum',1),link('sum','end',1)]}
+  return {item,detail,ops}
+}
+
+test('A quotient on one linked result path does not label a different call or change declarations',()=>{
+  const {item,detail,ops}=resultFixture(),packet=observed(item)
+  const original=structuredClone(packet)
+  const visible=operationObservations(packet,{ops,detail})
+  assert.deepEqual(visible,original)
+  assert.deepEqual(operationObservations({...packet,partial:true},{ops,detail}).items,[])
+  assert.equal(visible.items[0].calls[1].witnesses.length,0)
+  assert.equal(visible.items[0].calls[0].catalog_conflict,true)
+  assert.equal(operationObservations({...packet,enabled:false},{ops,detail}),null)
+  assert.deepEqual(packet,original)
+  item.calls[0].witnesses[0].opcode='INT_REM'
+  assert.deepEqual(operationObservations(packet,{ops,detail}),packet)
+})
+
+test('A result path is withheld for an incomplete, stale, conflicting or out-of-scope binding',()=>{
+  for(const change of [
+    ({item})=>{item.module=moduleB},
+    ({item})=>{item.scope='source-type'},
+    ({item})=>{item.output_bits=64},
+    ({item})=>{item.calls[0].target={...item.calls[0].target,rva:'0x201'}},
+    ({item})=>{item.calls[0].site='0x144'},
+    ({item})=>{item.calls[0].witnesses[0].opcode='INT_SDIV'},
+    ({item})=>{item.calls[0].witnesses[0].divisor='0x1'},
+    ({item})=>{item.calls[0].path=[]},
+    ({item})=>{item.calls[0].returns[0].contributes=false},
+    ({item})=>{item.path[0].source='b'},
+    ({item})=>{item.path[1].input=0},
+    ({item})=>{item.path.pop()},
+    ({detail})=>{detail.function.status='partial'},
+    ({detail})=>{detail.body.module_sha256=moduleB},
+    ({detail})=>{detail.body.flow.operations[0].target='0x100280'},
+    ({detail})=>{detail.body.flow.operations[2].inputs[0].source='b'},
+    ({detail})=>{detail.outgoing[0].status='possible'},
+    ({detail})=>{detail.outgoing[0].computed=true},
+    ({detail})=>{detail.outgoing[0].target={...detail.outgoing[0].target,module:moduleB}},
+    ({detail})=>{detail.more_outgoing='next'},
+    ({ops})=>{ops.delete('a')}
+  ]){
+    const selection=resultFixture()
+    change(selection)
+    const result=operationObservations(observed(selection.item),selection)
+    assert.equal(result.items.length,0)
+    assert.deepEqual(result.reasons,['observation-mismatch'])
+  }
+})
+
+test('A quotient may feed a remainder but no cycle or missing return link is accepted',()=>{
+  const {item,detail,ops}=resultFixture()
+  const call=item.calls[0]
+  call.witnesses.push({...location('nested','INT_REM','0x100206'),divisor:'0x3'})
+  call.path=[
+    {source:'q',target:'nested',input:0,bits:32},
+    {source:'nested',target:'r',input:1,bits:32}
+  ]
+  const current=()=>operationObservations(observed(item),{ops,detail}).items
+  assert.deepEqual(current(),[item])
+  call.path.push({source:'nested',target:'q',input:0,bits:32})
+  assert.deepEqual(current(),[])
+  call.path.splice(1)
+  assert.deepEqual(current(),[])
+})
