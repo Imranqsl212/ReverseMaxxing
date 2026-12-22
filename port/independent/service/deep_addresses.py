@@ -17,6 +17,22 @@ _REGS = ("rax", "rcx", "rdx", "rbx", "rsp", "rbp", "rsi", "rdi") + tuple("r" + s
 _SAFE = {"mov", "movzx", "movsx", "movsxd", "lea", "xor", "sub", "add", "push", "nop", "and"}
 
 
+def segments(file):
+    """Bounded ELF64 load map for an already validated little-endian module."""
+    table = file.number("Q", 32)
+    width, count = file.unpack("HH", 54)
+    if width < 56 or count > 4096:
+        return []
+    items = []
+    for i in range(count):
+        kind, flags, at, va, _, stored, size, _ = file.unpack("II6Q", table + i * width)
+        if kind == 1:
+            if stored > size or at + stored > file.length or va + size > 1 << 64:
+                return []
+            items.append((flags, at, va, stored, size))
+    return items
+
+
 class Label:
     """Match the requested zero-terminated UTF-8 bytes during the digest pass."""
     def __init__(self, query):
@@ -44,26 +60,16 @@ class Label:
 
     def bind(self, file):
         # Only disjoint, fully stored, read-only and non-executable PT_LOADs.
-        table = file.number("Q", 32)
-        width, count = file.unpack("HH", 54)
-        if width < 56 or count > 4096:
-            return
-        segments = []
-        for i in range(count):
-            kind, flags, at, va, _, stored, size, _ = file.unpack("II6Q", table + i * width)
-            if kind == 1:
-                if stored > size or at + stored > file.length or va + size > 1 << 64:
-                    return
-                segments.append((flags, at, va, stored, size))
+        items = segments(file)
         for hit in self.offsets:
-            owners = [(flags, start, va) for flags, start, va, stored, _ in segments
+            owners = [(flags, start, va) for flags, start, va, stored, _ in items
                       if start <= hit and hit + len(self.needle) <= start + stored]
             if len(owners) != 1 or owners[0][0] != 4:
                 continue
             _, start, va = owners[0]
             location = va + hit - start
             if sum(lo < location + len(self.needle) and location < lo + length
-                   for _, _, lo, _, length in segments) == 1:
+                   for _, _, lo, _, length in items) == 1:
                 self.positions[location] = hit
 
 
@@ -82,7 +88,7 @@ def _rip(raw, address):
     return _REGS[((raw[2] >> 3) & 7) + (8 if raw[0] == 0x4c else 0)], target
 
 
-def transfer(rows, index, register, calls):
+def transfer(rows, index, register, calls, *, preserve_stack=False):
     """Observe one uninterrupted fall-through use in an AMD64 SysV argument slot."""
     if register not in _ARGS or not calls:
         return None
@@ -107,6 +113,8 @@ def transfer(rows, index, register, calls):
                 break
             written = [inst.reg_name(i) for i in inst.regs_access()[1]]
             if any(not name or name in _ARGS[register] for name in written):
+                break
+            if preserve_stack and any(name in ("rsp", "esp", "sp", "spl") for name in written):
                 break
             expected += len(raw)
     except (capstone.CsError, AttributeError, ValueError, OSError):

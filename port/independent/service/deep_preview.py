@@ -14,7 +14,7 @@ import os
 import stat
 import threading
 
-from . import deep_addresses, deep_catalog as catalog
+from . import deep_addresses, deep_calculations, deep_catalog as catalog
 from .deep_engine_symbols import _File, _Invalid
 from .deep_index import hexadecimal
 
@@ -72,7 +72,8 @@ def _regions(file, module, base):
             at += width
 
 
-def _window(path, module, address, base, ceiling, stopped, verified=None, imports=None, label=None):
+def _window(path, module, address, base, ceiling, stopped, verified=None, imports=None, label=None,
+            literals=None):
     """Recheck the immutable module in small blocks and retain one prefix."""
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
     with os.fdopen(os.open(path, flags), "rb") as stream:
@@ -116,6 +117,8 @@ def _window(path, module, address, base, ceiling, stopped, verified=None, import
             imports.read(file, base)
         if label is not None and hashed.hexdigest() == module["sha256"]:
             label.bind(file)
+        if literals is not None and hashed.hexdigest() == module["sha256"]:
+            literals.update(deep_calculations.constants(file, prefix, address))
         current = path.lstat()
         if (at != initial.st_size or hashed.hexdigest() != module["sha256"]
                 or not os.path.samestat(initial, current) or initial.st_size != current.st_size
@@ -303,7 +306,8 @@ def _call(raw, op, location, base, arm):
     return hex(location - base), target - base if target is not None else None, "computed" if indirect else "unknown"
 
 
-def _unwind_listing(store, pid, cid, result, data, address, base, arm, stopped, imports, label=None):
+def _unwind_listing(store, pid, cid, result, data, address, base, arm, stopped, imports,
+                    label=None, literals=None):
     """Walk reachable instruction prefixes, following in-range direct branches only."""
     extent = result["extent"]
     issues = set()
@@ -402,6 +406,8 @@ def _unwind_listing(store, pid, cid, result, data, address, base, arm, stopped, 
             _annotate(db, result, cid, (calls[key] for key in sorted(calls)), pid, imports)
             if independent:
                 deep_addresses.observe(db, result, cid, label, stopped)
+        if independent and literals:
+            deep_calculations.observe(result, literals, stopped)
     return result
 
 
@@ -426,7 +432,7 @@ def _observe(store, pid, mid, rva, stopped, unwind, label=None):
     limits = ["Linear preview of one loader candidate. Function boundaries and execution remain unconfirmed.",
               "Addresses use the preferred file image. Compare RVAs within this module."]
     result = {"module": mid, "candidate": candidate, "rva": rva, "address": candidate["address"],
-              "digest": module["sha256"], "references": [], "fragmentable": False,
+              "digest": module["sha256"], "references": [], "calculations": [], "fragmentable": False,
               "imagebase": metadata["imagebase"], "partial": True, "status": "unavailable",
               "origin": candidate["origin"], "address_basis": "preferred-image", "limits": limits,
               "engine": {"known": bool(known), "stage": module["stage"]},
@@ -461,8 +467,10 @@ def _observe(store, pid, mid, rva, stopped, unwind, label=None):
     if module["format"] == "ELF" and not arm and state["status"] == "ready":
         from .deep_engine_plt import Imports
         imports = Imports()
+    literals = {} if unwind and imports is not None else None
     try:
-        data = _window(store.blob(module), module, address, base, ceiling, stopped, verified, imports, label)
+        data = _window(store.blob(module), module, address, base, ceiling, stopped, verified,
+                       imports, label, literals)
     except _Invalid:
         if unwind:
             result["reason"] = "No consistent, supported ELF frame description for this start."
@@ -473,7 +481,8 @@ def _observe(store, pid, mid, rva, stopped, unwind, label=None):
         raise InterruptedError("Preview cancelled.")
     if unwind:
         result["extent"] = verified
-        return _unwind_listing(store, pid, state["cid"], result, data, address, base, arm, stopped, imports, label)
+        return _unwind_listing(store, pid, state["cid"], result, data, address, base, arm, stopped,
+                               imports, label, literals)
     result["origin"], lines = _decode(data, address, arm)
     if result["origin"] == "Studio arithmetic subset":
         limits.append("Capstone unavailable. Only a small arithmetic instruction subset is supported.")
