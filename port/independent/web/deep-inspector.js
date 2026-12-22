@@ -187,6 +187,20 @@ function validObservation(item,{ops,edge,site,operation,detail}){
     (is('INT_ZEXT')||is('INT_SEXT'))&&width(item.input_bits)&&item.input_bits<item.output_bits
 }
 
+// A verified address use justifies a question about this parameter. Calling
+// conventions can also pass a by-value aggregate through temporary storage.
+export function addressParameter(item,ops){
+  if(item?.role!=='parameter'||!Number.isInteger(item.index)||item.index<0||item.index>=256||
+    item.status!=='observed'||item.inferred?.kind!=='address'||item.inferred.basis!=='memory-access'||
+    !Array.isArray(item.sites))return null
+  const site=item.sites.some(row=>{
+    if(row?.relation!=='address'||!['LOAD','STORE'].includes(row.opcode)||!row.address)return false
+    const op=ops.get(row.operation)
+    return op?.opcode===row.opcode&&op.address===row.address&&op.block===row.block
+  })
+  return site?{parameter:item.index}:null
+}
+
 export function operationObservations(data,context){
   if(data?.enabled!==true)return null
   if(data.version!==1||!Array.isArray(data.items)||data.items.length>16||
@@ -617,12 +631,18 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
 
   function Value({item,jump,ops,ask}){
     const evidence=item.status==='observed'||item.status==='candidate'
+    const access=addressParameter(item,ops)
     return h('article',{className:'dpa-fact','data-result':item.status},
       h('div',{className:'dpa-head'},h('strong',null,name(item.role),item.index>=0?' '+number(item.index+1):'',
         item.name?' · '+item.name:''),h('span',null,name(item.status))),
       h('p',null,name(item.source),' · ',signed(item.baseline)),
       evidence&&h('p',{className:item.status==='candidate'?'dpa-warn':'dpa-good'},
         t('Use','Использование'),' · ',signed(item.inferred)),
+      access&&small(t(
+        'The code uses this parameter as an address. A structure passed by value can also be accessed this way. The original declaration remains uncertain.',
+        'Код использует параметр как адрес. Так же может выглядеть доступ к структуре, переданной по значению. Исходное объявление остаётся неизвестным.')),
+      access&&button(t('Find reads and writes','Найти чтения и записи'),()=>ask('field',access),
+        tag('ask-accesses',{className:'dpa-link','data-parameter':item.index})),
       item.index>=0&&h(Explore,{parameter:item.index}),
       item.index>=0&&item.index<256&&button(t('Check contribution to result','Проверить влияние на результат'),
         ()=>ask('return',{parameter:item.index}),tag('ask-input',{className:'dpa-link','data-parameter':item.index})),

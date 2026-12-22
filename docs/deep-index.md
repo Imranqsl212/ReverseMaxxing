@@ -159,7 +159,15 @@ Every group needs one literal substring in the **same imported symbol**, ignorin
 
 **Places.** Selection and a saved instruction location are separate. A place binds the module, digest, function RVA, site and fingerprint. Use the current `expected` token to replace or forget it. A conflict calls for a refresh before retrying.
 
+Studio keeps a separate last selection for each project. Opening A, jumping to B and returning to A can leave several saves queued. Only a newer position in the same project can supersede an unsent position. Switching back to A without choosing a new location keeps both selections. Navigation history in the current window has a separate lifetime.
+
 **Function questions.** Ask about a path, return, rounding or field with `question`. Save the reviewed request through `questions` with the answer token as `expected`. **Saved questions** shows **Evidence changed · check again** when tracked dependencies differ. These can include the function, note revision, group assignment, path bindings or search counts. Opening the question requests current evidence. The private list returns the token reconstructed from the saved request, dependency version and receipt. **Saved locally** requires a matching answer. If the evidence differs, review `scope_key` and `limit_keys` before saving again. The portable report omits this token.
+
+Progress in the same phase can change the answer. **Saved snapshot** marks an answer displayed before the latest batch. The batch may concern an unrelated function. Use **Check again** to compare the new answer with the saved receipt. **Save if still current** asks the service to validate the displayed evidence before writing. A conflict preserves the previous record. Completing a batch leaves a stopped question stopped.
+
+**Read the widths separately.** A single High P-code load can represent several machine instructions. For example, a two-byte read and a one-byte read can feed a three-byte value. The linked instruction shows one part of the computation. The width of a later expression can also exceed the destination register width. Inspect both the instruction and the use before deciding whether a source declaration is plausible.
+
+**Follow one parameter.** When the inspector shows an observed address use with a matching High P-code load or store, choose **Find reads and writes**. The question keeps the module, function and parameter and leaves the offset open. Two parameters at the same offset get separate results. A structure passed by value can also be accessed via an address. The operation alone cannot recover its original declaration.
 
 **Call paths.** The API at `1174b2a` can save a selected call and 2–6 distinct additional names. Supply `module`, `symbol`, `anchors` and the exact `selection` with `owner`, `site` and `thunk` to `call-context`. Send that request as `query` and the returned token as `expected` to `call-checks`. The service recomputes the answer. A changed token or revision can produce HTTP 409. Reopening checks the digest and exact indexed call. An unavailable site requires a new lookup.
 

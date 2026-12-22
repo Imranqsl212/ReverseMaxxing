@@ -1,7 +1,24 @@
 // SPDX-License-Identifier: MIT
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {operationObservations,callEvidence} from '../port/independent/web/deep-inspector.js'
+import {operationObservations,callEvidence,addressParameter} from '../port/independent/web/deep-inspector.js'
+
+test('A confirmed parameter access opens its own field question without inventing an offset or a declaration',()=>{
+  for(const [index,opcode] of [[0,'LOAD'],[1,'STORE']]){
+    const site={operation:'op',opcode,relation:'address',address:'0x1ff',block:'0'}
+    const ops=new Map([['op',{id:'op',opcode,address:site.address,block:'0'}]])
+    const item={role:'parameter',index,baseline:{kind:'pointer',name:'byte *'},status:'observed',
+      inferred:{kind:'address',basis:'memory-access'},sites:[site]}
+    const before=structuredClone(item)
+    assert.deepEqual(addressParameter(item,ops),{parameter:index})
+    assert.deepEqual(item,before)
+    for(const delta of [{index:-1},{index:256},{index:'1'},{role:'return'},{status:'candidate'},
+      {status:'mixed'},{inferred:item.baseline},{sites:[]},{sites:[{...site,relation:'cast'}]},
+      {sites:[{...site,address:'0x2ff'}]},{sites:[{...site,opcode:'CALL'}]},{sites:[{...site,block:'1'}]}])
+      assert.equal(addressParameter({...item,...delta},ops),null)
+    assert.equal(addressParameter(item,new Map()),null)
+  }
+})
 import {operationWindow,createOperations,returnWidths} from '../port/independent/web/deep-operations.js'
 
 const module='b'.repeat(64)
