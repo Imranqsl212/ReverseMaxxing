@@ -76,6 +76,17 @@ class SaveCallCheck(Model):
     expected: ModuleID
 
 
+ActionTerm = Annotated[str, Field(pattern=r"^[a-z][a-z0-9]{2,23}$")]
+ActionGroup = Annotated[list[ActionTerm], Field(min_length=1, max_length=4)]
+
+
+class ActionCalls(Model):
+    groups: list[ActionGroup] = Field(min_length=1, max_length=3)
+    module: ModuleID | None = None
+    cursor: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,480}$")
+    limit: int = Field(default=24, ge=1, le=24, strict=True)
+
+
 class DeclarationStep(Model):
     module: ModuleID | None = None
     limit: int = Field(default=32, ge=1, le=64, strict=True)
@@ -320,6 +331,12 @@ class Service:
                       cursor: str | None = None, limit: Annotated[int, Field(ge=1, le=60)] = 24):
             from . import deep_calls
             return read(deep_calls.page, pid, q, module, cursor, limit)
+
+        @api.post("/deep/{pid}/action-calls")
+        def action_calls(pid: ProjectID, item: ActionCalls, response: Response):
+            from . import deep_calls
+            response.headers["Cache-Control"] = "no-store"
+            return read(deep_calls.action_page, pid, **item.model_dump())
 
         async def checked_call(pid, item, request, response):
             from . import deep_call_context

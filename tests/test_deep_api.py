@@ -348,6 +348,22 @@ class API(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(reverse["projects"], {"current": next_pid[1:], "other": pid[1:], "support": None})
         self.assertEqual((await self.post(pid + "/activate"))["active"], pid[1:])
 
+    async def test_action_search_accepts_only_bounded_words_and_reports_limited_coverage(self):
+        pid = await self.submit()
+        await self.finish(pid)
+        path = pid + "/action-calls"
+        query = dict(groups=[["draw","paint"],["window"]],module=None,cursor=None,limit=24)
+        reply = await self.post(path,json=query)
+        self.assertTrue(reply["partial"] and reply["selection_only"])
+        self.assertEqual((reply["project"],reply["groups"],reply["total"]), (pid[1:],query["groups"],0))
+        self.assertEqual(reply["status"],"unavailable")
+        await self.post(path,json=dict(query,module="f"*64),code=404)
+        for groups in ([],[[]],[["a"]],[["paint%"]],[["file path"]],[["UPPER"]],[["дай"]],
+                       [["window","window"]],[["word"]]*4,[["paint"]*5],[["abc"*9]],["width"]):
+            await self.post(path,json=dict(query,groups=groups),code=422)
+        for changes in (dict(limit=True),dict(limit=0),dict(limit=25),dict(cursor="!"),dict(q="extra")):
+            await self.post(path,json=dict(query,**changes),code=422)
+
     async def test_static_call_context_refuses_unknown_sites_and_unsupported_frames(self):
         pid = await self.submit()
         await self.finish(pid)

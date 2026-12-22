@@ -67,6 +67,7 @@ docs/REVIEWS.md
 docs/STUDIO-NEXT.md
 docs/TESTING.md
 docs/THIRD-PARTY.md
+docs/deep-index.md
 docs/demo/index.html
 docs/media/architecture.png
 docs/media/editor.png

@@ -82,6 +82,35 @@ class Calls(unittest.TestCase):
             self.read(calls.page, other, module=lib)
         self.assertEqual(self.read(views.status, pid)["known"], 0)
 
+    def test_action_terms_intersect_per_symbol_and_preserve_page_membership(self):
+        pid, (app, lib) = self.ingest()
+        self.assertTrue(self.page(pid,app))
+        groups = [["paint","round"], ["width","height"]]
+        old = self.read(calls.action_page,pid,groups,limit=1)
+        self.assertTrue(old["selection_only"] and old["partial"])
+        self.assertEqual((old["project"],old["module"],old["groups"],old["cursor"]), (pid,None,groups,None))
+        self.assertEqual(old["items"],self.read(calls.page,pid,q="paint_width")["items"])
+        self.assertTrue(self.page(pid,lib))
+        again = self.read(calls.action_page,pid,groups,cursor=old["start_cursor"])
+        self.assertEqual((again["total"],again["next"]),(1,None))
+        first = self.read(calls.action_page,pid,groups,limit=1)
+        second = self.read(calls.action_page,pid,groups,limit=1,cursor=first["next"])
+        self.assertEqual((first["total"],second["start"],second["next"]),(2,2,None))
+        self.assertEqual([x["items"][0]["import"]["symbol"] for x in (first,second)],
+                         ["paint_width","round_width"])
+        self.assertEqual(self.read(calls.action_page,pid,[["paint"],["round"]])["items"],[])
+        self.assertEqual(self.read(calls.action_page,pid,groups,module=lib)["total"],1)
+        with self.store.db(True) as db:
+            db.execute("UPDATE api_stubs SET library='private_drawing.so',version='libphoto'")
+        for word in ("drawing","photo"):
+            self.assertEqual(self.read(calls.page,pid,q=word)["total"],2)
+            self.assertEqual(self.read(calls.action_page,pid,[[word]])["total"],0)
+        for args in (dict(groups=[["paint"]]),dict(groups=groups,module=lib)):
+            with self.assertRaises(ValueError):
+                self.read(calls.action_page,pid,cursor=first["next"],**args)
+        with self.assertRaises(ValueError):
+            self.read(calls.page,pid,q="paint",cursor=first["next"])
+
     def test_bad_source_rolls_back_the_whole_checkpoint(self):
         pid, (app,) = self.ingest(False)
         with self.assertRaises(ValueError):

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 
 from . import deep_catalog as catalog, deep_engine_ranges as reader
 from .deep_index import dump, hexadecimal, pack_cursor, unpack_cursor
@@ -175,9 +176,37 @@ def page(db, pid, q="", module=None, cursor=None, limit=24):
     if (type(limit) is not int or not 1 <= limit <= 60 or not isinstance(q, str)
             or len(q) > 256 or any(ord(c) < 32 for c in q)):
         raise ValueError("Use a search term of up to 256 characters and a page size from 1 to 60.")
-    result, modules = _scope(db, pid, module)
     query = q.strip().lower()
     context = ("api-calls", PROFILE, pid, module, query)
+    clause = "(instr(lower(b.symbol),?) OR instr(lower(b.library),?) OR instr(lower(b.version),?))"
+    return _page(db, pid, module, cursor, limit, context, clause if query else "", (query,)*3 if query else ())
+
+
+def action_page(db, pid, groups, module=None, cursor=None, limit=24):
+    """Find candidate call sites by grouped terms, without asserting a semantic match."""
+    if (type(limit) is not int or not 1 <= limit <= 24
+            or not isinstance(groups,list) or not 1 <= len(groups) <= 3):
+        raise ValueError("Choose one to three groups and a page size from 1 to 24.")
+    clauses, terms = [], []
+    for group in groups:
+        if (not isinstance(group,list) or not 1 <= len(group) <= 4
+                or not all(isinstance(word,str) and re.fullmatch("[a-z][a-z0-9]{2,23}",word) for word in group)
+                or len(set(group)) != len(group)):
+            raise ValueError("Choose up to four distinct terms per group.")
+        # Only literal fragments of the imported symbol qualify. A matching
+        # library name, version, or a different call in the same file cannot
+        # complete a group. Terms always travel as bound parameters.
+        clauses.append("(" + " OR ".join("instr(lower(b.symbol),?)" for _ in group) + ")")
+        terms.extend(group)
+    if len(set(map(frozenset,groups))) != len(groups):
+        raise ValueError("Use distinct groups of words.")
+    context = ("action-calls/1", PROFILE, pid, module, groups)
+    result = _page(db, pid, module, cursor, limit, context, " AND ".join(clauses), terms)
+    return dict(result, project=pid, module=module, groups=groups, cursor=cursor, selection_only=True)
+
+
+def _page(db, pid, module, cursor, limit, context, clause, terms):
+    result, modules = _scope(db, pid, module)
     if cursor:
         high, rid, after, start, total = unpack_cursor(context, cursor, 5)
     else:
@@ -188,12 +217,11 @@ def page(db, pid, q="", module=None, cursor=None, limit=24):
     # covering index. A blank query still walks the append order directly.
     where = """
         FROM api_stubs b CROSS JOIN api_sites a INDEXED BY api_symbol
-        WHERE b.rid=? AND a.rid=b.rid AND a.thunk=b.thunk AND a.siteid<=?
-        AND (instr(lower(b.symbol),?) OR instr(lower(b.library),?) OR instr(lower(b.version),?))"""
+        WHERE b.rid=? AND a.rid=b.rid AND a.thunk=b.thunk AND a.siteid<=? AND """ + clause
     fetch = """SELECT x.*,s.proof,
         (SELECT rva FROM catalog_starts WHERE cid=? AND seq=x.seq) AS source
         FROM api_sites x JOIN api_stubs s ON s.rid=x.rid AND s.thunk=x.thunk """
-    if query:
+    if clause:
         sql = (fetch + " WHERE x.siteid IN (SELECT a.siteid " + where
                + " AND a.siteid>? ORDER BY a.siteid LIMIT ?) ORDER BY x.siteid")
     else:
@@ -202,9 +230,9 @@ def page(db, pid, q="", module=None, cursor=None, limit=24):
     matches = []
     for row in modules:
         current = row["rid"]
-        args = (current, high, *((query,)*3 if query else ()))
+        args = (current, high, *terms)
         if not cursor:
-            total += db.execute("SELECT count(*)" + where, args).fetchone()[0] if query else row["sites"]
+            total += db.execute("SELECT count(*)" + where, args).fetchone()[0] if clause else row["sites"]
         if current < rid or len(matches) > limit:
             continue
         for site in db.execute(sql, (row["cid"], *args, after if current == rid else 0, limit+1-len(matches))):
