@@ -128,9 +128,20 @@ The optional `declarations/1` index reads committed bodies in steps of 1–64, d
 
 A `type_key` with scope `shape` groups a recorded structure within a module version. Incomplete or ambiguous shapes can stay local to one `body`. Keep engine types, observed accesses and proposed interpretations distinct. Request `function?module=…&rva=…&refine=false` to suppress optional refinements for that read.
 
+### Nearby exported names
+
+Open a module's loader catalog and choose **Exports**. The optional layout groups neighboring exported addresses that share words in their names. Check the leading word, the number of names that contain it and the exceptions. Select a declaration to see its original name, version, library and address. A jump to a candidate start is available only for an exact address match in the same module.
+
+The layout is independent of the call graph, subsystem annotations and connected components. Link order, generated wrappers and inlining can separate related code or mix unrelated routines. Treat each interval as a suggestion. A nearby name cannot establish a call, a source file or a shared behavior.
+
+* Each window covers up to 2,048 consecutive declarations. Counts and aliases apply within that window. One representative per nonnegative relative address uses the earliest catalog row. The raw list retains all declarations.
+* While the engine is loading, a preliminary view uses names at exact catalog starts. After the engine has indexed functions, the view uses its named, exported functions except thunks. The engine can change the result. Review the source and the count of eligible addresses.
+* The [partitioner](../port/independent/service/deep_layout.py) orders positions numerically, scores repeated word vectors and favors contiguous intervals with low variance. It limits each interval to 128 positions and breaks across gaps larger than 256 KiB. At least two names and a quarter of the interval must share one word. Unassigned positions remain in the original list.
+* The read-only `export-layout` endpoint binds each result to the project, module, image digest, window, source and catalog observations. Changing one of them invalidates previous region IDs and cursors. Reopen the map from the new catalog.
+
 ## Reopen and check saved evidence
 
-**Search by action.** A client can send one to three groups of short words to `action-calls`. For example, a search for window size can use the following JSON.
+**Search by action.** In Questions, choose **By action**. Type a phrase such as *window size* or *размер окна*. A local English and Russian vocabulary suggests visible filters. Edit them before searching. Open up to three possible calls to inspect their evidence. A client can send one to three groups of short words to `action-calls`. A search for window size can use the following JSON.
 
 ```json
 {"groups":[["window","screen","display"],["size","resolution","dimension"]],"limit":24}
@@ -167,7 +178,7 @@ The [authenticated Studio router](../port/independent/service/deep_api.py) uses 
 | Method | Paths |
 | --- | --- |
 | GET | project status at the base path, `/modules`, `/files`, `/jobs` |
-| GET | `/catalog`, `/starts`, `/missing`, `/ranges`, `/api-calls`, `/preview`, `/classes` |
+| GET | `/catalog`, `/export-layout`, `/starts`, `/missing`, `/ranges`, `/api-calls`, `/preview`, `/classes` |
 | GET | `/functions`, `/function`, `/history`, `/declarations`, `/groups` |
 | GET | `/edges`, `/call`, `/route`, `/trace`, `/questions`, `/call-checks`, `/call-checks/{qid}`, `/compare`, `/report` |
 | POST | `/chunks/{index}`, `/activate`, `/revision`, `/start`, `/pause`, `/resume`, `/cancel` |

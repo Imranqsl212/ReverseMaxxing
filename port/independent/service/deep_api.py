@@ -11,7 +11,7 @@ from typing import Annotated, Literal
 from fastapi import HTTPException, Request, Response
 from pydantic import Field
 
-from . import deep_catalog, deep_graph, deep_groups, deep_inputs, deep_questions, deep_reports, deep_views
+from . import deep_catalog, deep_export_layout, deep_graph, deep_groups, deep_inputs, deep_questions, deep_reports, deep_views
 from .deep_runner import Runner
 from .deep_store import DeepStore, project
 from .models import Model
@@ -270,6 +270,13 @@ class Service:
         def catalog(pid: ProjectID, module: ModuleID, kind: Literal["dependencies", "starts", "exports", "imports"],
                     cursor: str | None = None, limit: PageSize = 60, start: RowNumber = 1, rva: RVA | None = None):
             return read(deep_catalog.page, pid, module, kind, cursor=cursor, limit=limit, start=start, rva=rva)
+
+        @api.get("/deep/{pid}/export-layout")
+        def export_layout(pid: ProjectID, response: Response, module: ModuleID, start: RowNumber = 1,
+                          limit: Annotated[int, Field(ge=1, le=60)] = 12, cursor: str | None = None,
+                          region: ModuleID | None = None):
+            response.headers["Cache-Control"] = "no-store"
+            return read(deep_export_layout.page, pid, module, start, limit, cursor, region)
 
         @api.get("/deep/{pid}/starts")
         def early_starts(pid: ProjectID, response: Response, q: str = "", module: ModuleID | None = None,

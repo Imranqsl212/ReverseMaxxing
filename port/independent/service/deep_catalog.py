@@ -118,6 +118,7 @@ def page(db, pid, mid, kind, cursor=None, limit=60, start=1, rva=None):
     module = _member(db, pid, mid)
     state = _state(db, mid)
     metadata = _summary(module, state)
+    metadata.update(module=mid, digest=module["sha256"])
     context = (pid, mid, Catalog.profile, metadata["snapshot"], kind)
     visible = metadata["indexed"][kind]
     if rva is not None:

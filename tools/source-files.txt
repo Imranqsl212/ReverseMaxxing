@@ -180,6 +180,7 @@ port/independent/service/deep_engine_plt.py
 port/independent/service/deep_engine_ranges.py
 port/independent/service/deep_engine_symbols.py
 port/independent/service/deep_engine_unwind.py
+port/independent/service/deep_export_layout.py
 port/independent/service/deep_facts.py
 port/independent/service/deep_facts_arguments.py
 port/independent/service/deep_facts_flow.py
@@ -197,6 +198,7 @@ port/independent/service/deep_groups.py
 port/independent/service/deep_index.py
 port/independent/service/deep_inputs.py
 port/independent/service/deep_labels.py
+port/independent/service/deep_layout.py
 port/independent/service/deep_page_hints.py
 port/independent/service/deep_preview.py
 port/independent/service/deep_quality.py
@@ -387,6 +389,7 @@ tests/test_deep_groups.py
 tests/test_deep_index.py
 tests/test_deep_inputs.py
 tests/test_deep_labels.py
+tests/test_deep_layout.py
 tests/test_deep_note_origin.py
 tests/test_deep_page_hints.py
 tests/test_deep_pages.py

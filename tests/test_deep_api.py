@@ -377,6 +377,28 @@ class API(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(finished["known"], paused["known"])
         self.assertEqual(finished["successful"], paused["known"])
 
+    async def test_export_layout_is_local_bound_and_does_not_change_selection(self):
+        pid = await self.submit()
+        await self.finish(pid)
+        before = await self.call(pid)
+        module = (await self.call(pid + "/modules"))["items"][0]["id"]
+        url = pid + "/export-layout"
+        record = await self.call(url, params=dict(module=module))
+        raw = await self.call(pid + "/catalog", params=dict(module=module, kind="exports"))
+        self.assertEqual(record["project"], pid[1:])
+        self.assertEqual(record["module"], module)
+        self.assertEqual(record["catalog_snapshot"], raw["metadata"]["snapshot"])
+        self.assertEqual(record["digest"], raw["metadata"]["digest"])
+        self.assertEqual(record["indexed"], raw["metadata"]["indexed"])
+        self.assertEqual(record["window"]["count"], raw["total"])
+        await self.call(url, params=dict(module="f"*64), code=404)
+        await self.call(url, params=dict(module=module), headers={"Authorization": ""}, code=401)
+        for patch in (dict(region="e"*64), dict(cursor="!"), dict(limit=0), dict(limit=61), dict(start=2)):
+            await self.call(url, params=dict(module=module, **patch), code=422)
+        after = await self.call(pid)
+        self.assertEqual(after["selection"], before["selection"])
+        self.assertEqual(after["revision"], before["revision"])
+
     async def test_action_search_accepts_only_bounded_words_and_reports_limited_coverage(self):
         pid = await self.submit()
         await self.finish(pid)
