@@ -228,6 +228,7 @@ port/independent/web/deep-inspector.js
 port/independent/web/deep-labels.js
 port/independent/web/deep-model.js
 port/independent/web/deep-operations.js
+port/independent/web/deep-place.js
 port/independent/web/deep-questions.js
 port/independent/web/deep-references.js
 port/independent/web/deep-switches.js
@@ -399,6 +400,7 @@ tools/compare-function.test.mjs
 tools/deep-fragment.test.mjs
 tools/deep-labels.test.mjs
 tools/deep-operations.test.mjs
+tools/deep-place.test.mjs
 tools/deep-registrations.test.mjs
 tools/deep-switches.test.mjs
 tools/deep-web.test.mjs

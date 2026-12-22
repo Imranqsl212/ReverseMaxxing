@@ -5,6 +5,7 @@ import {prepareFiles,importDeep,queryURL,projectURL,post,firstView,timeline,move
 import {createInspector} from './deep-inspector.js'
 import {createQuestions,callLookup} from './deep-questions.js'
 import {labelMatches} from './deep-labels.js'
+import {canRemember,createPlaces,placeStep} from './deep-place.js'
 import {createClasses,supportsClasses} from './deep-classes.js'
 import {createReferences} from './deep-references.js'
 import {createFragment} from './deep-fragment.js'
@@ -770,6 +771,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
   })
   const Classes=createClasses(React,{t,button,tag,number,status,useRead,Failure})
   const References=createReferences(React,{api,t,button,tag,number,status})
+  const {usePlace,SavedPlace,Remember}=createPlaces(React,{api,t,button,tag,unsaved})
   const FragmentReader=createFragment(React,{api,t,button,tag,number,Code})
   const Calculations=createCalculations(React,{t,button,tag,number,status})
   const Switches=createSwitches(React,{t,button,tag,number})
@@ -824,7 +826,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
             tag('range-next',{disabled:!data.next})))))
   }
 
-  function CandidatePreview({module,candidate,path,format,architecture,unwind=false,extend,locate,follow,visit,range,change,working,site,projectStatus,proposal,labelSource}){
+  function CandidatePreview({module,candidate,path,format,architecture,unwind=false,extend,locate,follow,visit,range,change,working,site,projectStatus,proposal,labelSource,place}){
     const declared=format==='ELF'&&candidate.origins?.includes('ELF .eh_frame_hdr')
     const extended=!!declared&&unwind
     return h('div',{className:'dpa-preview-region'},
@@ -835,7 +837,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
           tag('range-open',{'aria-expanded':!!range}))),
       range&&h(RangeCalls,{module,candidate,path,view:range,change,locate,working}),
       h(CandidateBody,{key:[path,module,candidate.rva,extended,site].join(':'),module,candidate,path,format,architecture,
-        unwind:extended,locate,follow,visit,site,projectStatus,proposal,labelSource}))
+        unwind:extended,locate,follow,visit,site,projectStatus,proposal,labelSource,place}))
   }
 
   function ImportEvidence({info,visit,locate}){
@@ -890,11 +892,12 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         t('Import details do not match this destination.','Сведения об импорте не соответствуют этому адресу.')))
   }
 
-  function CandidateListing({preview,path,format,architecture,locate,follow,visit,site,projectStatus,proposal}){
+  function CandidateListing({preview,path,format,architecture,locate,follow,visit,site,projectStatus,proposal,labelSource,place}){
     const {instructions:rows,edges,returns=[]}=preview
     const visibleEdges=edges.filter(edge=>edge.target).concat(edges.filter(edge=>!edge.target))
     const limit=96
     const initial=site?rows.findIndex(row=>row.rva===site):-1
+    const selectable=!!place?.enabled&&canRemember(preview,format)
     const [start,page]=useState(initial>=0?initial-initial%limit:0),[selected,point]=useState(initial>=0?site:'')
     const end=Math.min(rows.length,start+limit)
     const pane=useRef(null),origin=useRef(null),requested=useRef(false)
@@ -917,6 +920,14 @@ export function createDeep(React,{api,download,notify,uiText:t}){
       reveal(requested.current)
       requested.current=false
     },[start,selected])
+    useLayoutEffect(()=>{
+      if(labelSource?.kind==='place'&&initial>=0)jump(site,true)
+    },[labelSource,site])
+    function selectInstruction(rva){
+      const previous=origin.current
+      jump(rva,true)
+      origin.current=previous
+    }
     return h(Fragment,null,
       h(FragmentReader,{path,status:projectStatus,preview,format,architecture,site:selected}),
       site&&initial<0&&h('p',{className:'dpa-warn'},
@@ -925,17 +936,25 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         button(t('Previous','Назад'),()=>{point('');page(start-limit)},{disabled:!start}),
         h('span',null,number(start+1),'–',number(end),' / ',number(rows.length)),
         button(t('Next','Далее'),()=>{point('');page(end)},{disabled:end>=rows.length})),
-      h('div',tag('preview-code',{className:'dpa-preview-code',tabIndex:0,role:'region',ref:pane,
+      selectable&&h(Remember,{place,preview,site:selected}),
+      h('div',tag('preview-code',{className:'dpa-preview-code',tabIndex:selectable?undefined:0,
+        role:selectable?'listbox':'region',ref:pane,'aria-describedby':selectable?'dpa-place-hint':undefined,
         onKeyDown:event=>{
           if(event.key==='Escape'&&origin.current?.isConnected){
             event.preventDefault()
             origin.current.focus()
             origin.current=null
+          }else if(selectable){
+            const next=placeStep(event,rows,selected,start,limit)
+            if(next){event.preventDefault();selectInstruction(next)}
           }
         },
         'aria-label':t('Preview instructions','Предварительные инструкции')}),
-        ...rows.slice(start,end).map(row=>h('div',{key:row.rva,'data-address':row.address,
-          tabIndex:row.rva===selected?-1:undefined,'aria-current':row.rva===selected?'location':undefined,
+        ...rows.slice(start,end).map((row,i)=>h('div',{key:row.rva,'data-address':row.address,
+          ...(selectable?{role:'option','aria-selected':row.rva===selected,'aria-posinset':start+i+1,
+            'aria-setsize':rows.length,tabIndex:(selected?row.rva===selected:i===0)?0:-1,
+            onClick:()=>selectInstruction(row.rva)}:{tabIndex:row.rva===selected?-1:undefined}),
+          'aria-current':row.rva===selected?'location':undefined,
           'data-rva':row.rva,'data-current':row.rva===selected},
           h('code',null,row.address),h('code',null,row.bytes),h('code',null,row.text||row.mnemonic)))),
       preview.unwind&&h('div',{className:'dpa-actions'},
@@ -951,7 +970,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         ...visibleEdges.map((edge,i)=>h(PreviewTransfer,{key:i,edge,module:preview.module,jump,locate,visit}))))
   }
 
-  function CandidateBody({module,candidate,path,format,architecture,unwind,locate,follow,visit,site,projectStatus,proposal,labelSource}){
+  function CandidateBody({module,candidate,path,format,architecture,unwind,locate,follow,visit,site,projectStatus,proposal,labelSource,place}){
     const {data,error,loading,retry}=useRead(queryURL(path+'/preview',{module,rva:candidate.rva,unwind:unwind||''}))
     if(error)return h(Failure,{error,retry})
     if(loading)return h('p',{role:'status'},t('Reading the local candidate…','Читаем локальный фрагмент…'))
@@ -990,16 +1009,18 @@ export function createDeep(React,{api,download,notify,uiText:t}){
           t('Only part of this declared range decoded.','Декодирована только часть указанного диапазона.'))):
         h('p',{className:'dpa-warn'},t('No reliable unwind range here.','Надёжный диапазон по таблице не установлен.'))),
       preview.reason&&h('p',{className:'dpa-warn',title:preview.reason},previewText(preview.reason)),
+      labelSource?.kind==='place'?h('p',tag('place-origin',{'data-site':site}),
+        t('Reopened after checking the saved instruction','Сохранённая инструкция проверена и открыта'),' · RVA ',site):
       labelSource&&h('p',tag('label-origin',{'data-site':site}),
         t('From label search','Из поиска меток'),' · RVA ',site,'. ',
         t('To verify again, re-enter the text under Address references.',
           'Для повторной проверки введите текст в разделе «Ссылки на адреса».')),
-      !!preview.instructions.length&&h(CandidateListing,{preview,path,format,architecture,locate,follow,visit,site,projectStatus,proposal}),
+      !!preview.instructions.length&&h(CandidateListing,{preview,path,format,architecture,locate,follow,visit,site,projectStatus,proposal,labelSource,place}),
       !!preview.limits.length&&h('ul',{className:'dpa-dim'},
         ...preview.limits.map((limit,i)=>h('li',{key:i,title:limit},previewText(limit)))))
   }
 
-  function Catalog({path,view,go,visit:open,scope,revision,working,findCalls,projectStatus}){
+  function Catalog({path,view,go,visit:open,scope,revision,working,findCalls,projectStatus,place}){
     const {catalog:module,catalogKind:kind,catalogPage:page}=view
     const url=catalogURL(path,module.id,kind,page)
     const missing=kind==='missing'
@@ -1121,7 +1142,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
             match.data&&h('p',{className:'dpa-warn'},t('No indexed function here yet.','Здесь пока нет функции в индексе.')))),
         expanded&&h(CandidatePreview,{path,module:module.id,candidate:item,format:meta?.format,projectStatus,
           architecture:meta?.architecture||module.architecture,locate,follow,visit,
-          working,site:view.catalogSite,range:view.catalogRange,proposal:view.catalogProposal,labelSource:view.catalogSource,
+          working,place,site:view.catalogSite,range:view.catalogRange,proposal:view.catalogProposal,labelSource:view.catalogSource,
           change:catalogRange=>go({catalogRange},'replace'),unwind:view.catalogUnwind,
           extend:catalogUnwind=>go(view.catalogSource?{catalogUnwind,catalogSource:null,catalogSite:null}:{catalogUnwind},'replace')}))
     }
@@ -1496,7 +1517,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         h(Pager,{prefix:'compare-',page:data,start:page,trail:page.trail,go:comparisonPage=>go({comparisonPage,match:null})})))
   }
 
-  function Toolbar({summary,projects,open,add,back,refresh}){
+  function Toolbar({summary,projects,open,add,back,refresh,place}){
     const [action,run]=useState(''),[error,fail]=useState()
     const path=projectURL(summary.id)
     async function command(name){
@@ -1540,6 +1561,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         h('span',null,bodyCount(summary)),
         h('span',null,label('links'),' ',number(summary.links),' · ',label('unresolved'),' ',number(summary.unresolved)),
         h('span',null,label('partial'),' ',number(summary.partial),' · ',t('Errors','Ошибки'),' ',number(summary.errors)),
+        h(SavedPlace,{place}),
         button(t('Refresh','Обновить'),refresh,tag('refresh',{className:'dpa-link'}))),
       summary.reason&&h('p',{className:'dpa-warn',title:summary.reason},previewText(summary.reason)),
       !summary.ready&&summary.status==='cancelled'&&h('p',{className:'dpa-warn'},
@@ -1614,10 +1636,11 @@ export function createDeep(React,{api,download,notify,uiText:t}){
     const catalog=(item,rva=null,site=null,capture)=>{
       go({panel:'catalog',catalog:{id:item.id,name:item.name,architecture:item.architecture},
         catalogKind:'starts',catalogPage:rva?{rva}:{},catalogPreview:rva,catalogUnwind:!!site,catalogRange:null,
-        catalogSite:site,catalogProposal:null,catalogSource:item.labelSource||null},
+        catalogSite:site,catalogProposal:null,catalogSource:item.labelSource||item.savedPlace||null},
         'push',capture)
       focusing(true)
     }
+    const place=usePlace({summary,view,catalog,refresh})
     const classes=({id,name,sha256,architecture,format})=>{
       go({panel:'classes',classes:{id,name,sha256,architecture,format},classPosition:{}})
       focusing(true)
@@ -1636,7 +1659,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
       }
     },[ready,panel,selected])
     return h(Fragment,null,
-      h(Toolbar,{summary,projects,add,back,refresh,open}),
+      h(Toolbar,{summary,projects,add,back,refresh,open,place}),
       h(FailedNotes,{path,editing:panel==='function'&&view.inspector==='notes'&&selected,
         open:(id,row)=>open(id,row,undefined,null,'notes'),visit:row=>{
         go({selected:targetOf(row),panel:'function',inspector:'notes',address:null,destination:null})
@@ -1661,7 +1684,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
             }}),
             panel==='questions'&&h(Questions,{view,path,go,visit,catalog,modules:summary.modules,working:active(summary.status),
               revision:changed+':'+summary.revision}),
-            panel==='catalog'&&h(Catalog,{key:view.catalog.id,path,view,go,visit,scope,findCalls,projectStatus:summary.status,
+            panel==='catalog'&&h(Catalog,{key:view.catalog.id,path,view,go,visit,scope,findCalls,projectStatus:summary.status,place,
               revision:changed,working:active(summary.status)}),
             panel==='classes'&&h(Classes,{key:view.classes.id,path,view,go,visit,catalog}),
             panel==='route'&&h(Trace,{view,path,go,visit,revision:changed}),

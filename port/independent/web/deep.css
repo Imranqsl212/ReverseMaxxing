@@ -538,3 +538,15 @@
 .dpa-operation-lines small{display:block}
 .dpa-subrange{border-top:1px solid var(--line);padding-top:6px}
 .dpa-operation mark{background:var(--selected);color:var(--text);text-decoration:underline}
+
+/* One checked preview position per project, separate from function selection. */
+.dpa-place{display:flex;flex-wrap:wrap;align-items:center;gap:3px 8px}
+.dpa-place span{font:11px/1.45 var(--mono);color:var(--secondary)}
+.dpa-place .dpa-link{font-size:12px}
+.dpa-place-control{padding-block:3px}
+.dpa-place-control small{flex:1 1 220px}
+.dpa-place-control [data-saved=true]{opacity:1;color:var(--sea)}
+.dpa-preview-code [role=option]{cursor:pointer}
+.dpa-preview-code [role=option]:hover{background:var(--soft)}
+.dpa-preview-code [role=option]:focus-visible{outline-offset:-1px}
+.dpa [data-deep=place-origin]{border-inline-start:2px solid var(--accent);padding:7px 10px;background:var(--soft)}
