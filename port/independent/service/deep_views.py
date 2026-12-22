@@ -387,8 +387,11 @@ def detail(db, pid, module, rva, refine=True):
     rva = hexadecimal(rva)
     fn = lookup(db, pid, module, rva)
     data = body(db, pid, module, rva)
+    # The detail window is also used to check another function's evidence.
+    # Read identity from this snapshot's module, never from a cached body.
+    image = (member(db, pid, module) if data is not None and refine else
+             one(db, "SELECT sha256,architecture,format FROM modules WHERE mid=?", module))
     if data is not None:
-        image = member(db, pid, module) if refine else None
         architecture = image["architecture"] if refine else None
         data["observations"] = body_observations(data, architecture=architecture, enabled=refine)
         data["facts"] = properties(data, enabled=refine)
@@ -400,6 +403,7 @@ def detail(db, pid, module, rva, refine=True):
     if data is not None and refine is True and len(outgoing["items"]) == 1:
         from .deep_facts_arguments import with_argument_path
         data["observations"] = with_argument_path(db, pid, image, fn, data, outgoing, enabled=True)
-    return {"function": _row(fn), "body": data, "note": note(db, pid, module, rva),
+    row = dict(_row(fn), module_sha256=image["sha256"], architecture=image["architecture"], format=image["format"])
+    return {"function": row, "body": data, "note": note(db, pid, module, rva),
             "incoming": incoming["items"], "outgoing": outgoing["items"],
             "more_incoming": incoming["next"], "more_outgoing": outgoing["next"]}

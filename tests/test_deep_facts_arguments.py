@@ -130,6 +130,15 @@ class ProviderArgument(unittest.TestCase):
                          ("0x2100:0", "INT_LESS", 1, "0x7"))
         self.assertEqual(use["condition"], "false")
 
+    def test_detail_binds_instruction_windows_to_current_image_even_without_refinement(self):
+        self.start()
+        for refine in (True, False):
+            for mid, rva, sha in ((CALLER, "0x100", "a"), (CALLER, "0x200", "a"),
+                                  (SUPPLIER, "0x100", "b")):
+                row = deep_views.detail(self.db, PID, mid, rva, refine=refine)["function"]
+                self.assertEqual((row["module_sha256"], row["architecture"], row["format"]),
+                                 (sha * 64, "arm64", "Mach-O"))
+
     def update(self, index, value):
         self.db.execute("UPDATE bodies SET payload=? WHERE fid=?", (encode(value), index + 1))
 
