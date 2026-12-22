@@ -227,11 +227,13 @@ def comparison(db, pid, other, module=None, rva=None, support=None, cursor=None,
         raise ValueError("Select different builds.")
     if support:
         project(db, support)
+    # Identical module bytes can bind different imports in each build.
+    projects = {"current": pid, "other": other, "support": support}
     if module or rva:
         if not module or not rva:
             raise ValueError("Select both a module and a function.")
         fn = deep_views.lookup(db, pid, module, hexadecimal(rva))
-        return _match(db, pid, other, fn, support=support, details=True)
+        return dict(_match(db, pid, other, fn, support=support, details=True), projects=projects)
     pr = project(db, pid)
     context = ("comparison", pid, other, pr["revision"])
     if not 1 <= limit <= 200:
@@ -244,5 +246,5 @@ def comparison(db, pid, other, module=None, rva=None, support=None, cursor=None,
     rows = db.execute("""SELECT f.* FROM members s JOIN functions f USING(mid)
                WHERE s.pid=? AND f.fid>? AND f.fid<=? ORDER BY f.fid LIMIT ?""",
                       (pid, last, high, limit+1)).fetchall()
-    return {"items": [_match(db, pid, other, r) for r in rows[:limit]],
+    return {"projects": projects, "items": [_match(db, pid, other, r) for r in rows[:limit]],
             "next": pack_cursor(context, high, rows[limit-1]["fid"]) if len(rows) > limit else None}

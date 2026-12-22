@@ -339,8 +339,13 @@ class API(unittest.IsolatedAsyncioTestCase):
         self.assertFalse((await self.post(next_pid + "/verify", json=report))["matches"])
         comparison = await self.call(pid + "/compare", params=dict(ref, other=next_pid[1:]))
         self.assertEqual(comparison["status"], "review")
-        self.assertEqual((await self.call(pid + "/compare", params=dict(other=next_pid[1:], limit=1)))
-                         ["items"][0]["status"], "stable")
+        pair = {"current": pid[1:], "other": next_pid[1:], "support": None}
+        self.assertEqual(comparison["projects"], pair)
+        page = await self.call(pid + "/compare", params=dict(other=next_pid[1:], limit=1))
+        self.assertEqual(page["items"][0]["status"], "stable")
+        self.assertEqual(page["projects"], pair)
+        reverse = await self.call(next_pid + "/compare", params=dict(ref, other=pid[1:]))
+        self.assertEqual(reverse["projects"], {"current": next_pid[1:], "other": pid[1:], "support": None})
         self.assertEqual((await self.post(pid + "/activate"))["active"], pid[1:])
 
     async def test_operation_observations_preserve_body_and_have_a_local_boundary(self):

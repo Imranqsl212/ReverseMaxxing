@@ -697,6 +697,15 @@ export function symbolNames(row){
   return {display,originals,tooltip:[...new Set([display,...originals])].join(' · ')}
 }
 
+// Module hashes and RVAs may be shared across many revisions of a project.
+export function comparisonProjects(data,{path,other,support}){
+  const pair=data?.projects
+  const extra=support==null||support===''?null:support
+  return projectId(pair?.current)&&path===projectURL(pair.current)&&
+    projectId(other)&&other!==pair.current&&pair.other===other&&pair.support===extra&&
+    (extra===null||(projectId(extra)&&extra!==pair.current&&extra!==other))
+}
+
 // A provider comparison applies only to one shared entry in two selected
 // projects. The server checks ownership in its database snapshot. Validate
 // the returned scope, identities and route before exposing any navigation.

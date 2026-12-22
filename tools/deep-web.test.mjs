@@ -908,6 +908,22 @@ test('Engine memory defaults to the compatible profile and sends an explicit JVM
   }
 })
 
+test('Shared bytes at the same RVA do not establish the identity of two builds',async()=>{
+  const {comparisonProjects}=await import('../port/independent/web/deep-model.js')
+  const other='b'.repeat(32),support='c'.repeat(32),path='/deep/'+id
+  const pair={current:id,other,support:null}
+  const check=(projects,extra)=>comparisonProjects({before:target,after:target,projects},{path,other,support:extra})
+  assert.equal(check(pair),true)
+  assert.equal(check(pair,''),true)
+  assert.equal(check({...pair,support},support),true)
+  for(const wrong of [null,undefined,{},[id,other],{current:id,other},
+    {...pair,current:other,other:id},{...pair,other:support},{...pair,current:support},{...pair,support}]){
+    assert.equal(check(wrong),false)
+  }
+  assert.equal(check(pair,support),false)
+  assert.equal(check({...pair,support:id},id),false)
+})
+
 test('Build comparisons preserve uncertain diagnostics and refuse a stale counterpart',async()=>{
   const {comparisonText,matchingPair}=await import('../port/independent/web/deep.js')
   const before={module:moduleA,rva:'0x190'},after={module:moduleB,rva:'0x280'}

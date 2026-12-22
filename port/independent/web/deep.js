@@ -2,7 +2,7 @@
 import {prepareFiles,removeAddition,importDeep,queryURL,projectURL,post,firstView,openingView,autoStarts,startQueryError,readStarts,timeline,verifyReport,
   selections,targetOf,sameTarget,focusIndex,adjacentPage,catalogNavigation,recentViews,canonicalRva,catalogURL,catalogCoverage,previewDetails,
   workspaceMove,indexEntry,indexEntryAt,indexCommand,revisionChoices,rebuildStored,
-  loaderImport,routeNodes,validRangePage,symbolNames,bindingEvidence,roleEvidence} from './deep-model.js'
+  loaderImport,routeNodes,validRangePage,symbolNames,comparisonProjects,bindingEvidence,roleEvidence} from './deep-model.js'
 import {createInspector} from './deep-inspector.js'
 import {createQuestions,callLookup} from './deep-questions.js'
 import {labelMatches} from './deep-labels.js'
@@ -1440,10 +1440,18 @@ export function createDeep(React,{api,download,notify,uiText:t}){
     t(item,Object.hasOwn(evidenceRU,keys[i])?evidenceRU[keys[i]]:comparisonText(item))).join(' ')
   const difference=k=>Object.hasOwn(differenceNames,k)?t(...differenceNames[k]):label(k)
 
+  function ComparisonError({retry}){
+    return h('div',tag('comparison-error',{role:'alert',className:'dpa-actions'}),
+      h('span',{className:'dpa-warn'},t('Could not verify the selected builds. The comparison is hidden.',
+        'Не удалось сверить выбранные сборки. Результат сравнения скрыт.')),
+      button(t('Retry','Повторить проверку'),retry))
+  }
+
   function MatchDetail({path,before,after,other,support,visit,openOther,revision,refresh,inNote=false}){
     const {data,error,loading,retry}=useRead(queryURL(path+'/compare',{other,support,...targetOf(before)}),{revision})
     if(loading)return busy()
     if(error)return h(Failure,{error,retry})
+    if(!comparisonProjects(data,{path,other,support}))return h(ComparisonError,{retry})
     if(inNote&&!matchingPair(data,before,after))return h('p',{className:'dpa-warn',role:'status'},
       t('The same function could not be verified in the source build.',
         'В исходной сборке не удалось подтвердить ту же функцию.'))
@@ -1608,6 +1616,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
   function Compare({view,path,go,visit,otherProjects,openOther,revision}){
     const {comparison:other,comparisonPage:page={},support='',match}=view
     const {data,loading,error,retry}=useRead(other&&queryURL(path+'/compare',{other,cursor:page.cursor,limit:30}),{revision})
+    const valid=other&&data&&comparisonProjects(data,{path,other})
     return h('section',{className:'dpa-compare'},
       h('h2',null,t('Compare two builds','Сравнение двух сборок')),
       h('p',{className:'dpa-dim'},t('The current project is on the left. Open the matching evidence to check call paths before carrying a finding over to another build.',
@@ -1623,7 +1632,8 @@ export function createDeep(React,{api,download,notify,uiText:t}){
           option('',t('Compare only these two','Только эти две')),
           ...otherProjects.filter(p=>p.id!==other).map(p=>option(p.id,nameOf(p))))),
       loading&&busy(),h(Failure,{error,retry}),
-      data&&h(Fragment,null,
+      other&&data&&!valid&&h(ComparisonError,{retry}),
+      valid&&h(Fragment,null,
         h('div',{className:'dpa-head'},h('h3',null,t('Function matches','Соответствия функций')),
           button(t('Refresh','Обновить'),retry)),
         !data.items.length&&h('p',null,t('No matches in the available indexes.','В доступных индексах совпадений нет.')),
