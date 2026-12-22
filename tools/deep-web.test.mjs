@@ -907,3 +907,22 @@ test('Engine memory defaults to the compatible profile and sends an explicit JVM
     assert.throws(()=>manifest(plan,'Drawing',id,memory),tagged('memory'))
   }
 })
+
+test('Build comparisons preserve uncertain diagnostics and refuse a stale counterpart',async()=>{
+  const {comparisonText,matchingPair}=await import('../port/independent/web/deep.js')
+  const before={module:moduleA,rva:'0x190'},after={module:moduleB,rva:'0x280'}
+  assert.equal(matchingPair({before,after},before,after),true)
+  assert.equal(matchingPair({before,after:null},before,null),true)
+  for(const reply of [null,{before,after:null},{before,after:before},{before:after,after},
+    {before,after:{...after,rva:'0x290'}},{before,after:{...after,module:moduleA}}]){
+    assert.equal(matchingPair(reply,before,after),false)
+  }
+  assert.equal(matchingPair({before,after},before,null),false)
+  assert.match(comparisonText('External bindings differ or the local review is incomplete.'),/внешних связей|Внешние связи/)
+  assert.match(comparisonText('Only this function and its direct import bindings were checked.'),/только эта функция/)
+  assert.match(comparisonText('The conversion, division or rounding evidence differs.'),/округлен/)
+  assert.match(comparisonText('No unique candidate. A function may have moved, split or been inlined.'),/функци/i)
+  for(const text of ['New reason (v2).','Bindings are still pending. Extra information.','__proto__','0x210938']){
+    assert.equal(comparisonText(text),text)
+  }
+})

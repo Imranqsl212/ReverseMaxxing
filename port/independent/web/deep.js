@@ -142,6 +142,46 @@ export function russianDiagnostic(value){
   }).join(' ')
 }
 
+// Older match summaries have text only. Translate exact service messages
+// and leave any new diagnostic or symbol intact.
+const comparisonMessages={
+  'No unique candidate. A function may have moved, split or been inlined.':
+    'Однозначного соответствия нет. Функция могла переместиться, разделиться или встроиться в другую.',
+  'The same module content, analysis profile and offset are present in both builds.':
+    'Содержимое модуля, профиль анализа и смещение совпадают в обеих сборках.',
+  'External bindings differ or the local review is incomplete.':
+    'Внешние связи различаются либо проверка неполна.',
+  'Bindings are still pending.':'Связи ещё проверяются.',
+  'Only this function and its direct import bindings were checked.':
+    'Проверены только эта функция и её прямые связи с импортом.',
+  'One candidate shares the symbol, namespace and architecture.':
+    'У одного кандидата совпадают символ, пространство имён и архитектура.',
+  'Open the pair for the body and data-flow comparison.':'Откройте пару, чтобы сравнить тела и зависимости данных.',
+  'Both indexed bodies are required.':'Для сравнения нужны оба проиндексированных тела.',
+  'No unique indexed supporting body.':'В дополнительной сборке нет однозначно сопоставленного тела.',
+  'Check the calling and called functions in both builds.':'Сверьте вызывающую и вызываемую функции в обеих сборках.',
+  'Compare the same inputs on both sides of the observed boundary and record each output.':
+    'Возьмите одинаковые входы по обе стороны замеченной границы. Запишите результаты каждой сборки.',
+  'Record the input and output of the same operation and verify its caller in each build.':
+    'Запишите вход и выход одной операции и сверьте вызывающую функцию в обеих сборках.',
+  'The recovered parameter or result properties differ.':'Восстановленные свойства параметров или результата различаются.',
+  'Different inputs reach an observed use.':'В одной операции используются разные входные значения.',
+  'The conversion, division or rounding evidence differs.':'Различаются данные о преобразовании, делении или округлении.',
+  'The branch conditions differ in the recorded representation.':'В записанном представлении различаются условия ветвления.',
+  'An immediate branch arm has different recorded results.':'Для одной из ветвей записаны разные результаты.',
+  'The dependencies of a returned value differ.':'Возвращаемое значение зависит от разных данных.',
+  'Observed memory accesses differ in position, width or direction.':'Обращения к памяти различаются по адресу, ширине или направлению.',
+  'A stored value has different recorded dependencies.':'Различаются зависимости записываемого значения.',
+  'The recorded order or values of memory operations and calls differ.':'Различаются порядок или значения операций с памятью и вызовов.',
+  'The number, width or source of observed call arguments differs.':'Различаются количество, ширина или источник аргументов вызова.'
+}
+export const comparisonText=text=>Object.hasOwn(comparisonMessages,text)?comparisonMessages[text]:text
+
+export function matchingPair(data,before,after){
+  return !!targetOf(before)&&sameTarget(data?.before,before)&&
+    (after==null?data.after==null:!!targetOf(after)&&sameTarget(data.after,after))
+}
+
 const active=status=>status==='queued'||status==='running'
 const running=status=>active(status)||status==='uploading'
 
@@ -1117,30 +1157,40 @@ export function createDeep(React,{api,download,notify,uiText:t}){
     'limited-examples':'Показано несколько первых различий.'
   }
   const reasons=(text=[],keys=[])=>text.map((item,i)=>
-    t(item,Object.hasOwn(evidenceRU,keys[i])?evidenceRU[keys[i]]:item)).join(' ')
+    t(item,Object.hasOwn(evidenceRU,keys[i])?evidenceRU[keys[i]]:comparisonText(item))).join(' ')
   const difference=k=>Object.hasOwn(differenceNames,k)?t(...differenceNames[k]):label(k)
 
-  function MatchDetail({path,before,other,support,visit,openOther,revision}){
+  function MatchDetail({path,before,after,other,support,visit,openOther,revision,refresh}){
     const {data,error,loading,retry}=useRead(queryURL(path+'/compare',{other,support,...targetOf(before)}),{revision})
     if(loading)return busy()
     if(error)return h(Failure,{error,retry})
-    if(!sameTarget(data?.before,before))return h(Failure,{error:{deepProblem:'identity'},retry})
+    if(!matchingPair(data,before,after))return h('div',{role:'alert',className:'dpa-actions'},
+      h('span',{className:'dpa-warn'},t('The match changed. Refresh the list before inspecting this pair.',
+        'Соответствие изменилось. Обновите список перед проверкой этой пары.')),
+      button(t('Refresh','Обновить'),refresh))
     function cell(side,item){
       const left=side==='before'
       const target=left?before:data.after
+      const source=left?t('Current','Текущая'):t('Other','Вторая')
       return h('div',null,
-        h('small',null,left?t('Current','Текущая'):t('Other','Вторая'),' · ',number(item[side+'_count'])),
+        h('small',null,source,' · ',number(item[side+'_count'])),
         ...item[side].map((sample,i)=>h('div',{key:i},
           h('code',null,sample.value),sample.count>1&&h('small',null,' × ',number(sample.count)),
           sample.address&&target&&button(sample.address,()=>left?
             visit(target,null,sample.address):openOther(other,target,sample.address),
-            tag('difference-'+side,{className:'dpa-link'})))))
+            tag('difference-'+side,{className:'dpa-link','data-module':target.module,'data-rva':target.rva,
+              'data-address':sample.address,'aria-label':[source,difference(item.kind),target.name,sample.address].join(' · ')})))))
     }
-    return h('div',{className:'dpa-match-detail'},
+    return h('div',{className:'dpa-match-detail','data-status':data.status,'data-support':data.support?.status,
+      'data-replay':data.replay?.status},
       h('div',{className:'dpa-head'},
         h('strong',null,t('Recorded differences','Наблюдаемые различия')),status(data.status)),
+      data.replay?.status==='absent'&&h('small',null,t(
+        'This comparison uses recorded operations. No outputs from paired runs were supplied.',
+        'Сверяются записанные операции. Результаты парных запусков не предоставлены.')),
       !!data.evidence?.length&&h('p',null,reasons(data.evidence,data.evidence_keys)),
-      data.differences?.length?data.differences.map(item=>h('section',{key:item.kind},
+      !!data.conflicts?.length&&h('p',{className:'dpa-warn'},reasons(data.conflicts)),
+      data.differences?.length?data.differences.map(item=>h('section',{key:item.kind,'data-difference':item.kind},
         h('h4',null,difference(item.kind)),h('div',null,cell('before',item),cell('after',item)))):
         h('p',{className:'dpa-dim'},t('No examples of differences are available.','Примеров различий нет.')),
       data.support&&h('div',null,
@@ -1149,10 +1199,10 @@ export function createDeep(React,{api,download,notify,uiText:t}){
           difference(key),' · ',side==='before'?t('Agrees with current','Согласуется с текущей'):
             side==='after'?t('Agrees with other','Согласуется со второй'):label('unknown')))),
       !!data.limits?.length&&h('p',{className:'dpa-dim'},reasons(data.limits,data.limit_keys)),
+      support&&!data.support&&h('p',{className:'dpa-dim'},t('No additional build evidence for this pair.',
+        'Для этой пары нет данных из дополнительной сборки.')),
       data.suggestion&&h('p',null,t('Next check','Следующая проверка'),' · ',
-        t(data.suggestion,data.differences?.some(d=>['conversions','branches','branch-results','returns'].includes(d.kind))?
-          'Сравните результаты обеих сборок на одинаковых входах по обе стороны замеченной границы.':
-          'Запишите вход и выход одной операции и сверьте вызывающую функцию в обеих сборках.')))
+        t(data.suggestion,comparisonText(data.suggestion))))
   }
 
   function Compare({view,path,go,visit,otherProjects,openOther,revision}){
@@ -1177,20 +1227,25 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         h('div',{className:'dpa-head'},h('h3',null,t('Function matches','Соответствия функций')),
           button(t('Refresh','Обновить'),retry)),
         !data.items.length&&h('p',null,t('No matches in the available indexes.','В доступных индексах совпадений нет.')),
-        ...data.items.map(({before,after,status:state,evidence,evidence_keys,conflicts,alternatives},i)=>
-          h('article',{key:before?before.module+before.rva:i,className:'dpa-match'},
-            status(state),
+        ...data.items.map(({before,after,status:state,evidence,evidence_keys,conflicts,alternatives,truncated,limits,limit_keys},i)=>
+          h('article',{key:before?before.module+before.rva:i,className:'dpa-match','data-match-status':state},
+            !sameTarget(match,before)&&status(state),
             h('div',null,before&&h(Reference,{row:before,visit,action:'before'}),
               after?h(Reference,{row:after,visit:row=>openOther(other,row),action:'after'}):
                 h('span',{className:'dpa-warn'},t('No unique match','Нет однозначного соответствия'))),
-            !!evidence?.length&&h('p',null,reasons(evidence,evidence_keys)),
-            !!conflicts?.length&&h('p',{className:'dpa-warn'},conflicts.join(' · ')),
+            !sameTarget(match,before)&&h(Fragment,null,
+              !!evidence?.length&&h('p',null,reasons(evidence,evidence_keys)),
+              !!conflicts?.length&&h('p',{className:'dpa-warn'},reasons(conflicts)),
+              !!limits?.length&&state!=='review'&&h('small',null,reasons(limits,limit_keys))),
             !!alternatives?.length&&h('details',null,h('summary',null,t('Alternatives','Варианты')),
+              truncated&&h('p',{className:'dpa-warn'},t('Only the first alternatives are shown.','Показана часть вариантов.')),
               ...alternatives.map((row,j)=>h(Reference,{row,key:j,visit:item=>openOther(other,item)}))),
             before&&button(sameTarget(match,before)?t('Hide evidence','Скрыть основания'):
               t('Inspect evidence','Сверить основания'),()=>go({match:sameTarget(match,before)?null:targetOf(before)},'replace'),
-              tag('match-detail',{className:'dpa-link','aria-expanded':sameTarget(match,before)})),
-            before&&sameTarget(match,before)&&h(MatchDetail,{path,before,other,support,visit,openOther,revision}))),
+              tag('match-detail',{className:'dpa-link','aria-expanded':sameTarget(match,before),
+                'aria-label':[sameTarget(match,before)?t('Hide evidence','Скрыть основания'):
+                  t('Inspect evidence','Сверить основания'),before.name,before.module_name,before.rva].join(' · ')})),
+            before&&sameTarget(match,before)&&h(MatchDetail,{path,before,after,other,support,visit,openOther,revision,refresh:retry}))),
         h(Pager,{prefix:'compare-',page:data,start:page,trail:page.trail,go:comparisonPage=>go({comparisonPage,match:null})})))
   }
 
