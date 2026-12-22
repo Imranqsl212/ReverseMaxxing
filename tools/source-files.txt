@@ -139,6 +139,7 @@ port/independent/service/copilot.py
 port/independent/service/core15.py
 port/independent/service/debug_compat.py
 port/independent/service/debug_session.py
+port/independent/service/deep_inputs.py
 port/independent/service/dwarf_info.py
 port/independent/service/editor_runs.py
 port/independent/service/engine.py
@@ -261,6 +262,7 @@ tests/test_assembly.py
 tests/test_components.py
 tests/test_copilot_policy.py
 tests/test_debug.py
+tests/test_deep_inputs.py
 tests/test_desktop.py
 tests/test_dwarf_info.py
 tests/test_editor_runs.py

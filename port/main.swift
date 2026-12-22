@@ -767,8 +767,13 @@ final class ReverseMaxxing: NSObject, NSApplicationDelegate, NSWindowDelegate, W
             return
         }
         let panel = NSOpenPanel()
-        panel.canChooseDirectories = false
-        panel.canChooseFiles = true
+        // WebKit requests directory access only for the explicit folder input.
+        // Leave the classic file, lesson and project pickers file-only.
+        let folders = parameters.allowsDirectories
+        panel.canChooseDirectories = folders
+        panel.canChooseFiles = !folders
+        panel.treatsFilePackagesAsDirectories = folders
+        if folders { panel.resolvesAliases = false }
         panel.allowsMultipleSelection = parameters.allowsMultipleSelection
         if checkPanels {
             panel.directoryURL = dataDir
