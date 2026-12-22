@@ -158,6 +158,10 @@
 
 /* Coverage, call paths and comparison */
 .dpa-overview,.dpa-trace,.dpa-compare,.dpa-catalog{display:grid;align-content:start;gap:19px;max-width:1050px;padding:clamp(16px,3cqw,40px);margin:auto}
+.dpa-overview.dpa-revision{max-width:730px;font-size:15px;line-height:1.55}
+.dpa-revision code{display:block;overflow-wrap:anywhere;font-size:12px;color:var(--secondary)}
+.dpa-revision .dpa-form{gap:12px}
+.dpa-revision select{width:min(100%,360px)}
 .dpa-module>.dpa-link{margin-inline:10px;font-size:12px}
 .dpa-catalog-row{display:flex;align-items:center;justify-content:space-between;gap:8px 20px;flex-wrap:wrap;padding-block:12px;border-block-start:1px solid var(--line)}
 .dpa-catalog-row>div:first-child{flex:1 1 240px}

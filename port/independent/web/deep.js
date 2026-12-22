@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import {prepareFiles,importDeep,queryURL,projectURL,post,firstView,openingView,autoStarts,startQueryError,readStarts,timeline,verifyReport,
   selections,targetOf,sameTarget,focusIndex,adjacentPage,catalogNavigation,recentViews,canonicalRva,catalogURL,catalogCoverage,previewDetails,
-  workspaceMove,indexEntry,indexEntryAt,indexCommand,
+  workspaceMove,indexEntry,indexEntryAt,indexCommand,revisionChoices,rebuildStored,
   loaderImport,routeNodes,validRangePage,symbolNames,bindingEvidence,roleEvidence} from './deep-model.js'
 import {createInspector} from './deep-inspector.js'
 import {createQuestions,callLookup} from './deep-questions.js'
@@ -573,7 +573,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         h(RecordedWork,{id:data.id,scope})))
   }
 
-  function Overview({data,scope,explore,findCalls,declarations}){
+  function Overview({data,scope,explore,findCalls,declarations,profile}){
     return h('section',{className:'dpa-overview'},
       h('div',{className:'dpa-head'},h('h2',null,t('Analysis coverage','Охват анализа')),
         h('div',{className:'dpa-actions'},
@@ -586,7 +586,9 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         '  /  ',t('Reused','Использовано повторно'),' · ',number(data.reused),
         Number.isSafeInteger(data.heap_mib)&&data.heap_mib>0&&h('span',tag('heap',{
           'data-memory':data.memory,'data-heap-mib':data.heap_mib}),
-          '  /  ',t('JVM heap limit','Лимит кучи JVM'),' · ',number(data.heap_mib),t(' MiB',' МиБ'))),
+          '  /  ',t('JVM heap limit','Лимит кучи JVM'),' · ',number(data.heap_mib),t(' MiB',' МиБ')),
+        data.compatible&&revisionChoices(data).length>0&&button(t('Change profile','Сменить профиль'),
+          profile,tag('show-revision',{className:'dpa-link'}))),
       data.early?.starts>0&&h('section',tag('early-coverage',{className:'dpa-early'}),
         h('h3',null,t('Available in the loader catalog','Уже в каталоге загрузчика')),
         h('div',null,
@@ -1629,7 +1631,65 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         h(Pager,{prefix:'compare-',page:data,start:page,trail:page.trail,go:comparisonPage=>go({comparisonPage,match:null})})))
   }
 
-  function Toolbar({summary,projects,open,add,back,refresh,place}){
+  function LocalRevision({summary,open,close}){
+    const choices=revisionChoices(summary)
+    const [memory,budget]=useState(()=>choices.includes(summary.memory)?summary.memory:choices[0])
+    const [pending,check]=useState(false),[error,fail]=useState(null)
+    const request=useRef(),heading=useRef()
+    useEffect(()=>{
+      heading.current?.focus()
+      return ()=>request.current?.abort()
+    },[])
+    const submit=async event=>{
+      event.preventDefault()
+      if(request.current||!choices.includes(memory))return
+      const controller=new AbortController()
+      request.current=controller
+      check(true);fail(null)
+      try{
+        const reply=await rebuildStored(api,summary,memory,controller.signal)
+        if(!controller.signal.aborted)open(reply.id)
+      }catch(err){
+        if(!controller.signal.aborted)fail(err)
+      }finally{
+        if(request.current===controller){
+          request.current=null
+          if(!controller.signal.aborted)check(false)
+        }
+      }
+    }
+    const cancel=()=>{
+      request.current?.abort()
+      request.current=null
+      check(false)
+    }
+    return h('section',tag('revision',{className:'dpa-overview dpa-revision'}),
+      h('h2',{ref:heading,tabIndex:-1},t('Recheck stored modules','Повторная проверка модулей')),
+      h('p',null,nameOf(summary),' · ',number(summary.modules),' ',t('modules','модулей')),
+      h('p',null,t('Studio checks each saved native image against its SHA-256 and opens a separate revision. Other files stay in the inventory. No original folder is needed.',
+        'Studio сверит SHA-256 каждой сохранённой программы и библиотеки и откроет отдельную ревизию. Остальные файлы останутся в описи. Исходная папка не нужна.')),
+      h('p',null,t('The current results and notes stay here. A new revision starts paused. If you have already created it, Studio opens it where you left off.',
+        'Текущие результаты и заметки останутся здесь. Новая ревизия откроется на паузе. Если вы уже создавали её, Studio вернёт вас к сохранённому состоянию.')),
+      h('div',null,h('small',null,t('Current profile','Текущий профиль')),h('code',null,summary.profile)),
+      !choices.length?h('p',{className:'dpa-warn',role:'status'},
+        t('Complete the import and pause the project first.','Сначала завершите импорт и приостановите анализ.')):
+        h('form',{onSubmit:submit,className:'dpa-form'},
+          h('label',null,t('New profile and JVM heap limit','Новый профиль и лимит памяти JVM'),
+            h('select',tag('revision-memory',{value:memory,disabled:pending,onChange:e=>budget(e.target.value)}),
+              ...choices.map(k=>option(k,memoryLabel(k)+' · '+number(k==='compact'?900:1800)+t(' MiB',' МиБ'))))),
+          h('code',null,summary.profiles[memory]),
+          memory==='standard'&&h('p',{className:'dpa-warn'},t('The larger heap can increase memory pressure. Total memory use also includes Studio and native readers.',
+            'Увеличение лимита может повысить нагрузку на память. Дополнительную память используют Studio и нативные компоненты.')),
+          h('div',{className:'dpa-actions'},
+            h('button',tag('rebuild',{type:'submit',className:'primary',disabled:pending}),
+              t('Verify and open','Сверить и открыть')),
+            pending&&button(t('Stop check','Остановить проверку'),cancel,tag('revision-cancel'))),
+          pending&&h('p',{role:'status'},t('Reading saved images in blocks…','Проверяем сохранённые файлы по частям…')),
+          h(Failure,{error})),
+      h('div',null,button(t('Back to project','Вернуться к проекту'),close,tag('revision-back',{className:'dpa-link'}))))
+  }
+
+  function Toolbar({summary,projects,open,add,back,refresh,place,profile}){
     const [action,run]=useState(''),[error,fail]=useState()
     const path=projectURL(summary.id)
     async function command(name){
@@ -1680,6 +1740,11 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         h('span',null,label('partial'),' ',number(summary.partial),' · ',t('Errors','Ошибки'),' ',number(summary.errors)),
         h(SavedPlace,{place}),
         button(t('Refresh','Обновить'),refresh,tag('refresh',{className:'dpa-link'}))),
+      summary.compatible===false&&h('div',tag('old-profile',{className:'dpa-actions dpa-warn',role:'status'}),
+        t('Saved with another analysis profile. Previous results are available here.',
+          'Проект сохранён с другим профилем анализа. Здесь доступны прежние результаты.'),
+        revisionChoices(summary).length>0&&button(t('Recheck stored modules','Сверить сохранённые модули'),
+          profile,tag('show-revision',{className:'dpa-link'}))),
       summary.reason&&h('p',{className:'dpa-warn',title:summary.reason},previewText(summary.reason)),
       !summary.ready&&summary.status==='cancelled'&&h('p',{className:'dpa-warn'},
         t('The input was incomplete. Choose the files again in a new build.',
@@ -1788,6 +1853,8 @@ export function createDeep(React,{api,download,notify,uiText:t}){
       ['overview',t('Coverage','Охват')],['function',t('Function','Функция')],
       ['questions',t('Questions','Вопросы')],['route',t('Trace','Маршрут')],['compare',t('Compare','Сравнение')]
     ]
+    if(panel==='revision')tabs.push(['revision',t('Profile','Профиль')])
+    const profile=()=>{if(panel!=='revision')go({panel:'revision'});focusing(true)}
     if(view.catalog)tabs.push(['catalog',t('Catalog','Каталог')])
     if(view.classes)tabs.push(['classes',t('C++ classes','Классы C++')])
     if(view.declarations)tabs.push(['declarations',t('Declarations','Объявления')])
@@ -1802,7 +1869,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
       }
     },[ready,panel,selected])
     return h(Fragment,null,
-      h(Toolbar,{summary,projects,add,back,refresh,open,place}),
+      h(Toolbar,{summary,projects,add,back,refresh,open,place,profile}),
       h(FailedNotes,{path,editing:panel==='function'&&view.inspector==='notes'&&selected,
         open:(id,row)=>open(id,row,undefined,null,'notes'),visit:row=>{
         go({selected:targetOf(row),panel:'function',inspector:'notes',address:null,destination:null})
@@ -1825,13 +1892,15 @@ export function createDeep(React,{api,download,notify,uiText:t}){
               tag('show-'+key,{key,'aria-pressed':key===panel,disabled:key==='function'&&!selected})))),
           h('div',{className:'dpa-reader',id:'dpa-detail',ref:main,tabIndex:0,'data-panel':panel,
             onFocusCapture:()=>{indexRequest.current=null;focusing(true)}},
-            panel==='overview'&&h(Overview,{data:summary,scope,findCalls,declarations,explore:()=>{
+            panel==='revision'&&h(LocalRevision,{summary,open,close:()=>go({},'back')}),
+            panel==='overview'&&h(Overview,{data:summary,scope,findCalls,declarations,profile,explore:()=>{
               go({panel:'questions',question:null})
               focusing(true)
             }}),
             panel==='questions'&&h(Questions,{view,path,go,visit,catalog,modules:summary.modules,working:active(summary.status),
               revision:changed+':'+summary.revision}),
-            panel==='catalog'&&h(Catalog,{key:view.catalog.id,path,view,go,visit,scope,findCalls,declarations,projectStatus:summary.status,place,
+            panel==='catalog'&&h(Catalog,{key:view.catalog.id,path,view,go,visit,scope,findCalls,declarations,
+              projectStatus:summary.compatible===false?'incompatible':summary.status,place,
               revision:changed,working:active(summary.status)}),
             panel==='classes'&&h(Classes,{key:view.classes.id,path,view,go,visit,catalog}),
             panel==='declarations'&&h(Declarations,{key:path,path,view:view.declarations,go,visit,
@@ -1873,13 +1942,14 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         historyCache.set(id,workspaceMove(trail,{change:{selected:where,panel:'function',inspector,address:null,absolute,destination:null}}).history)
       }
       savePosition(id,where)
+      if(!projects.some(p=>p.id===id))library.retry()
       upload.clear()
       create(false)
       set({id,from})
     }
     const startNew=()=>create(true)
     const stopNew=()=>{upload.clear();create(false)}
-    const imported=id=>{open(id);library.retry()}
+    const imported=id=>open(id)
     const root=creating||!id||task.running||task.error||task.done
     return h('div',{className:'dpa',...tag('workspace')},
       h(Failure,{error:library.error,retry:library.retry}),

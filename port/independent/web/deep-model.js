@@ -430,6 +430,29 @@ export function noteDraft(initial,save,onChange=()=>{}){
 
 // Pass the original JSON as a Blob. Never round addresses or counters by
 // parsing and serializing a report on its way to the local verifier.
+export function revisionChoices(data){
+  if(!projectId(data?.id)||!data.ready||!Number.isSafeInteger(data.modules)||data.modules<1||
+     !['paused','error','cancelled','partial','complete'].includes(data.status)||
+     typeof data.profile!=='string'||!data.profile)return []
+  return ['compact','standard'].filter(choice=>{
+    const next=data.profiles?.[choice]
+    return typeof next==='string'&&next&&next!==data.profile
+  })
+}
+
+export async function rebuildStored(api,project,memory,signal){
+  if(!revisionChoices(project).includes(memory))throw fail('identity')
+  if(signal?.aborted)throw new DOMException('Cancelled','AbortError')
+  const reply=await api(projectURL(project.id)+'/revision',{
+    method:'POST',body:JSON.stringify({expected:project.profile,memory}),signal
+  })
+  if(signal?.aborted)throw new DOMException('Cancelled','AbortError')
+  if(!projectId(reply?.id)||reply.id===project.id||reply.base!==project.id||
+      reply.profile!==project.profiles[memory]||typeof reply.created!=='boolean'||
+      reply.modules!==project.modules)throw fail('receipt')
+  return reply
+}
+
 export async function verifyReport(api,id,file,signal){
   if(!Number.isSafeInteger(file?.size)||!file.size||file.size>16*1024*1024)throw fail('report')
   const result=await api(projectURL(id)+'/verify',{

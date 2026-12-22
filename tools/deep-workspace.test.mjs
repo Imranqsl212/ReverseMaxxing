@@ -82,3 +82,37 @@ test('Search handoff ignores composition, modifiers and unrelated shortcuts',()=
     assert.equal(indexCommand({key:'Home'},1,{items:[]},query),null)
   }
 })
+
+test('A local revision binds the parent, selected profile and checked module count',async()=>{
+  const {rebuildStored,revisionChoices}=await import('../port/independent/web/deep-model.js')
+  const old={id:'1'.repeat(32),ready:true,modules:17,status:'paused',profile:'previous',memory:'standard',
+    profiles:{compact:'compact/3',standard:'standard/3'},compatible:false}
+  const alternate={...old,compatible:true,profile:old.profiles.standard}
+  assert.deepEqual(revisionChoices(old),['compact','standard'])
+  assert.deepEqual(revisionChoices(alternate),['compact'])
+  for(const invalid of [{status:'queued'},{status:'running'},{ready:false},{modules:0},{profiles:undefined}]){
+    assert.deepEqual(revisionChoices({...old,...invalid}),[])
+  }
+  const ok={base:old.id,id:'2'.repeat(32),profile:'compact/3',created:true,modules:old.modules}
+  const controller=new AbortController()
+  let calls=0
+  const api=async(path,opts)=>{
+    calls++
+    assert.equal(path,'/deep/'+old.id+'/revision')
+    assert.equal(opts.method,'POST')
+    assert.equal(opts.signal,controller.signal)
+    assert.deepEqual(JSON.parse(opts.body),{expected:'previous',memory:'compact'})
+    return ok
+  }
+  const run=fetch=>rebuildStored(fetch,old,'compact',controller.signal)
+  assert.deepEqual(await run(api),ok)
+  assert.deepEqual(await run(async()=>({...ok,created:false})),{...ok,created:false})
+  for(const changed of [{created:1},{id:'x'},{id:old.id},{base:ok.id},{profile:old.profile},{modules:16}]){
+    await assert.rejects(run(async()=>({...ok,...changed})),{deepProblem:'receipt'})
+  }
+  await assert.rejects(rebuildStored(api,alternate,'standard',controller.signal),{deepProblem:'identity'})
+  assert.equal(calls,1)
+  await assert.rejects(run(async()=>{controller.abort();return ok}),{name:'AbortError'})
+  await assert.rejects(run(api),{name:'AbortError'})
+  assert.equal(calls,1)
+})
