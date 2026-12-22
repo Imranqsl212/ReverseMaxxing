@@ -583,9 +583,10 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
         h('h2',null,t('Explore an operation','Разобрать действие')),
         button(t('Saved questions','Сохранённые вопросы'),()=>expand(!open),tag('saved-questions',{'aria-expanded':open}))),
       open&&h(Fragment,null,
-        h(Checks,{key:path,path,revision:revision+':'+library,open:id=>{expand(false);go({question:{check:id}})}}),
+        h(Checks,{key:path,path,revision:revision+':'+library,
+          open:(id,expected)=>{expand(false);go({question:{check:id,expected}})}}),
         h(Saved,{path,revision:revision+':'+library,choose,anchors})),
-      session?.check?h(Reopen,{key:path+':'+session.check,path,id:session.check,returned:lookup?.context,
+      session?.check?h(Reopen,{key:path+':'+session.check,path,id:session.check,expected:session.expected,returned:lookup?.context,
         catalog,renderSave:onSave,leave:()=>go({question:{lookup:callLookup('')}})}):
       session?.labels?h(Labels,{key:path+':'+(scopeFor(view)?.id||''),path,scopeOption:scopeFor(view),modules,catalog,
         select:kind=>{

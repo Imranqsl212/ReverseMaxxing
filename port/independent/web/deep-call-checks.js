@@ -12,6 +12,13 @@ const refuse=()=>{throw Object.assign(Error('Unverified saved call'),{deepProble
 const isProject=(path,record)=>typeof path==='string'&&/^\/deep\/[0-9a-f]{32}$/.test(path)&&
   record?.project===path.slice(6)
 
+// Compare the question the user chose with the fresh detail. Anchor order is
+// immaterial to a saved question. Index status and results may change on replay.
+function questionKey({project,id,digest,request}){
+  const {module,symbol,selection:{owner,site,thunk},anchors}=request
+  return JSON.stringify([project,id,module,digest,symbol,owner,site,thunk,[...anchors].sort()])
+}
+
 export function savedCallRows(path,reply){
   if(!Array.isArray(reply?.items)||reply.items.length>10||
       !(reply.next===null||typeof reply.next==='string'&&reply.next.length<=1024))refuse()
@@ -91,12 +98,13 @@ export function createCallChecks(React,{api,t,button,tag,Failure,busy,unsaved,no
       loading&&busy(),h(Failure,{error:problem,retry}),
       ...items.map(record=>{
         const {symbol,selection,anchors}=record.request
+        const expected=questionKey(record)
         return button(h(Fragment,null,
           h('span',null,symbol,' · RVA ',selection.site),
           h('small',null,anchors.join(' · ')),
           h('small',null,record.stale?t('Index changed · check again','Индекс изменился · сверить заново'):
             t('Open to check the current build','Откройте для проверки текущей сборки'))),
-          ()=>open(record.id),tag('reopen-call-check',{key:record.id,className:'dpa-row',
+          ()=>open(record.id,expected),tag('reopen-call-check',{key:record.id,className:'dpa-row',
             'data-check':record.id,'data-stale':record.stale}))
       }),
       !problem&&(trail.length>0||data?.next)&&h('div',{className:'dpa-actions'},
@@ -104,19 +112,20 @@ export function createCallChecks(React,{api,t,button,tag,Failure,busy,unsaved,no
         button(t('More paths','Другие пути'),()=>set([...trail,data.next]),{disabled:!data?.next})))
   }
 
-  function Reopen({path,id,returned,catalog,renderSave,leave}){
+  function Reopen({path,id,expected,returned,catalog,renderSave,leave}){
     const {data,error,loading,retry}=useRead(digest(id)?path+'/call-checks/'+id:null)
     let content,problem=error
     if(data&&!error){
       try{
         const {row,context}=openedCall(path,id,data,callRows)
+        if(expected!==questionKey(data))refuse()
         content=h('article',{className:'dpa-api-call'},
           h('div',{className:'dpa-head'},
             h('h3',null,row.info.symbol,' · RVA ',row.site),h('small',null,row.module_name)),
           data.stale&&h('p',{role:'status',className:'dpa-warn'},
             t('The index changed since the last save.','После сохранения индекс изменился.')),
           h(CallContext,{path,row,active:true,context:returned?.key===context.key?returned:context,
-            capture:()=>({question:{check:id}}),catalog,renderSave}))
+            capture:()=>({question:{check:id,expected}}),catalog,renderSave}))
       }catch(e){problem=e}
     }
     return h('section',tag('opened-call-check'),

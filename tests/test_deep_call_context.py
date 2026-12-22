@@ -134,6 +134,22 @@ class CallContext(unittest.TestCase):
                 self.assertTrue(checks.reopen(db,pid,item["id"])["stale"])
                 db.execute(f"UPDATE range_state SET {field}={field}-1")
 
+    def test_changed_question_cannot_reuse_the_saved_id(self):
+        pid, mid, _, digest = self.setup_image()
+        with patch.object(deep_catalog,"preview",return_value=self.preview(mid,digest)):
+            answer = self.search(pid,mid,["private_drawing","finish"])
+        saved = checks.save(self.store,pid,answer,answer["token"])
+        with self.store.db(True) as db:
+            detail = checks.reopen(db,pid,saved["id"])
+            substitute = dict(detail["request"], anchors=["prepare","finish"])
+            db.execute("UPDATE call_checks SET request=? WHERE qid=?",
+                       (json.dumps(substitute),saved["id"]))
+            with self.assertRaises(Conflict):
+                checks.reopen(db,pid,saved["id"])
+            with self.assertRaises(Conflict):
+                checks.saved(db,pid)
+            self.assertTrue(checks.saved(db,pid,public=True)["items"][0]["stale"])
+
     def test_saved_check_reopens_in_its_own_project_and_shares_only_offsets(self):
         pid, mid, _, digest = self.setup_image()
         other, _ = self.ingest(False)

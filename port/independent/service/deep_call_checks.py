@@ -44,6 +44,21 @@ def _public(answer):
                 coverage=coverage, runtime="unknown", global_unique=None)
 
 
+def _key(pid, query):
+    return identity("selected-call/1",pid,dict(query,anchors=sorted(query["anchors"])))
+
+
+def _matches(pid, row, query, receipt):
+    # The saved id names one exact question. A new answer is allowed, a
+    # different selection or set of anchors requires its own saved id.
+    try:
+        return (_key(pid,query) == row["qid"] and query["module"] == receipt["module"]
+                and query["selection"] == receipt["selection"]
+                and len(query["anchors"]) == receipt["additional_calls"])
+    except (TypeError, KeyError, ValueError):
+        return False
+
+
 def save(store, pid, answer, expected):
     # Called only with a fresh, server-computed answer. The client passes a
     # request and a consistency token, never the evidence to be persisted.
@@ -51,7 +66,7 @@ def save(store, pid, answer, expected):
             or answer.get("token") != expected):
         raise Conflict("Check the selected call again before saving.")
     query = {k: answer[k] for k in ("module","symbol","selection","anchors")}
-    key = identity("selected-call/1",pid,dict(query,anchors=sorted(query["anchors"])))
+    key = _key(pid,query)
     public = _public(answer)
     with store.db(True) as db:
         version = revision(db,pid,query["module"])
@@ -77,14 +92,18 @@ def saved(db, pid, cursor=None, limit=20, *, public=False):
     items, versions = [], {}
     for row in rows[:limit]:
         receipt = json.loads(row["receipt"])
+        query = json.loads(row["request"])
+        matches = _matches(pid,row,query,receipt)
+        if not matches and not public:
+            raise Conflict("The stored request no longer matches this saved call.")
         mid = receipt["module"]
         if mid not in versions:
             versions[mid] = revision(db,pid,mid)
-        changed = row["version"] != versions[mid]
+        changed = not matches or row["version"] != versions[mid]
         if public:
             items.append(dict(receipt, stale=changed))
         else:
-            items.append(dict(id=row["qid"],project=pid,request=json.loads(row["request"]),
+            items.append(dict(id=row["qid"],project=pid,request=query,
                               digest=receipt["digest"],status=receipt["status"],updated=row["updated"],stale=changed))
     next_page = pack_cursor(scope,rows[limit-1]["seq"]) if len(rows) > limit else None
     return dict(items=items,next=next_page)
@@ -94,6 +113,8 @@ def reopen(db, pid, qid):
     """Reacquire one exact site without paging through an entire symbol search."""
     row = one(db,"SELECT * FROM call_checks WHERE pid=? AND qid=?",pid,qid)
     query, receipt = json.loads(row["request"]), json.loads(row["receipt"])
+    if not _matches(pid,row,query,receipt):
+        raise Conflict("The stored request no longer matches this saved call.")
     mid, point = query["module"], query["selection"]
     info, modules = deep_calls._scope(db,pid,mid)
     if len(modules) != 1 or modules[0]["sha256"] != receipt["digest"]:

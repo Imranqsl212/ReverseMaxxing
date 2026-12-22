@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {contextScope,contextRequest,contextAnswer,contextChoices,contextReturn,contextSaved,
   createCallContext} from '../port/independent/web/deep-call-context.js'
-import {savedCallRows,openedCall,savedReceipt} from '../port/independent/web/deep-call-checks.js'
+import {savedCallRows,openedCall,savedReceipt,createCallChecks} from '../port/independent/web/deep-call-checks.js'
 
 const project='a'.repeat(32),path='/deep/'+project,module='b'.repeat(64),digest='c'.repeat(64)
 const supplier='d'.repeat(64),fingerprint='e'.repeat(64),origin='Capstone 5.0.9'
@@ -74,6 +74,78 @@ test('Saved path selects one project, document, digest and exact instruction on 
   for(const replace of [{project:'1'.repeat(32)},{status:'supported'},{token:'x'},{id:null}]){
     assert.equal(savedReceipt(path,answer,{...receipt,...replace}),false)
   }
+})
+
+test('Saved call detail must match the selected list entry even when its own row is internally consistent',()=>{
+  const id='9'.repeat(64)
+  const item={...saved(),id,status:'supported',updated:1,stale:false}
+  const original={...item,page:{items:[row],total:1,next:null}}
+  let data,click,picked,opened,error
+  const h=(type,props,...children)=>{
+    if(typeof type==='function')return type(props)
+    if(props?.['data-deep']==='reopen-call-check')click=props.onClick
+    return {type,props,children}
+  }
+  const React={createElement:h,Fragment:'fragment',useState:v=>[v,()=>{}]}
+  const {Checks,Reopen}=createCallChecks(React,{
+    t:value=>value,tag:(key,p)=>({'data-deep':key,...p}),
+    button:(label,onClick,p)=>h('button',{...p,onClick},label),
+    Failure:props=>{error=props.error},CallContext:props=>{opened=props},
+    useRead:()=>({data}),callRows:p=>p.items
+  })
+  const pick=record=>{
+    data={items:[record],next:null}
+    click=null
+    Checks({path,revision:1,open:(id,expected)=>{picked={id,expected}}})
+    click()
+    return picked
+  }
+  const show=(choice,reply)=>{
+    data=reply
+    opened=error=null
+    Reopen({path,...choice})
+  }
+  const choice=pick(item)
+  show(choice,original)
+  assert.deepEqual(opened.context,returned)
+  const otherSite=structuredClone(original)
+  otherSite.request.selection.site=otherSite.page.items[0].site='0x103'
+  otherSite.page.items[0].bytes='e8 f8 00 00 00'
+  assert.ok(contextSaved(path,otherSite.page.items[0],otherSite))
+  show(choice,otherSite)
+  assert.equal(error?.deepProblem,'identity','another valid instruction replaced the selected call')
+  assert.equal(opened,null)
+  for(const change of [
+    v=>v.request.anchors[0]='new_name',
+    v=>v.digest=v.page.items[0].digest=supplier,
+    v=>v.request.module=v.page.items[0].module=supplier,
+    v=>v.request.symbol=v.page.items[0].info.symbol='open_another_picture',
+    v=>v.request.selection.owner=v.page.items[0].source='0x101',
+    v=>{
+      v.request.selection.thunk=v.page.items[0].info.thunk='0x201'
+      v.page.items[0].bytes='e8 fa 00 00 00'
+    }
+  ]){
+    const altered=structuredClone(original)
+    change(altered)
+    assert.ok(contextSaved(path,altered.page.items[0],altered))
+    show(choice,altered)
+    assert.equal(error?.deepProblem,'identity')
+    assert.equal(opened,null)
+    show(pick(altered),original)
+    assert.equal(error?.deepProblem,'identity','a different list item was selected')
+    assert.equal(opened,null)
+  }
+  show({id},original)
+  assert.equal(error?.deepProblem,'identity')
+  assert.equal(opened,null)
+  const stale=structuredClone(original)
+  stale.stale=true
+  stale.request.anchors.reverse()
+  show(choice,stale)
+  assert.deepEqual(opened.context.anchors,stale.request.anchors)
+  assert.deepEqual(opened.capture().question,{check:id,expected:choice.expected})
+  assert.equal(typeof choice.expected,'string')
 })
 
 test('The selected site requires an image digest, one exact symbol and a matching local instruction',()=>{
