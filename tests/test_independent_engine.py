@@ -358,6 +358,58 @@ class StaticEngine(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(path.parent.exists())
             self.assertTrue((cache / "marker").is_file())
 
+    @unittest.skipUnless(os.name == "posix", "Mac bundle layout")
+    async def test_sleigh_writes_never_reach_a_signed_installation(self):
+        worker = importlib.import_module(PACKAGE + ".engine_worker")
+        for label in ("Studio", "Сборка A"):
+            app = self.home / (label + ".app") / "Contents/Resources"
+            packages = app / "packages"
+            packages.mkdir(parents=True)
+            install = app / "engines/ghidra"
+            relative = Path("Ghidra/Processors/Example/data/languages")
+            languages = install / relative
+            languages.mkdir(parents=True)
+            (languages / "toy.sla").write_bytes(b"fixture")
+            (languages / "toy.slaspec").write_text("sample")
+            (install / "Ghidra/Framework").mkdir()
+            (install / "Ghidra/application.properties").write_text("application.version=12.2")
+            work = self.home / ("Temp " + label)
+            work.mkdir()
+            env = dict(GHIDRA_INSTALL_DIR=str(install), TMPDIR=str(work), HOME=str(work))
+            observed = []
+
+            def launch(*, install_dir):
+                self.assertTrue(str(install_dir).isascii())
+                self.assertEqual((install_dir / relative / "toy.sla").read_bytes(),b"fixture")
+                self.assertTrue((install_dir / "Ghidra/Framework").is_dir())
+                (install_dir / relative / "toy.sla.lock").touch()
+                observed.append(install_dir)
+                return Mock()
+
+            fake = Record(started=lambda:False, HeadlessPyGhidraLauncher=launch)
+            with patch.object(sys,"platform","darwin"), patch.dict(sys.modules,{"pyghidra":fake}):
+                self.engine._runtime_paths(packages,env,work)
+                with patch.dict(os.environ,env):
+                    worker._start_jvm()
+            self.assertFalse((languages / "toy.sla.lock").exists())
+            self.assertTrue((observed[0] / relative / "toy.sla.lock").exists())
+            await self.engine.close()
+            self.assertFalse(observed[0].exists())
+            self.assertEqual((languages / "toy.sla").read_bytes(),b"fixture")
+
+    @unittest.skipUnless(os.name == "posix", "Mac bundle layout")
+    def test_private_processor_view_rejects_redirected_languages(self):
+        worker = importlib.import_module(PACKAGE + ".engine_worker")
+        install = self.home / "Ghidra installation"
+        private = self.home / "worker"
+        private.mkdir()
+        root = install / "Ghidra/Processors/Example/data"
+        root.mkdir(parents=True)
+        (root / "languages").symlink_to(self.home, target_is_directory=True)
+        env = dict(GHIDRA_INSTALL_DIR=str(install),RMX_ENGINE_VIEW=str(private))
+        with patch.dict(os.environ,env), self.assertRaisesRegex(ValueError, "processor"):
+            worker._runtime_install()
+
     def _pair(self):
         worker = importlib.import_module(PACKAGE + ".engine_worker")
         self.loads, self.disposals, self.opens = [], [], []

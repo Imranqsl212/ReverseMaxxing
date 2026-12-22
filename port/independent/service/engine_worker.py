@@ -175,10 +175,42 @@ def _heap_args(compact):
     return ("-Xmx1800m", "-XX:ActiveProcessorCount=4")
 
 
+def _runtime_install():
+    """Give Sleigh a private processor tree without copying the JDK or classpath.
+
+    Some versions create a .sla.lock for each processor language on startup,
+    even when using precompiled languages. This work runs in the child, so a
+    large number of processor files cannot block the interface event loop.
+    """
+    install = Path(os.environ["GHIDRA_INSTALL_DIR"])
+    view = os.environ.get("RMX_ENGINE_VIEW")
+    if not view:
+        return install
+    import shutil
+    source = install.resolve(strict=True)
+    processors = Path("Ghidra/Processors")
+    if (source / processors).resolve(strict=True) != source / processors:
+        raise ValueError("Expected the bundled processor directory.")
+
+    def skip_locks(directory, names):
+        if any((Path(directory) / name).is_symlink() for name in names):
+            raise ValueError("Unexpected link in bundled processor data.")
+        return [name for name in names if name.endswith(".sla.lock")]
+
+    private = Path(tempfile.mkdtemp(dir=view, prefix="ghidra-"))
+    (private / "Ghidra").mkdir()
+    for rel, separate in ((".", "Ghidra"), ("Ghidra", "Processors")):
+        for item in (source / rel).iterdir():
+            if item.name != separate:
+                (private / rel / item.name).symlink_to(item, target_is_directory=item.is_dir())
+    shutil.copytree(source / processors, private / processors, symlinks=True, ignore=skip_locks)
+    return private
+
+
 def _start_jvm():
     import pyghidra
     if not pyghidra.started():
-        launcher = pyghidra.HeadlessPyGhidraLauncher(install_dir=Path(os.environ["GHIDRA_INSTALL_DIR"]))
+        launcher = pyghidra.HeadlessPyGhidraLauncher(install_dir=_runtime_install())
         launcher.add_vmargs(
             "-Djava.awt.headless=true", *_heap_args(os.environ.get("RMX_COMPACT_JVM") == "1"),
             "-Duser.home=" + os.environ["HOME"], "-Djava.io.tmpdir=" + os.environ["TMPDIR"],

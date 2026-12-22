@@ -177,7 +177,12 @@ def _runtime_paths(packages, env, work):
         packages = _windows_classpath(packages)
         env["GHIDRA_INSTALL_DIR"] = str(_windows_classpath(ghidra))
         return packages
-    if os.name != "posix" or all(map(_classpath_path, (packages, ghidra))):
+    # Sleigh 12.2 opens sibling lock files while enumerating languages.
+    # An ad-hoc signed .app can be writable by its owner. Keep the engine's
+    # writable view under the worker's lifetime, even for an ASCII app path.
+    bundled = (sys.platform == "darwin" and
+               ghidra.parts[-4:] == ("Contents", "Resources", "engines", "ghidra"))
+    if os.name != "posix" or (not bundled and all(map(_classpath_path, (packages, ghidra)))):
         return packages
     # Ghidra writes to XDG_CACHE_HOME/ghidra. A link in that location
     # would place the cache inside the signed bundle. Isolate aliases
@@ -187,6 +192,8 @@ def _runtime_paths(packages, env, work):
     directory = Path(_links.name)
     for name, target in (("python-packages", packages), ("engine-install", ghidra)):
         (directory / name).symlink_to(target.resolve(strict=True), target_is_directory=True)
+    if bundled:
+        env["RMX_ENGINE_VIEW"] = str(directory)
     env["GHIDRA_INSTALL_DIR"] = str(directory / "engine-install")
     return directory / "python-packages"
 
