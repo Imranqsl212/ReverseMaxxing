@@ -371,7 +371,9 @@ class StaticEngine(unittest.IsolatedAsyncioTestCase):
             languages.mkdir(parents=True)
             (languages / "toy.sla").write_bytes(b"fixture")
             (languages / "toy.slaspec").write_text("sample")
-            (install / "Ghidra/Framework").mkdir()
+            bootstrap = Path("Ghidra/Framework/Utility/lib/Utility.jar")
+            (install / bootstrap).parent.mkdir(parents=True)
+            (install / bootstrap).write_bytes(b"test bootstrap")
             (install / "Ghidra/application.properties").write_text("application.version=12.2")
             work = self.home / ("Temp " + label)
             work.mkdir()
@@ -382,7 +384,9 @@ class StaticEngine(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(str(install_dir).isascii())
                 self.assertEqual((install_dir / relative / "toy.sla").read_bytes(),b"fixture")
                 self.assertTrue((install_dir / "Ghidra/Framework").is_dir())
-                (install_dir / relative / "toy.sla.lock").touch()
+                # ApplicationUtilities walks up from the canonical class path.
+                runtime = (install_dir / bootstrap).resolve(strict=True).parents[4]
+                (runtime / relative / "toy.sla.lock").touch()
                 observed.append(install_dir)
                 return Mock()
 
@@ -405,6 +409,7 @@ class StaticEngine(unittest.IsolatedAsyncioTestCase):
         private.mkdir()
         root = install / "Ghidra/Processors/Example/data"
         root.mkdir(parents=True)
+        (install / "Ghidra/Framework/Utility").mkdir(parents=True)
         (root / "languages").symlink_to(self.home, target_is_directory=True)
         env = dict(GHIDRA_INSTALL_DIR=str(install),RMX_ENGINE_VIEW=str(private))
         with patch.dict(os.environ,env), self.assertRaisesRegex(ValueError, "processor"):

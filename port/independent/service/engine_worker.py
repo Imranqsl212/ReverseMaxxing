@@ -176,7 +176,7 @@ def _heap_args(compact):
 
 
 def _runtime_install():
-    """Give Sleigh a private processor tree without copying the JDK or classpath.
+    """Give Sleigh a private processor tree without copying the JDK or full engine.
 
     Some versions create a .sla.lock for each processor language on startup,
     even when using precompiled languages. This work runs in the child, so a
@@ -189,8 +189,10 @@ def _runtime_install():
     import shutil
     source = install.resolve(strict=True)
     processors = Path("Ghidra/Processors")
-    if (source / processors).resolve(strict=True) != source / processors:
-        raise ValueError("Expected the bundled processor directory.")
+    utility = Path("Ghidra/Framework/Utility")
+    for rel in (processors, utility):
+        if (source / rel).resolve(strict=True) != source / rel:
+            raise ValueError("Expected the bundled processor and bootstrap directories.")
 
     def skip_locks(directory, names):
         if any((Path(directory) / name).is_symlink() for name in names):
@@ -198,12 +200,17 @@ def _runtime_install():
         return [name for name in names if name.endswith(".sla.lock")]
 
     private = Path(tempfile.mkdtemp(dir=view, prefix="ghidra-"))
-    (private / "Ghidra").mkdir()
-    for rel, separate in ((".", "Ghidra"), ("Ghidra", "Processors")):
+    # Ghidra's ApplicationUtilities discovers the installation by walking
+    # *canonical* parents of Framework/Utility/lib/Utility.jar. A link to
+    # that jar sends the language scanner back into the signed application.
+    (private / "Ghidra/Framework").mkdir(parents=True)
+    for rel, separate in ((".", {"Ghidra"}), ("Ghidra", {"Processors", "Framework"}),
+                          ("Ghidra/Framework", {"Utility"})):
         for item in (source / rel).iterdir():
-            if item.name != separate:
+            if item.name not in separate:
                 (private / rel / item.name).symlink_to(item, target_is_directory=item.is_dir())
-    shutil.copytree(source / processors, private / processors, symlinks=True, ignore=skip_locks)
+    for rel in (processors, utility):
+        shutil.copytree(source / rel, private / rel, symlinks=True, ignore=skip_locks)
     return private
 
 
