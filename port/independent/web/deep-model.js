@@ -27,11 +27,15 @@ export function queryURL(path,query){
 
 export const post=(api,path,body={})=>api(path,{method:'POST',body:JSON.stringify(body)})
 
-export function prepareFiles(source){
-  if(!source?.length||source.length>100000)throw fail('count')
+export function prepareFiles(source,previous=null){
+  const boundary=previous?.files?.length||0
+  if(!source?.length||source.length+boundary>100000)throw fail('count')
+  // Keep handles and original relative paths. Do not read the file contents
+  // until the user begins the transfer. Revalidate the combined inventory.
+  const selection=previous?previous.files.concat(Array.from(source)):source
   const paths=new Set(),files=[],entries=[]
   let bytes=0
-  for(const file of source){
+  for(const file of selection){
     const path=file.webkitRelativePath||file.name
     if(!path||path.length>4096||Array.from(path).length>2048||
         /[\x00-\x1f\x7f-\x9f\\\ud800-\udfff\u202a-\u202e\u2066-\u2069]/u.test(path)||
@@ -47,7 +51,15 @@ export function prepareFiles(source){
   }
   if(!bytes)throw fail('empty')
   const name=Array.from(entries[0].path.split('/')[0]).slice(0,120).join('')
-  return {files,entries,name,bytes}
+  const additions=previous?[...(previous.additions||[]),boundary]:[]
+  return {files,entries,name,bytes,additions}
+}
+
+export function removeAddition(plan){
+  const count=plan.additions?.at(-1)
+  if(!Number.isSafeInteger(count)||count<1||count>=plan.files.length)return plan
+  const previous=prepareFiles(plan.files.slice(0,count))
+  return {...previous,additions:plan.additions.slice(0,-1)}
 }
 
 export function manifest(plan,title,base,memory='auto'){

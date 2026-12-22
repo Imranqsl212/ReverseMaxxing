@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import {prepareFiles,importDeep,queryURL,projectURL,post,firstView,openingView,autoStarts,startQueryError,readStarts,timeline,verifyReport,
+import {prepareFiles,removeAddition,importDeep,queryURL,projectURL,post,firstView,openingView,autoStarts,startQueryError,readStarts,timeline,verifyReport,
   selections,targetOf,sameTarget,focusIndex,adjacentPage,catalogNavigation,recentViews,canonicalRva,catalogURL,catalogCoverage,previewDetails,
   workspaceMove,indexEntry,indexEntryAt,indexCommand,revisionChoices,rebuildStored,
   loaderImport,routeNodes,validRangePage,symbolNames,bindingEvidence,roleEvidence} from './deep-model.js'
@@ -367,17 +367,24 @@ export function createDeep(React,{api,download,notify,uiText:t}){
     const [show,more]=useState(8)
     const files=event=>{
       if(!event.target.files?.length)return
-      upload.clear()
-      more(8)
       try{
-        const selection=prepareFiles(event.target.files)
+        const selection=prepareFiles(event.target.files,plan)
+        upload.clear()
+        more(8)
         choose(selection)
-        rename(selection.name)
+        if(!plan)rename(selection.name)
         fail(null)
-      }catch(e){fail(e);choose(null)}
+      }catch(e){fail(e)}
       // Each change has its own visible file list. A retry can select the
       // same paths again without reusing stale File handles.
       event.target.value=''
+    }
+    const undo=()=>{
+      const previous=removeAddition(plan)
+      upload.clear()
+      choose(previous)
+      more(8)
+      fail(null)
     }
     useEffect(()=>{if(task.done)onDone(task.done)},[task.done])
     const problemView=h(Fragment,null,h(Failure,{error:error||task.error}),task.error?.cancelError&&
@@ -408,14 +415,23 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         h('p',null,t('Choose a program and its libraries. Studio reads local copies and indexes the functions it finds.',
           'Выберите программу вместе с библиотеками. Studio работает с локальными копиями и составляет индекс найденных функций.')),
         h('div',{className:'dpa-actions'},
-          button(t('Choose files','Выбрать файлы'),()=>input.current.click(),tag('choose-files',{className:plan?'':'primary'})),
-          button(t('Choose folder','Выбрать папку'),()=>directory.current.click(),tag('choose-folder')),
+          button(plan?t('Add files','Добавить файлы'):t('Choose files','Выбрать файлы'),
+            ()=>input.current.click(),tag('choose-files',{className:plan?'':'primary'})),
+          button(plan?t('Add folder','Добавить папку'):t('Choose folder','Выбрать папку'),
+            ()=>directory.current.click(),tag('choose-folder')),
+          !!plan?.additions?.length&&button(t('Undo last addition','Отменить добавление'),undo,tag('undo-addition')),
           h('input',tag('files',{ref:input,type:'file',hidden:true,multiple:true,onChange:files})),
           h('input',tag('folder',{ref:directory,type:'file',hidden:true,multiple:true,webkitdirectory:'',onChange:files}))),
         !plan&&h('p',{className:'dpa-dim'},t('PE, ELF, Mach-O and application folders. Resources can appear in the inventory without a code analysis.',
           'PE, ELF, Mach-O и папки приложений. Ресурсы могут войти в опись без разбора кода.')),
         problemView,
-        plan&&h('form',{className:'dpa-form',onSubmit:e=>{e.preventDefault();upload.begin(plan,title,source,memory)}},
+        plan&&error&&h('div',{className:'dpa-actions'},
+          h('span',null,t('Nothing added. The earlier selection is intact.','Ничего не добавлено. Прежний выбор сохранён.')),
+          button(t('Keep previous selection','Оставить прежний выбор'),()=>fail(null),tag('keep-selection'))),
+        plan&&h('form',{className:'dpa-form',onSubmit:e=>{e.preventDefault();if(!error)upload.begin(plan,title,source,memory)}},
+          !!plan.additions.length&&h('p',tag('selection-summary',{role:'status',className:'dpa-dim'}),
+            t('Selected files','Выбрано файлов'),' · ',number(plan.files.length),' · ',size(plan.bytes),
+            ' · ',t('Last addition','Последнее добавление'),' +',number(plan.files.length-plan.additions.at(-1))),
           h('label',null,t('Project name','Имя проекта'),
             h('input',tag('name',{required:true,value:title,onChange:e=>rename(e.target.value)}))),
           !!previous.length&&h('label',null,t('Previous build','Предыдущая сборка'),
@@ -432,7 +448,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
           h('p',{className:'dpa-dim'},t('The original files stay unchanged. Each build has its own index and notes.',
             'Исходные файлы останутся без изменений. Для каждой сборки сохраняются отдельный индекс и заметки.')),
           h('div',{className:'dpa-actions'},
-            h('button',tag('start',{type:'submit',className:'primary',disabled:!title.trim()}),t('Deep Analysis','Глубокий анализ')),
+            h('button',tag('start',{type:'submit',className:'primary',disabled:!title.trim()||!!error}),t('Deep Analysis','Глубокий анализ')),
             button(t('Clear selection','Очистить выбор'),()=>{choose(null);upload.clear();fail(null)},tag('clear'))))),
       !!projects.length&&h('section',{className:'dpa-recent'},
         h('h2',null,t('Saved here','Сохранено на устройстве')),
