@@ -54,6 +54,10 @@ if ! test -f "$editor_source"; then
     exit 2
 fi
 editor_source=$(python3 -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).resolve(strict=True))' "$editor_source")
+decoder_source=
+if [[ -n "${RMX_CAPSTONE_WHEEL:-}" ]]; then
+    decoder_source=$(python3 -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).absolute())' "$RMX_CAPSTONE_WHEEL")
+fi
 if [ -n "$destination" ]; then
     python3 -c 'from pathlib import Path; import sys
 dest = Path(sys.argv[1]).resolve()
@@ -94,6 +98,9 @@ python3 -B tools/mac/editor_inputs.py restore "$editor_source" build/editor-inpu
 python3 -B port/icon.py
 python3 -B port/decompiler.py
 python3 -B port/independent/stage.py
+if [[ -n "$decoder_source" ]]; then
+    python3 -B tools/mac/decoder.py "$decoder_source" ReverseMaxxing.app
+fi
 python3 -B tools/mac/notices.py ReverseMaxxing.app
 bash port/compile.sh
 # All inputs under this build/ were produced above, inside the new target.

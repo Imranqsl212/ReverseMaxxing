@@ -19,6 +19,14 @@ def configure(root):
         (root / name).mkdir(exist_ok=True, mode=0o700)
     os.chdir(root)
     java = str(RES / 'jre')
+    # Only the separately reviewed Mac kit provides this optional decoder.
+    # Never take its path from a selected program or the launch environment.
+    os.environ.pop("LIBCAPSTONE_PATH", None)
+    decoder = RES / 'decoder'
+    native = decoder / 'capstone/lib/libcapstone.dylib'
+    if sys.platform == 'darwin' and native.is_file() and native.resolve() == native:
+        sys.path.insert(0, str(decoder))
+        os.environ["LIBCAPSTONE_PATH"] = str(native.parent)
     paths = [str(RES / 'jre' / 'bin'), '/usr/bin', '/bin']
     if os.name == 'nt':
         system = Path(os.environ['SYSTEMROOT'])

@@ -144,6 +144,7 @@ port/independent/service/deep_catalog.py
 port/independent/service/deep_compare.py
 port/independent/service/deep_engine.py
 port/independent/service/deep_engine_symbols.py
+port/independent/service/deep_engine_unwind.py
 port/independent/service/deep_facts.py
 port/independent/service/deep_facts_flow.py
 port/independent/service/deep_facts_layout.py
@@ -289,6 +290,7 @@ tests/test_deep_catalog.py
 tests/test_deep_compare.py
 tests/test_deep_engine.py
 tests/test_deep_engine_symbols.py
+tests/test_deep_engine_unwind.py
 tests/test_deep_facts.py
 tests/test_deep_facts_paths.py
 tests/test_deep_facts_pcode.py
@@ -350,6 +352,7 @@ tools/lessons.test.mjs
 tools/mac/archives.py
 tools/mac/check_debug.py
 tools/mac/compatibility.py
+tools/mac/decoder.py
 tools/mac/dependencies.py
 tools/mac/distribute.py
 tools/mac/document_tests.swift

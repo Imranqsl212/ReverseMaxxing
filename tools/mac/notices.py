@@ -124,6 +124,9 @@ def inventory(resources):
         f"- Ghidra {engine_version} · {link(engine / 'LICENSE')} · "
         f"{link(licenses, 'component notices')} ({len(engine_notices)} files)",
     ]
+    if (root / "decoder").is_dir():
+        licence = root / "decoder/capstone-5.0.9.dist-info/LICENSE.TXT"
+        lines.append(f"- Capstone 5.0.9 · {link(licence, 'BSD-3-Clause license')} · local instruction previews")
     if additional.is_dir():
         lines.append(f"- {link(additional, 'Ghidra GPL component notices')} ({len(files(additional))} files)")
     wrapper = engine / "Ghidra/Features/GhidraServer/data/yajsw-stable-13.18"

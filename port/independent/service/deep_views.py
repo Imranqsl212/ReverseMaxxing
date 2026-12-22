@@ -206,6 +206,22 @@ def note(db, pid, mid, rva):
             "updated": row["updated"], "inherited": bool(row["inherited"])}
 
 
+def history(db, pid, mid, rva, cursor=None, limit=60):
+    """Archived notes only. The bound revision excludes later edits from every page."""
+    rva = hexadecimal(rva)
+    lookup(db, pid, mid, rva)
+    context = ("history", pid, mid, rva)
+    if not 1 <= limit <= 200:
+        raise ValueError("Choose 1 to 200 results.")
+    before = unpack_cursor(context, cursor, 1)[0] if cursor else note(db, pid, mid, rva)["revision"]
+    rows = db.execute("""SELECT revision,text,label,updated,inherited FROM note_history
+        WHERE pid=? AND mid=? AND rva=? AND revision<? ORDER BY revision DESC LIMIT ?""",
+                      (pid, mid, rva, before, limit + 1)).fetchall()
+    return {"items": [dict(revision=r[0], text=r[1], group=r[2], updated=r[3], inherited=bool(r[4]))
+                      for r in rows[:limit]],
+            "next": pack_cursor(context, rows[limit-1][0]) if len(rows) > limit else None}
+
+
 def save_note(db, pid, module, rva, revision, text, group=""):
     if type(revision) is not int or not isinstance(text, str) or not isinstance(group, str):
         raise ValueError("Invalid note.")

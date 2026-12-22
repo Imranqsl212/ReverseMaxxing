@@ -110,7 +110,7 @@ def _public_row(kind, record, base):
             "origin": record["origin"]}
 
 
-def page(db, pid, mid, kind, cursor=None, limit=60, start=1):
+def page(db, pid, mid, kind, cursor=None, limit=60, start=1, rva=None):
     if (kind not in _KINDS or type(limit) is not int or not 1 <= limit <= 1024
             or type(start) is not int or not 1 <= start < (1 << 63)):
         raise ValueError("Choose a catalog view, first row and a page of 1 to 1024 items.")
@@ -119,6 +119,15 @@ def page(db, pid, mid, kind, cursor=None, limit=60, start=1):
     metadata = _summary(module, state)
     context = (pid, mid, Catalog.profile, metadata["snapshot"], kind)
     visible = metadata["indexed"][kind]
+    if rva is not None:
+        if kind != "starts" or cursor is not None or start != 1:
+            raise ValueError("Choose either a candidate RVA, a row or a page cursor.")
+        exact = hexadecimal(rva)
+        row = db.execute("SELECT seq FROM catalog_starts WHERE cid=? AND rva=? AND seq<=?",
+                         (state["cid"] if state else None, exact, visible)).fetchone()
+        if row is None:
+            raise KeyError("Unknown loader start in this module.")
+        start = row["seq"]
     end, last = unpack_cursor(context, cursor, 2) if cursor is not None else (visible, min(start - 1, visible))
     if not 0 <= last <= end <= visible:
         raise ValueError("The catalog page is outside this snapshot.")
@@ -414,7 +423,61 @@ def providers(db, pid, mid, symbol, library="", version="", ordinal=None):
     return answer("linked", "A declared supplier and one compatible export agree.")
 
 
-async def preview(store, pid, mid, rva):
+def missing(db, pid, mid, cursor=None, limit=60, start=1):
+    """Page committed starts that lack an exact engine entry in this snapshot.
+
+    An unwind start can denote part of a function already indexed elsewhere.
+    These observations are candidates, including while the engine is pending.
+    """
+    if type(limit) is not int or not 1 <= limit <= 1024 or type(start) is not int or not 1 <= start < 1 << 63:
+        raise ValueError("Choose a first candidate row and a page of 1 to 1024 items.")
+    module = _member(db, pid, mid)
+    state = _state(db, mid)
+    metadata = _summary(module, state)
+    visible = metadata["indexed"]["starts"]
+    known = module["known"]
+    cid = state["cid"] if state else None
+    where = """FROM catalog_starts a WHERE a.cid=? AND a.seq>? AND a.seq<=?
+        AND NOT EXISTS(SELECT 1 FROM functions f WHERE f.mid=? AND f.rva=a.rva)"""
+    if not visible or not known:
+        total = visible
+    elif known < visible:
+        matched = db.execute("""SELECT count(*) FROM functions f WHERE f.mid=? AND EXISTS(
+            SELECT 1 FROM catalog_starts a WHERE a.cid=? AND a.rva=f.rva AND a.seq<=?)""",
+                             (mid, cid, visible)).fetchone()[0]
+        total = visible - matched
+    else:
+        total = db.execute("SELECT count(*) " + where, (cid, 0, visible, mid)).fetchone()[0]
+    metadata.update(missing=total, engine_known=known, engine_stage=module["stage"])
+    context = (pid, mid, Catalog.profile, metadata["snapshot"], "missing", visible, known, total)
+    if cursor is None:
+        last, seen = 0, min(start - 1, total)
+    else:
+        last, seen = unpack_cursor(context, cursor, 2)
+        if not 0 < seen <= last <= visible or seen >= total:
+            raise ValueError("The candidate page is outside this snapshot.")
+    first = seen + 1
+    items = []
+    if seen < total:
+        base = int(metadata["imagebase"], 16)
+        rows = db.execute("SELECT a.* " + where + " ORDER BY a.seq LIMIT ? OFFSET ?",
+                          (cid, last, visible, mid, limit, seen if cursor is None else 0))
+        size = 0
+        for record in rows:
+            item = _public_row("starts", record, base)
+            items.append(item)
+            size += len(dump(item).encode())
+            seen += 1
+            last = record["seq"]
+            if size >= 1 << 20:
+                break
+        if not items or seen > total:
+            raise ValueError("The candidate page changed. Refresh the results.")
+    return {"metadata": metadata, "items": items, "start": first, "total": total,
+            "next": pack_cursor(context, last, seen) if seen < total else None}
+
+
+async def preview(store, pid, mid, rva, *, unwind=False):
     """Show an exact committed start using an optional lightweight decoder."""
     from .deep_preview import preview as observe
-    return await observe(store, pid, mid, rva)
+    return await observe(store, pid, mid, rva, unwind=unwind)

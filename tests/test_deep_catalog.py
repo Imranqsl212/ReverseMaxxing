@@ -157,6 +157,26 @@ class ModuleCatalog(unittest.TestCase):
         with self.assertRaises(KeyError):
             self.read(catalog.page, "unrelated", mid, "starts")
 
+    def test_exact_start_seek_requires_one_committed_module_candidate(self):
+        data, first = unwind_table(30)
+        pid = self.upload([("drawing", data)])
+        mid = self.pending(pid)["mid"]
+        selected = "0x%08X" % (first + 40)
+        with self.assertRaises(KeyError):
+            self.read(catalog.page, pid, mid, "starts", rva=selected)
+        self.index(pid)
+        result = self.read(catalog.page, pid, mid, "starts", rva=selected, limit=3)
+        self.assertEqual(result, self.read(catalog.page, pid, mid, "starts", start=11, limit=3))
+        self.assertEqual(result["items"][0], self.read(catalog.candidate, pid, mid, selected))
+        after = self.read(catalog.page, pid, mid, "starts", cursor=result["next"])
+        self.assertEqual(after["start"], 14)
+        with self.assertRaises(KeyError):
+            self.read(catalog.page, pid, mid, "starts", rva=hex(first + 41))
+        for kind, options in (("imports", {}), ("starts", {"cursor": result["next"]}),
+                              ("starts", {"start": 11})):
+            with self.subTest(kind=kind), self.assertRaises(ValueError):
+                self.read(catalog.page, pid, mid, kind, rva=selected, **options)
+
     def test_unavailable_metadata_leaves_engine_analysis_pending(self):
         data = b"\x7fELF\2\1\1" + bytes(9) + b"\3\0\x3e\0" + bytes(44)
         pid = self.upload([("incomplete", data)])

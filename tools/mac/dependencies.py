@@ -12,6 +12,7 @@ import tempfile
 import zipfile
 
 from archives import sha256
+import decoder
 import editor_inputs
 import inputs
 import notices
@@ -149,6 +150,9 @@ def dependency_rows(resources, build, files):
         expected["colorama"] = "0.4.6"
         python_notice = "python/LICENSE.txt"
     rows = installed_python(resources, expected)
+    if decoder.check(files):
+        rows.append(("Capstone", decoder.VERSION, "BSD-3-Clause", decoder.LIBRARY, decoder.NOTICE,
+                     "Pinned macOS wheel " + decoder.SHA256))
     for key, name, license_name, notice, origin in (
             ("ghidra", "Ghidra", "Apache-2.0 + component notices", "engines/ghidra/LICENSE", "application.properties"),
             ("java", "Java", "GPL-2.0 + Classpath Exception", "jre/legal/java.base/LICENSE", "jre/release"),
@@ -283,6 +287,7 @@ def verify(app, source=None):
         raise ValueError("Resource check failed: " + result["status"] + " " + ", ".join(errors))
     if result["locks"] != locks():
         raise ValueError("Dependency locks differ from those used to assemble the application")
+    decoder.check(json.loads((resources / components.MANIFEST).read_bytes())["files"])
     if source is not None:
         data = (resources / components.MANIFEST).read_bytes()
         if hashlib.sha256(data).hexdigest() != result["manifest_sha256"]:

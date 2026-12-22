@@ -64,6 +64,7 @@ class Service:
         self.home = home
         self.engine_id = engine_id
         self._init = threading.Lock()
+        self._verifying = asyncio.Lock()
         self._runner = None
 
     def local(self):
@@ -124,18 +125,22 @@ class Service:
 
         @api.get("/deep/{pid}/catalog")
         def catalog(pid: ProjectID, module: ModuleID, kind: Literal["dependencies", "starts", "exports", "imports"],
-                    cursor: str | None = None, limit: PageSize = 60, start: RowNumber = 1):
-            params = {} if start == 1 else {"start": start}
-            return read(deep_catalog.page, pid, module, kind, cursor=cursor, limit=limit, **params)
+                    cursor: str | None = None, limit: PageSize = 60, start: RowNumber = 1, rva: RVA | None = None):
+            return read(deep_catalog.page, pid, module, kind, cursor=cursor, limit=limit, start=start, rva=rva)
 
         @api.get("/deep/{pid}/functions")
         def functions(pid: ProjectID, module: ModuleID | None = None, q: str = "", status: str = "", group: str = "",
                       cursor: str | None = None, limit: PageSize = 60, start: RowNumber = 1):
             return read(deep_views.functions, pid, module, q, status, group, cursor, limit, start)
 
+        @api.get("/deep/{pid}/missing")
+        def missing(pid: ProjectID, module: ModuleID, cursor: str | None = None,
+                    limit: PageSize = 60, start: RowNumber = 1):
+            return read(deep_catalog.missing, pid, module, cursor, limit, start)
+
         @api.get("/deep/{pid}/preview")
-        async def preview(pid: ProjectID, module: ModuleID, rva: RVA):
-            return await deep_catalog.preview(self.local().store, pid, module, rva)
+        async def preview(pid: ProjectID, module: ModuleID, rva: RVA, unwind: bool = False):
+            return await deep_catalog.preview(self.local().store, pid, module, rva, unwind=unwind)
 
         @api.get("/deep/{pid}/function")
         def function(pid: ProjectID, module: ModuleID, rva: RVA, refine: bool = True):
@@ -156,6 +161,10 @@ class Service:
                     return deep_views.save_note(db, pid, **change.model_dump())
             except deep_views.Conflict as exc:
                 raise HTTPException(409, str(exc)) from None
+
+        @api.get("/deep/{pid}/history")
+        def history(pid: ProjectID, module: ModuleID, rva: RVA, cursor: str | None = None, limit: PageSize = 60):
+            return read(deep_views.history, pid, module, rva, cursor, limit)
 
         @api.get("/deep/{pid}/edges")
         def calls(pid: ProjectID, module: ModuleID, rva: RVA, direction: Literal["in", "out"] = "out",
@@ -197,14 +206,35 @@ class Service:
         @api.post("/deep/{pid}/verify")
         async def verify(pid: ProjectID, request: Request):
             data = await _manifest(request)
-            return await asyncio.to_thread(read, deep_reports.verify, pid, data)
+            async with self._verifying:
+                stop = threading.Event()
+                task = asyncio.create_task(asyncio.to_thread(deep_reports.verify_local, self.local().store,
+                                                              pid, data, stop.is_set))
+                try:
+                    while not task.done():
+                        await asyncio.wait([task], timeout=.25)
+                        if not task.done() and await request.is_disconnected():
+                            stop.set()
+                    return await task
+                except InterruptedError:
+                    raise HTTPException(409, "Check stopped.") from None
+                finally:
+                    stop.set()
+                    if not task.done():
+                        await asyncio.gather(task, return_exceptions=True)
 
         @api.get("/deep/{pid}/jobs")
-        def jobs(pid: ProjectID, after: int = 0, limit: PageSize = 60):
+        def jobs(pid: ProjectID, after: int = 0, limit: PageSize = 60,
+                 direction: Literal["asc", "desc"] = "asc"):
             with self.local().store.db() as db:
                 project(db, pid)
-                rows = db.execute("""SELECT * FROM jobs WHERE pid=? AND jid>? ORDER BY jid LIMIT ?""",
-                                  (pid, max(0, min(after, 2**63-1)), limit + 1)).fetchall()
+                bound = max(0, min(after, 2**63-1))
+                if direction == "desc":
+                    rows = db.execute("""SELECT * FROM jobs WHERE pid=? AND jid<? ORDER BY jid DESC LIMIT ?""",
+                                      (pid, bound or 2**63-1, limit + 1)).fetchall()
+                else:
+                    rows = db.execute("""SELECT * FROM jobs WHERE pid=? AND jid>? ORDER BY jid LIMIT ?""",
+                                      (pid, bound, limit + 1)).fetchall()
                 return {"items": [dict(x, timings=json.loads(x["timings"])) for x in rows[:limit]],
                         "next": rows[limit-1]["jid"] if len(rows) > limit else None}
 

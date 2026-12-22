@@ -81,6 +81,28 @@ class Dependencies(unittest.TestCase):
         self.write(directory+"/METADATA",f"Name: {name}\nVersion: {version}\nLicense: {license}\n")
         return directory
 
+    def test_decoder_is_optional_but_an_incomplete_install_is_rejected(self):
+        self.assertFalse(build.decoder.check({"web/index.html": {}}))
+        with self.assertRaisesRegex(ValueError, "wheel"):
+            build.decoder.check({build.decoder.LIBRARY: dict(kind="file", size=1, sha256="0"*64)})
+        with self.assertRaisesRegex(ValueError, "item type"):
+            build.decoder.check({build.decoder.LIBRARY: dict(kind="link")})
+        wheel = self.base / build.decoder.WHEEL
+        wheel.write_bytes(b"not the pinned file")
+        with self.assertRaisesRegex(ValueError, "SHA-256"):
+            build.decoder.install(wheel, self.base / "Example.app")
+        self.assertFalse((self.resources / "decoder").exists())
+
+    def test_decoder_never_overwrites_an_existing_component(self):
+        wheel = self.base / build.decoder.WHEEL
+        with zipfile.ZipFile(wheel, "w") as z:
+            z.writestr("capstone/__init__.py", b"")
+        existing = self.write("decoder/local", "keep this")
+        with patch.object(build.decoder, "SHA256", sha256(wheel)):
+            with self.assertRaisesRegex(ValueError, "fresh"):
+                build.decoder.install(wheel, self.base / "Example.app")
+        self.assertEqual(existing.read_text(), "keep this")
+
     def test_python_pins_are_exact_and_wheel_is_part_of_inventory(self):
         path = self.base/"requirements.txt"
         path.write_text("# local\nExample_Pkg==7.2\n")

@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
+import stat
 
 from . import deep_compare, deep_graph, deep_views
 from .deep_index import dump, hexadecimal, pack_cursor, unpack_cursor
-from .deep_inputs import MAX_MANIFEST
+from .deep_inputs import MAX_MANIFEST, copy_range
 from .deep_store import member, one, project
 
 FORMAT = "rmx-deep-manifest-v1"
@@ -85,6 +87,46 @@ def verify(db, pid, data):
             "profile_matches": project(db, pid)["profile"] == data["summary"].get("profile"),
             "missing": sorted(k[0] for k in expected - actual), "extra": sorted(k[0] for k in actual - expected),
             "matched": len(actual & expected), "modules": len(expected)}
+
+
+def verify_local(store, pid, data, stopped):
+    """Check each matching image against the actual staged bytes, with bounded reads.
+
+    The manifest never supplies a filesystem path. The index snapshot is released
+    before scanning images to avoid pinning the WAL during background analysis.
+    """
+    with store.db() as db:
+        db.execute("BEGIN")
+        result = verify(db, pid, data)
+        expected = set(map(tuple, data["images"]))
+        records = [(row["sha256"], row["size"]) for row in _images(db, pid)
+                   if tuple(_image_key(row)) in expected]
+    missing, changed = [], []
+    for digest, size in records:
+        if stopped():
+            raise InterruptedError("Check stopped.")
+        try:
+            path = store.blob({"sha256": digest, "size": size})
+            flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+            with os.fdopen(os.open(path, flags), "rb") as stream:
+                info = os.fstat(stream.fileno())
+                if not stat.S_ISREG(info.st_mode) or info.st_size != size:
+                    raise ValueError("The stored image changed.")
+                observed = copy_range(stream, 0, size, cancelled=stopped)
+                current = path.lstat()
+                if (digest != observed or not os.path.samestat(info, current)
+                        or current.st_size != size or current.st_mtime_ns != info.st_mtime_ns
+                        or current.st_ctime_ns != info.st_ctime_ns):
+                    changed.append(digest)
+        except InterruptedError:
+            raise
+        except OSError:
+            missing.append(digest)
+        except ValueError:
+            changed.append(digest)
+    result["matches"] = result["matches"] and not missing and not changed
+    result["matched"] -= len(missing) + len(changed)
+    return dict(result, unavailable=sorted(missing), changed=sorted(changed))
 
 
 def _alternatives(db, pid, fn, other):

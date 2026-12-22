@@ -235,3 +235,51 @@ class API(unittest.IsolatedAsyncioTestCase):
         pid = await self.submit([("notes.txt", b"art work"), ("empty", b"")])
         self.assertEqual((await self.finish(pid, "partial"))["modules"], 0)
         self.assertEqual(self.backend.calls, [])
+
+    async def test_verify_checks_the_local_bytes_and_missing_objects(self):
+        pid = await self.submit()
+        await self.finish(pid)
+        report = await self.call(pid + "/report")
+        stored = self.runner().store.blobs
+        changed = hashlib.sha256(EDITOR).hexdigest()
+        missing = hashlib.sha256(LIB).hexdigest()
+        (stored/changed).write_bytes(EDITOR[:-1] + bytes([EDITOR[-1] ^ 1]))
+        (stored/missing).rename(self.home/"unavailable")
+        verified = await self.post(pid + "/verify", json=report)
+        self.assertFalse(verified["matches"])
+        self.assertEqual(verified["matched"], 0)
+        self.assertEqual(verified["changed"], [changed])
+        self.assertEqual(verified["unavailable"], [missing])
+        self.assertEqual((await self.call(pid + "/report"))["images"], report["images"])
+
+    async def test_find_exact_start_and_reject_unobserved_addresses(self):
+        pid = await self.submit()
+        summary = await self.finish(pid)
+        mid = (await self.call(pid + "/modules"))["items"][0]["id"]
+        point = {"module": mid, "rva": "0x1000"}
+        page = await self.call(pid + "/catalog", params=dict(point, kind="starts"))
+        self.assertEqual(page["items"][0]["rva"], "0x1000")
+        await self.call(pid + "/catalog", params=dict(point, kind="exports"), code=422)
+        await self.call(pid + "/preview", params=dict(point, rva="0x1001"), code=404)
+        self.assertTrue((await self.call(pid + "/preview", params=point))["partial"])
+        missing = await self.call(pid + "/missing", params={"module": mid})
+        self.assertNotIn(point["rva"], [r["rva"] for r in missing["items"]])
+        self.assertEqual(summary["known"], (await self.call(pid))["known"])
+
+    async def test_history_has_a_frozen_boundary_and_jobs_can_run_backwards(self):
+        pid = await self.submit()
+        await self.finish(pid)
+        refs = [dict(module=row["id"], rva="0x1000") for row in (await self.call(pid + "/modules"))["items"]]
+        for revision in range(4):
+            await self.post(pid + "/note", json=dict(refs[0], revision=revision, text=str(revision)))
+        page = await self.call(pid + "/history", params=dict(refs[0], limit=1))
+        self.assertEqual(page["items"][0]["revision"], 3)
+        await self.post(pid + "/note", json=dict(refs[0], revision=4, text="latest"))
+        after = await self.call(pid + "/history", params=dict(refs[0], cursor=page["next"]))
+        self.assertEqual([r["revision"] for r in after["items"]], [2, 1])
+        self.assertIsNone(after["next"])
+        await self.call(pid + "/history", params=dict(refs[1], cursor=page["next"]), code=422)
+        latest = await self.call(pid + "/jobs", params=dict(direction="desc", limit=2))
+        older = await self.call(pid + "/jobs", params=dict(direction="desc", after=latest["next"]))
+        all_items = (await self.call(pid + "/jobs"))["items"]
+        self.assertEqual(latest["items"] + older["items"], all_items[::-1])

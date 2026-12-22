@@ -21,6 +21,9 @@ from .deep_index import hexadecimal
 
 _BYTES = 512
 _STEPS = 96
+_FRAME_BYTES = 16 << 10
+_FRAME_STEPS = 2048
+_FRAME_BLOCKS = 256
 _PREVIEW = threading.Lock()
 
 
@@ -69,7 +72,7 @@ def _regions(file, module, base):
             at += width
 
 
-def _window(path, module, address, base, ceiling, stopped):
+def _window(path, module, address, base, ceiling, stopped, verified=None):
     """Recheck the immutable module in small blocks and retain one prefix."""
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
     with os.fdopen(os.open(path, flags), "rb") as stream:
@@ -77,6 +80,10 @@ def _window(path, module, address, base, ceiling, stopped):
         if not stat.S_ISREG(initial.st_mode) or initial.st_size != module["size"]:
             raise ValueError("The staged file is unavailable.")
         file = _File(stream, set(), stopped)
+        if verified is not None:
+            from .deep_engine_unwind import extent
+            declared = extent(file, address, base, module["architecture"] == "arm64")
+            ceiling = min(declared["size"], ceiling)
         position = None
         for va, offset, stored in _regions(file, module, base):
             if va <= address < va + stored:
@@ -108,6 +115,8 @@ def _window(path, module, address, base, ceiling, stopped):
                 or not os.path.samestat(initial, current) or initial.st_size != current.st_size
                 or initial.st_ctime_ns != current.st_ctime_ns or initial.st_mtime_ns != current.st_mtime_ns):
             raise ValueError("The staged file no longer matches the loader observation.")
+        if verified is not None:
+            verified.update(declared)
         return bytes(prefix)
 
 
@@ -254,7 +263,133 @@ def _annotate(db, result, cid, calls):
         result["edges"].append(edge)
 
 
-def _observe(store, pid, mid, rva, stopped):
+def _branch(raw, op, location, arm):
+    """Return a proven direct branch destination, or None for other encodings."""
+    if arm:
+        word = int.from_bytes(raw, "little")
+        if op == "b" and word >> 26 == 5:
+            return location + 4 * _signed(word & 0x3ffffff, 26)
+        if ((op.startswith("b.") and word & 0xff000010 == 0x54000000)
+                or (op in ("cbz", "cbnz") and word & 0x7e000000 == 0x34000000)):
+            return location + 4 * _signed((word >> 5) & 0x7ffff, 19)
+        if op in ("tbz", "tbnz") and word & 0x7e000000 == 0x36000000:
+            return location + 4 * _signed((word >> 5) & 0x3fff, 14)
+    elif len(raw) == 2 and (raw[0] == 0xeb or 0x70 <= raw[0] < 0x80 or 0xe0 <= raw[0] <= 0xe3):
+        return location + 2 + _signed(raw[1], 8)
+    elif ((len(raw) == 5 and raw[0] == 0xe9)
+          or (len(raw) == 6 and raw[0] == 0x0f and 0x80 <= raw[1] < 0x90)):
+        return location + len(raw) + int.from_bytes(raw[-4:], "little", signed=True)
+    return None
+
+
+def _instruction(location, raw, mnemonic, operands, base):
+    return {"address": hex(location), "rva": hex(location - base), "bytes": raw.hex(" "),
+            "mnemonic": mnemonic, "text": (mnemonic + " " + operands).rstrip()}
+
+
+def _call(raw, op, location, base, arm):
+    target = _direct(raw, location, arm)
+    indirect = op == "blr" or (not arm and raw[0] == 0xff)
+    return hex(location - base), target - base if target is not None else None, "computed" if indirect else "unknown"
+
+
+def _unwind_listing(store, pid, cid, result, data, address, base, arm, stopped):
+    """Walk reachable instruction prefixes, following in-range direct branches only."""
+    extent = result["extent"]
+    issues = set()
+    if len(data) < extent["size"]:
+        issues.add("The reading limit or another declaration clipped this extent.")
+    pending = [0]
+    listing, calls, returns = {}, {}, []
+    covered = bytearray(len(data))
+    blocks = 0
+    conflict = False
+    while pending and blocks < _FRAME_BLOCKS and len(listing) < _FRAME_STEPS:
+        if stopped():
+            raise InterruptedError("Preview cancelled.")
+        at = pending.pop()
+        if at in listing:
+            continue
+        if covered[at]:
+            conflict = True
+            break
+        blocks += 1
+        origin, lines = _decode(data[at:at + _STEPS * 15], address + at, arm)
+        if listing and origin != result["origin"]:
+            issues.add("The instruction decoder changed during this preview.")
+            break
+        result["origin"] = origin
+        for location, size, mnemonic, operands in lines:
+            if at in listing:
+                break
+            if (location != address + at or not 0 < size <= 15 or at + size > len(data)
+                    or arm and size != 4 or not mnemonic.strip()):
+                issues.add("The decoder did not provide a contiguous instruction.")
+                break
+            if any(covered[at:at + size]):
+                conflict = True
+                break
+            raw = data[at:at + size]
+            listing[at] = _instruction(location, raw, mnemonic, operands, base)
+            covered[at:at + size] = b"\1" * size
+            op = mnemonic.split()[-1]
+            if op in ("call", "bl", "blr"):
+                calls[at] = _call(raw, op, location, base, arm)
+            at += size
+            if op in ("ret", "retf", "retfq", "retaa", "retab"):
+                returns.append(location - base)
+                break
+            if op in ("ud2", "int3", "brk", "hlt"):
+                break
+            if len(listing) >= _FRAME_STEPS:
+                issues.add("The instruction limit was reached.")
+                break
+            branch = (op.startswith(("j", "loop")) if not arm else
+                      op in ("b", "br", "cbz", "cbnz", "tbz", "tbnz") or op.startswith("b."))
+            if branch:
+                target = _branch(raw, op, location, arm)
+                if target is None:
+                    issues.add("An indirect or unsupported branch remains unresolved.")
+                elif not address <= target < address + len(data):
+                    issues.add("A branch leaves the available extent.")
+                else:
+                    pending.append(target - address)
+                if op in ("jmp", "ljmp", "b", "br"):
+                    break
+        else:
+            if at < len(data):
+                if len(lines) == _STEPS:
+                    pending.append(at)
+                else:
+                    issues.add("An unsupported or incomplete instruction ended one path.")
+        if conflict:
+            break
+    if conflict:
+        issues.add("Overlapping instruction boundaries. Call observations withheld.")
+        calls.clear()
+    if pending and blocks >= _FRAME_BLOCKS:
+        issues.add("The branch traversal limit was reached.")
+    if result["origin"] == "Studio arithmetic subset":
+        issues.add("Capstone unavailable. Only a small arithmetic instruction subset is supported.")
+    extent.update(decoded_bytes=sum(covered), complete=sum(covered) == extent["size"] and not conflict)
+    result["instructions"] = [listing[key] for key in sorted(listing)]
+    result["returns"] = list(map(hex, sorted(returns)))
+    result["limits"].extend(sorted(issues))
+    if listing:
+        result["status"] = "preview"
+        result["reason"] = ("All declared bytes decoded. Function identity remains unconfirmed."
+                            if extent["complete"] else "Part of the declared extent remains undecoded.")
+    else:
+        result["reason"] = "No supported instruction at the verified start."
+    if calls:
+        with store.db() as db:
+            db.execute("BEGIN")
+            catalog._member(db, pid, result["module"])
+            _annotate(db, result, cid, (calls[key] for key in sorted(calls)))
+    return result
+
+
+def _observe(store, pid, mid, rva, stopped, unwind):
     with store.db() as db:
         db.execute("BEGIN")
         module = catalog._member(db, pid, mid)
@@ -263,6 +398,7 @@ def _observe(store, pid, mid, rva, stopped):
             raise KeyError("Select a committed loader start in this module.")
         state = catalog._state(db, mid)
         metadata = catalog._summary(module, state)
+        known = db.execute("SELECT 1 FROM functions WHERE mid=? AND rva=?", (mid, rva)).fetchone()
         following = db.execute("""SELECT b.rva FROM catalog_starts a
             JOIN catalog_starts b ON b.cid=a.cid AND b.seq=a.seq+1 WHERE a.cid=? AND a.rva=?""",
                                (state["cid"], rva)).fetchone()
@@ -274,7 +410,14 @@ def _observe(store, pid, mid, rva, stopped):
     result = {"module": mid, "candidate": candidate, "rva": rva, "address": candidate["address"],
               "imagebase": metadata["imagebase"], "partial": True, "status": "unavailable",
               "origin": candidate["origin"], "address_basis": "preferred-image", "limits": limits,
+              "engine": {"known": bool(known), "stage": module["stage"]},
+              "unwind": unwind, "extent": None, "returns": [],
               "instructions": [], "edges": [], "reason": "No unambiguous file-backed executable range."}
+    if unwind:
+        limits[0] = "An unwind extent can cover a fragment. Static branches do not prove runtime behavior."
+        if module["format"] != "ELF" or "ELF .eh_frame_hdr" not in candidate["origins"]:
+            result["reason"] = "Select a start declared by an ELF unwind header."
+            return result
     if module["architecture"] not in ("arm64", "x86-64") or (arm and address % 4):
         result["reason"] = "Preview requires an aligned arm64 or x86-64 image."
         return result
@@ -283,24 +426,31 @@ def _observe(store, pid, mid, rva, stopped):
     if candidate["size_conflict"]:
         result["reason"] = "Conflicting size declarations. Wait for full analysis."
         return result
-    ceiling = min(_BYTES, candidate["size"] or _BYTES)
+    limit = _FRAME_BYTES if unwind else _BYTES
+    ceiling = min(limit, candidate["size"] or limit)
     if following:
         ceiling = min(ceiling, int(following["rva"], 16) - int(rva, 16))
     elif state["status"] == "queued":
         result["reason"] = "The following loader page has not been committed yet."
         return result
-    elif not candidate["size"]:
+    elif not candidate["size"] and not unwind:
         ceiling = min(ceiling, 64)
-    if not candidate["size"]:
+    if not candidate["size"] and not unwind:
         limits.append("No declared extent. The preview length is a reading limit.")
+    verified = {} if unwind else None
     try:
-        data = _window(store.blob(module), module, address, base, ceiling, stopped)
+        data = _window(store.blob(module), module, address, base, ceiling, stopped, verified)
     except _Invalid:
+        if unwind:
+            result["reason"] = "No consistent, supported ELF frame description for this start."
         return result
     if not data:
         return result
     if stopped():
         raise InterruptedError("Preview cancelled.")
+    if unwind:
+        result["extent"] = verified
+        return _unwind_listing(store, pid, state["cid"], result, data, address, base, arm, stopped)
     result["origin"], lines = _decode(data, address, arm)
     if result["origin"] == "Studio arithmetic subset":
         limits.append("Capstone unavailable. Only a small arithmetic instruction subset is supported.")
@@ -313,15 +463,14 @@ def _observe(store, pid, mid, rva, stopped):
             break
         raw = data[offset:offset + size]
         site = hex(location - base)
-        result["instructions"].append({"address": hex(location), "rva": site, "bytes": raw.hex(" "),
-                                       "mnemonic": mnemonic, "text": (mnemonic + " " + operands).rstrip()})
+        result["instructions"].append(_instruction(location, raw, mnemonic, operands, base))
         offset += size
         op = mnemonic.split()[-1]
         if op in ("call", "bl", "blr"):
-            target = _direct(raw, location, arm)
-            indirect = op == "blr" or (not arm and raw[0] == 0xff)
-            calls.append((site, target - base if target is not None else None, "computed" if indirect else "unknown"))
+            calls.append(_call(raw, op, location, base, arm))
         if op in ("ret", "retf", "retfq", "retaa", "retab", "jmp", "ljmp", "b", "br", "ud2", "int3", "brk"):
+            if op.startswith("ret"):
+                result["returns"].append(site)
             reason = "Stopped at a return, unconditional transfer or trap."
             break
     else:
@@ -340,21 +489,23 @@ def _observe(store, pid, mid, rva, stopped):
     return result
 
 
-def _serial(store, pid, mid, rva, stopped):
+def _serial(store, pid, mid, rva, stopped, unwind):
     # Never schedule several large digest scans at once.
     while not stopped():
         if _PREVIEW.acquire(timeout=0.1):
             try:
-                return _observe(store, pid, mid, rva, stopped)
+                return _observe(store, pid, mid, rva, stopped, unwind)
             finally:
                 _PREVIEW.release()
     raise InterruptedError("Preview cancelled.")
 
 
-async def preview(store, pid, mid, rva):
+async def preview(store, pid, mid, rva, *, unwind=False):
     """Return a bounded independent preview, leaving all analysis counts alone."""
     stop = threading.Event()
+    if type(unwind) is not bool:
+        raise ValueError("Choose a preview mode.")
     try:
-        return await asyncio.to_thread(_serial, store, pid, mid, hexadecimal(rva), stop.is_set)
+        return await asyncio.to_thread(_serial, store, pid, mid, hexadecimal(rva), stop.is_set, unwind)
     finally:
         stop.set()
