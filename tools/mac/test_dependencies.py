@@ -62,6 +62,45 @@ def font_names(font):
 
 
 class Dependencies(unittest.TestCase):
+    def test_updated_runtime_is_a_complete_second_lock(self):
+        import engine122
+        req = build.ROOT / "port/requirements.txt"
+        self.assertEqual(build.pins(req)["pyghidra"], "3.1.0")
+        self.assertEqual(build.pins(req, modern=True)["pyghidra"], "3.2.0")
+        self.assertNotIn("engine122.tree", build.locks())
+        self.assertEqual(build.locks(modern=True)["engine122.tree"], engine122.TREE)
+        self.assertFalse(engine122.check({}))
+        item = dict(sha256="f"*64, kind="file", size=1)
+        small = {"packages/pyghidra-3.2.0.dist-info/METADATA": item, "jre/release": item,
+                 "engines/ghidra/Ghidra/application.properties": item}
+        with self.assertRaises(ValueError):
+            engine122.check(small)
+        with patch.object(engine122, "TREE", engine122.tree(small)):
+            self.assertTrue(engine122.check(small))
+            with self.assertRaises(ValueError):
+                engine122.check({**small, "packages/pyghidra-3.1.0.dist-info/METADATA": item})
+            with self.assertRaises(ValueError):
+                engine122.check({**small, "jre/release": dict(item, size=2)})
+            with self.assertRaises(ValueError):
+                engine122.check({key: row for key, row in small.items() if key != "jre/release"})
+
+    def test_modern_inputs_have_no_foreign_helpers_or_external_paths(self):
+        import engine122
+        for name in ("../a", "/root", "//root", "foo/../bar", "./foo", "a\\b", "a//b"):
+            with self.assertRaises(ValueError):
+                engine122.relative(name)
+        for name in ("Ghidra/Features/Decompiler/os/mac_arm_64/decompile", "Ghidra/x/wrong.dll",
+                     "Ghidra/Features/GhidraServer/data/yajsw-stable-13.18/jar", "other/asset"):
+            self.assertIsNone(engine122.projection(name))
+        self.assertEqual(engine122.projection(engine122.CPP + "program.cc"), "cpp/program.cc")
+        self.assertEqual(engine122.projection("LICENSE"), "engines/ghidra/LICENSE")
+        target = self.base / "kit"
+        file = self.base / "unexpected"
+        file.write_bytes(b"example")
+        with self.assertRaises(ValueError):
+            engine122.prepare(file, file, target)
+        self.assertFalse(target.exists())
+
     def setUp(self):
         self.base = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.resources = self.base/"Example.app/Contents/Resources"

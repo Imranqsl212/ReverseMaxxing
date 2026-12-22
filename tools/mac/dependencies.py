@@ -14,6 +14,7 @@ import zipfile
 from archives import sha256
 import decoder
 import editor_inputs
+import engine122
 import inputs
 import notices
 
@@ -33,20 +34,25 @@ engine = _source_module("kit_engine", "port/unpack.py")
 SERVER_WRAPPER = "engines/ghidra/" + engine.SERVER_WRAPPER
 
 
-def locks():
+def locks(*, modern=False):
     base = json.loads(inputs.LOCK.read_bytes())
     inputs.verify_locks(base)
-    return {**base["locks"], "inputs.lock.json": sha256(inputs.LOCK),
-            "editor.lock.json": sha256(editor_inputs.LOCK), "snapshot": base["sha256"],
-            "snapshot_tree": base["tree_sha256"]}
+    result = {**base["locks"], "inputs.lock.json": sha256(inputs.LOCK),
+              "editor.lock.json": sha256(editor_inputs.LOCK), "snapshot": base["sha256"],
+              "snapshot_tree": base["tree_sha256"]}
+    if modern:
+        result.update({"engine122.tree": engine122.TREE, "engine122.cpp": engine122.CPP_TREE,
+                       "engine122.zip": engine122.GHIDRA_SHA, "engine122.java": engine122.JAVA_SHA,
+                       "engine122.whl": engine122.WHEEL_SHA})
+    return result
 
 
 def _canonical(name):
     return re.sub(r"[-_.]+", "-", name.strip()).lower()
 
 
-def pins(requirements):
-    result = {"pyghidra": Path(engine.WHEEL).name.split("-")[1]}
+def pins(requirements, *, modern=False):
+    result = {"pyghidra": engine122.VERSIONS["pyghidra"] if modern else Path(engine.WHEEL).name.split("-")[1]}
     for line in requirements.read_text(encoding="utf-8").splitlines():
         line = line.partition("#")[0].strip()
         if not line:
@@ -141,10 +147,12 @@ def dependency_rows(resources, build, files):
     for item in installed.values():
         if not item["installed"]:
             raise ValueError("Incomplete component: " + item["id"] + " " + ", ".join(item["missing"][:4]))
-    for key, version in {"ghidra": "12.1.4", "python": "3.12.15", "java": "21.0.12.1"}.items():
+    modern = engine122.check(files)
+    versions = engine122.VERSIONS if modern else {"ghidra": "12.1.4", "java": "21.0.12.1"}
+    for key, version in dict(versions, python="3.12.15").items():
         if installed[key]["version"] != version:
             raise ValueError("Unexpected runtime version: " + key)
-    expected = pins(ROOT / "port/requirements.txt")
+    expected = pins(ROOT / "port/requirements.txt", modern=modern)
     python_notice = "python/lib/python3.12/LICENSE.txt"
     if (resources / "python/python.exe").is_file():
         expected["colorama"] = "0.4.6"
@@ -214,6 +222,11 @@ def _projection(name, *, include_server=False):
 
 
 def verify_snapshot(source, catalog):
+    modern = engine122.check(catalog["files"])
+    if modern != ("engine122.tree" in catalog["locks"]):
+        raise ValueError("Mac runtime does not match its engine profile")
+    if modern and catalog["locks"] != locks(modern=True):
+        raise ValueError("Unexpected Mac engine locks")
     if source.is_dir():
         # A maintainer bootstrap validates Ghidra separately and never claims ZIP parity.
         engine.selected_files(source)
@@ -227,7 +240,7 @@ def verify_snapshot(source, catalog):
     with zipfile.ZipFile(source) as archive:
         for item in archive.infolist():
             path = _projection(item.filename, include_server=previous)
-            if item.is_dir() or path is None:
+            if item.is_dir() or path is None or (modern and engine122.replaced(path)):
                 continue
             mode = item.external_attr >> 16
             kind = "link" if stat.S_ISLNK(mode) else "executable" if mode & 0o111 else "file"
@@ -239,6 +252,8 @@ def verify_snapshot(source, catalog):
     covered = {name for name in catalog["files"] if name.startswith(
         ("jre/", "python/", "packages/", "engines/ghidra/", "licenses/react/", "licenses/react-dom/", "licenses/scheduler/"))}
     covered.discard(components.REQUIRED["ghidra"][1])  # compiled locally during the build
+    if modern:
+        covered = {name for name in covered if not engine122.replaced(name)}
     if covered != expected:
         raise ValueError("Unexpected dependency outside the pinned inventory")
     return len(expected)
@@ -264,7 +279,8 @@ def generate(app):
     if (resources / "THIRD-PARTY.md").read_bytes() != notices.inventory(resources).encode("utf-8"):
         raise ValueError("Stale notice index. Run tools/mac/notices.py before signing.")
     check_editor(build / "editor-inputs", files)
-    catalog = dict(schema=components.SCHEMA, application=components.application(resources), locks=locks(),
+    catalog = dict(schema=components.SCHEMA, application=components.application(resources),
+                   locks=locks(modern=engine122.check(files)),
                    dependencies=dependency_rows(resources, build, files), files=files)
     catalog["catalog_sha256"] = components.catalog_digest(catalog)
     components.validate(catalog)
@@ -285,14 +301,18 @@ def verify(app, source=None):
     if not result["verified"]:
         errors = [item["path"] for item in result.get("issues", [])[:4]]
         raise ValueError("Resource check failed: " + result["status"] + " " + ", ".join(errors))
-    if result["locks"] != locks():
+    modern = "engine122.tree" in result["locks"]
+    if result["locks"] != locks(modern=modern):
         raise ValueError("Dependency locks differ from those used to assemble the application")
-    decoder.check(json.loads((resources / components.MANIFEST).read_bytes())["files"])
+    data = (resources / components.MANIFEST).read_bytes()
+    if hashlib.sha256(data).hexdigest() != result["manifest_sha256"]:
+        raise ValueError("Manifest changed during verification")
+    catalog = json.loads(data)
+    decoder.check(catalog["files"])
+    if engine122.check(catalog["files"]) != modern:
+        raise ValueError("The installed Mac runtime differs from its engine profile")
     if source is not None:
-        data = (resources / components.MANIFEST).read_bytes()
-        if hashlib.sha256(data).hexdigest() != result["manifest_sha256"]:
-            raise ValueError("Manifest changed during verification")
-        result["snapshot_files"] = verify_snapshot(source, json.loads(data))
+        result["snapshot_files"] = verify_snapshot(source, catalog)
     return result
 
 

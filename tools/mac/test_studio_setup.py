@@ -28,6 +28,22 @@ pack = script('package')
 
 
 class StudioSetup(unittest.TestCase):
+    def test_offline_setup_carries_all_mac_inventory_readers(self):
+        import ast
+        modules = set()
+        for name in pack.MAC:
+            if not name.endswith(".py"):
+                continue
+            tree = ast.parse((ROOT / "tools/mac" / name).read_text())
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    modules.update(alias.name for alias in node.names)
+                elif isinstance(node, ast.ImportFrom) and node.module:
+                    modules.add(node.module)
+        for module in sorted(modules):
+            if (ROOT / "tools/mac" / (module + ".py")).is_file():
+                self.assertIn(module + ".py", pack.MAC)
+
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)

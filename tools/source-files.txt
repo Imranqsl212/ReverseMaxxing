@@ -380,6 +380,7 @@ tools/mac/distribute.py
 tools/mac/document_tests.swift
 tools/mac/editor.lock.json
 tools/mac/editor_inputs.py
+tools/mac/engine122.py
 tools/mac/example_test.cjs
 tools/mac/inputs.lock.json
 tools/mac/inputs.py

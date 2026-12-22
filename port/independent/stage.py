@@ -107,7 +107,16 @@ def stage():
         shutil.copytree(runtime / "lib", dest / "python/lib", ignore=shutil.ignore_patterns(
             "__pycache__", "*.pyc", ".DS_Store", "site-packages", "ensurepip",
             "idlelib", "tkinter", "_tkinter*", "turtledemo", "test"))
-        shutil.copytree(build / "packages", dest / "packages", ignore=shutil.ignore_patterns(*EXCLUDED))
+        newer = build / "engine122/packages"
+        if newer.is_dir():
+            # Never merge two PyGhidra releases. Other packages still come from
+            # the complete verified base snapshot, including the JPype wheel.
+            shutil.copytree(build / "packages", dest / "packages",
+                            ignore=shutil.ignore_patterns(*EXCLUDED, "pyghidra", "pyghidra-3.1.0.dist-info"))
+            for part in ("pyghidra", "pyghidra-3.2.0.dist-info"):
+                shutil.copytree(newer / part, dest / "packages" / part)
+        else:
+            shutil.copytree(build / "packages", dest / "packages", ignore=shutil.ignore_patterns(*EXCLUDED))
     service(dest)
     shutil.copyfile(PORT / "bridge.js", dest / "bridge.js")
     for name in ("LICENSE", "NOTICE.md", "PRIVACY.md"):
