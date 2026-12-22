@@ -83,12 +83,24 @@
 .dpa-bar .dpa-warn{padding-block:5px}
 .dpa-summary{font-size:12px;color:var(--muted);gap:3px 18px;margin-top:4px}
 .dpa-summary>button{margin-left:auto}
+.dpa [data-deep=early-summary]{color:var(--sea);font-variant-numeric:tabular-nums}
+.dpa-early{
+  padding:14px 0;border-block:1px solid var(--line);display:grid;gap:8px;
+  font-variant-numeric:tabular-nums
+}
+.dpa-early>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:12px}
+.dpa-early>div>div{display:grid;gap:3px;align-content:start;overflow-wrap:anywhere}
+.dpa-early>div strong{font-size:19px;font-weight:540;line-height:1.2}
+.dpa-early>p{font-size:12.5px;color:var(--secondary)}
+.dpa-early>small{color:var(--warning)}
 .dpa-work{flex:1;min-height:340px;display:grid;grid-template-columns:clamp(250px,21vw,344px) minmax(0,1fr);overflow:hidden}
 .dpa-work[data-collapsed=true]{grid-template-columns:minmax(0,1fr)}
 .dpa-work[data-collapsed=true]>.dpa-explorer{display:none}
 .dpa-content,.dpa-explorer{display:flex;flex-direction:column;min-height:0}
 .dpa-explorer{background:var(--paper);border-right:1px solid var(--line)}
 .dpa-explorer>.dpa-tabs,.dpa-viewbar{padding:8px 10px;border-bottom:1px solid var(--line);min-height:48px;flex:none}
+.dpa-explorer>.dpa-tabs.dpa-sources{padding-block:3px;min-height:38px;background:var(--soft)}
+.dpa .dpa-sources button{font-size:11.5px;font-variant-numeric:tabular-nums;white-space:normal}
 .dpa :is(.dpa-tabs,.dpa-viewbar){gap:3px}
 .dpa :is(.dpa-tabs,.dpa-viewbar) button{
   transition:none;
@@ -112,8 +124,8 @@
   padding:10px 13px;background:transparent;border:0;border-bottom:1px solid var(--line);border-radius:0
 }
 .dpa .dpa-row>span{font-size:13px;font-weight:560;color:var(--text)}
-.dpa .dpa-list [data-deep=function]>span{font:12.5px/1.4 var(--mono)}
-.dpa .dpa-list [data-deep=function]>span,.dpa .dpa-ref>span{
+.dpa .dpa-list :is([data-deep=function],[data-deep=start])>span{font:12.5px/1.4 var(--mono)}
+.dpa .dpa-list :is([data-deep=function],[data-deep=start])>span,.dpa .dpa-ref>span{
   display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;overflow-wrap:anywhere;white-space:normal
 }
 .dpa .dpa-row:not(:disabled):hover{background:var(--elevated);border-color:var(--line)}

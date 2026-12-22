@@ -1450,3 +1450,43 @@ test('Static paths and modeled edges carry neutral Russian labels for ambiguous 
   assert.match(questionText('chain',''),/цепочка статических связей/)
   for(const key of ['call','callee','cross','local','no_path'])assert.doesNotMatch(questionText(key,''),/вызов/i)
 })
+
+test('Loader start search follows a sparse snapshot and never presents candidates as functions',async()=>{
+  const {readStarts,openingView}=await import('../port/independent/web/deep-model.js')
+  const early={known:0,indexed:false,early:{starts:134052},selection:null}
+  assert.equal(openingView(early).table,'starts')
+  assert.equal(openingView({...early,known:9}).table,'functions')
+  assert.equal(openingView({...early,selection:target}).panel,'function')
+  const state=new AbortController(),seen=[]
+  const row={module:moduleB,rva:'0x2680f80',address:'0x2a80f80',module_name:'Game',
+    row:20001,module_row:20001,status:'candidate',name:'render',origins:['ELF .eh_frame_hdr']}
+  const pages=[
+    {start:1,items:[],scanned:16384,next:'more',start_cursor:'first',limited:true},
+    {start:16385,items:[row],scanned:16384,next:'again',start_cursor:'more',limited:true},
+    {start:32769,items:[],scanned:1,next:null,start_cursor:'again',limited:false}]
+  const fetch=async(url,{signal})=>{
+    assert.equal(signal,state.signal)
+    seen.push(url)
+    return {snapshot:moduleA,total:134052,...pages[seen.length-1]}
+  }
+  const search={module:moduleB,query:'render',cursor:'',start:1}
+  const data=await readStarts(fetch,projectURL(id),search,state.signal)
+  assert.equal(seen.length,3)
+  assert.match(seen[0],/starts\?/)
+  assert.ok(seen[1].includes('cursor=more'))
+  assert.ok(seen[2].includes('limit=59'))
+  assert.deepEqual(data.items,[row])
+  assert.equal(data.start_cursor,'first')
+  assert.equal(data.next,null)
+  const stale={...pages[1],snapshot:moduleA,total:134052}
+  await assert.rejects(readStarts(async()=>({...stale,items:[{...row,module:moduleA}]}),
+    projectURL(id),search,state.signal),tagged('identity'))
+  await assert.rejects(readStarts(async()=>({...stale,items:[{...row,status:'ok'}]}),
+    projectURL(id),search,state.signal),tagged('identity'))
+  let index=0
+  await assert.rejects(readStarts(async()=>({...pages[index],snapshot:index++?moduleB:moduleA,total:134052}),
+    projectURL(id),search,state.signal),tagged('identity'))
+  state.abort()
+  await assert.rejects(readStarts(fetch,projectURL(id),search,state.signal),{name:'AbortError'})
+  assert.equal(seen.length,3)
+})

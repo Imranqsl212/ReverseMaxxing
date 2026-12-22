@@ -117,6 +117,44 @@ export function firstView(selection){
   }
 }
 
+export function openingView(summary){
+  const view=firstView(summary.selection)
+  return !view.selected&&!summary.known&&!summary.indexed&&summary.early?.starts>0?
+    {...view,table:'starts'}:view
+}
+
+// A bounded name scan can return an empty intermediate page. Read ahead in
+// the same snapshot, while leaving a usable cursor for very large projects.
+export async function readStarts(api,path,view,signal){
+  const module=view.module||'',q=view.query||''
+  let cursor=view.cursor||'',first=null,last=null
+  const rows=[],seen=new Set()
+  for(let i=0;i<16;i++){
+    if(signal?.aborted)throw new DOMException('Cancelled','AbortError')
+    if(seen.has(cursor))throw fail('identity')
+    seen.add(cursor)
+    const url=queryURL(path+'/starts',{module,q,limit:60-rows.length,cursor,start:cursor?'':view.start||1})
+    const page=await api(url,{signal})
+    if(signal?.aborted)throw new DOMException('Cancelled','AbortError')
+    if(!moduleId(page?.snapshot)||!Array.isArray(page.items)||rows.length+page.items.length>60||
+      !Number.isSafeInteger(page.total)||page.total<0||!Number.isSafeInteger(page.start)||page.start<1||
+      (first&&(page.snapshot!==first.snapshot||page.total!==first.total||page.start<=last.start))||
+      (cursor&&page.start_cursor!==cursor))throw fail('identity')
+    for(const item of page.items){
+      if(!targetOf(item)||item.status!=='candidate'||(module&&module!==item.module)||
+         !Number.isSafeInteger(item.row)||item.row<page.start||item.row>page.total||
+         item.row<=(rows.at(-1)?.row||0)||!Number.isSafeInteger(item.module_row)||item.module_row<1||
+         typeof item.module_name!=='string'||typeof item.name!=='string'||!rva(item.address))throw fail('identity')
+      rows.push(item)
+    }
+    if(!first)first=page
+    last=page
+    cursor=page.next
+    if(!cursor||!q||!page.limited||rows.length===60)break
+  }
+  return {...first,items:rows,limited:last.limited,next:last.next}
+}
+
 export function timeline(initial){
   return {current:initial,back:[],forward:[]}
 }
