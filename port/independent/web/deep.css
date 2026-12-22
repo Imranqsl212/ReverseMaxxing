@@ -423,3 +423,32 @@
 @container dpa-reader (width < 440px){
   .dpa-api-query{grid-template-columns:minmax(0,1fr)}
 }
+
+/* Opt-in Mach-O class evidence, including symbol-less candidates. */
+.dpa-classes{display:grid;align-content:start;gap:14px;max-width:1050px;padding:clamp(16px,3cqw,38px);margin:auto}
+.dpa-classes .dpa-counts{padding-block:12px;gap:8px 16px}
+.dpa-classes .dpa-counts dd{font-size:16px}
+.dpa-classes>.dpa-head>label{flex:1 1 235px;max-width:385px}
+.dpa-classes ul{padding-inline-start:18px;margin-block:5px}
+.dpa-classes article{border-block-start:1px solid var(--line);scroll-margin-block:10px}
+.dpa .dpa-class-toggle{
+  display:flex;width:100%;gap:5px 16px;align-items:baseline;flex-wrap:wrap;justify-content:space-between;
+  border:0;border-radius:0;background:transparent;padding:12px 8px;color:var(--text);text-align:start
+}
+.dpa-class-toggle>span:first-child{font:550 14px/1.45 var(--mono)}
+.dpa .dpa-class-toggle[aria-expanded=true]{background:var(--selected);color:var(--accent)}
+.dpa-class-toggle .dpa-actions{font-weight:400;gap:4px 14px}
+.dpa-class-detail{display:grid;gap:7px;padding:4px 10px 15px 16px;border-inline-start:2px solid var(--accent)}
+.dpa-class-detail .dpa-link{gap:6px;flex-wrap:wrap}
+.dpa-class-source{color:var(--secondary)}
+.dpa-slots{display:grid;list-style:none;margin:0;padding:0}
+.dpa-slots li{display:grid;align-items:baseline;grid-template-columns:4ch 1fr auto;gap:5px 12px;padding-block:7px;border-block-start:1px solid var(--line)}
+.dpa-slots li>div:nth-child(2)>div{color:var(--muted)}
+.dpa-slots li>:nth-child(4){grid-column:2/-1}
+.dpa-slots li .dpa-actions{gap:4px}
+@container dpa-reader (width < 630px){
+  .dpa-classes .dpa-counts{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .dpa-class-detail{padding-inline:8px 0}
+  .dpa-slots li{grid-template-columns:3.5ch 1fr}
+  .dpa-slots li>:nth-child(3){grid-column:2}
+}

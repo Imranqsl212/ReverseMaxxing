@@ -6,6 +6,7 @@ import {prepareFiles,manifest,importDeep,queryURL,projectURL,siteAddress,codeInd
   canonicalRva,catalogURL,catalogCoverage,previewDetails,loaderImport,routeNodes,validRangePage,symbolNames} from '../port/independent/web/deep-model.js'
 import {questionDraft,questionInput,questionSave,validAnswer,questionText,
   callLookup,callURL,callRows,callPage} from '../port/independent/web/deep-questions.js'
+import {supportsClasses,classRows,classPage,parentPosition,classFunction} from '../port/independent/web/deep-classes.js'
 
 const id='a'.repeat(32),moduleA='1'.repeat(64),moduleB='2'.repeat(64)
 const target={module:moduleA,rva:'0x1ff'}
@@ -769,4 +770,71 @@ test('Question forms display a symbol from the exact module and RVA without chan
   assert.deepEqual(anchors,saved)
   const {request}=questionInput(questionDraft({kind:'return',start:anchors[2]}))
   assert.deepEqual(request.start,input)
+})
+
+const mach={id:moduleA,sha256:moduleB,name:'Shapes',format:'Mach-O',architecture:'arm64'}
+const baseClass={name:'Shape',qualified:'drawing::Shape',scopes:['drawing'],
+  origin:'Itanium RTTI + LC_DYLD_CHAINED_FIXUPS',rtti:{kind:'class',rva:'0x4020',
+    name_site:'0x4028',name_rva:'0x3000',encoded:'N7drawing5ShapeE',library:'libc++.1.dylib',
+    metaclass:'__ZTVN10__cxxabiv117__class_type_infoE',addend:16,symbol:null,name_symbol:null},
+  parent:null,ancestors:[],table:null,slots:[]}
+const ancestor={qualified:baseClass.qualified,rva:baseClass.rtti.rva,site:'0x4068'}
+const box={...baseClass,name:'Box',qualified:'drawing::Box',
+  rtti:{...baseClass.rtti,kind:'single',rva:'0x4058',name_site:'0x4060',name_rva:'0x3010',
+    metaclass:'__ZTVN10__cxxabiv120__si_class_type_infoE',encoded:'N7drawing3BoxE'},
+  parent:ancestor,ancestors:[ancestor],
+  table:{rva:'0x4038',address_point:'0x4048',type_site:'0x4040',symbol:null,status:'candidate',offset_to_top:0},
+  slots:[{index:0,site:'0x4048',target:'0x3b24',symbol:null,owner:null,method:null,qualifiers:[],
+    origin:'LC_DYLD_CHAINED_FIXUPS + LC_FUNCTION_STARTS'}]}
+const classResult={module:moduleA,sha256:moduleB,profile:'mach-cxx/1/arm64-itanium-class-si',imagebase:'0x100000000',
+  status:'partial',partial:true,counts:{classes:2,typeinfo:2,parents:1,named_tables:0,candidate_tables:1,
+    slots:1,method_names:0,unsupported_typeinfo:0},reasons:['table-symbol-unavailable'],limits:['Static evidence.','Candidate.'],
+  items:[box,baseClass],next:null}
+
+test('C++ observations stay opt-in for a single identified arm64 Mach-O build',()=>{
+  assert.ok(supportsClasses(mach))
+  for(const patch of [{format:'ELF'},{architecture:'x86-64'},{id:'bad'},{sha256:null}]){
+    assert.equal(supportsClasses({...mach,...patch}),false)
+  }
+  assert.deepEqual(classRows(classResult,mach),classResult.items)
+  for(const patch of [{profile:'different'},{module:moduleB},{sha256:moduleA},{status:'complete'},{partial:false},
+    {next:'unread'},{counts:{...classResult.counts,method_names:1}},{items:[]}]){
+    assert.throws(()=>classRows({...classResult,...patch},mach))
+  }
+  const none={...classResult,status:'unavailable',items:[],counts:Object.fromEntries(
+    Object.keys(classResult.counts).map(key=>[key,0]))}
+  assert.deepEqual(classRows(none,mach),[])
+})
+
+test('C++ names and named table labels need matching metadata and an unambiguous owner',()=>{
+  const symbol='__ZNK7drawing3Box5widthEi'
+  const slot={...box.slots[0],symbol,method:'width',owner:'drawing::Box',qualifiers:['const']}
+  const named={...box,slots:[slot],table:{...box.table,status:'named',symbol:'__ZTVN7drawing3BoxE'}}
+  const receipt={...classResult,items:[named,baseClass],
+    counts:{...classResult.counts,named_tables:1,candidate_tables:0,method_names:1}}
+  assert.equal(classRows(receipt,mach)[0].slots[0].method,'width')
+  for(const patch of [{table:{...named.table,symbol:null}},{parent:{...ancestor,rva:'0x4058'}},
+    ...[{owner:'drawing::Other'},{symbol:null},{index:3},{target:'../bad'}].map(changes=>({slots:[{...slot,...changes}]}))]){
+    assert.throws(()=>classRows({...receipt,items:[{...named,...patch},baseClass]},mach))
+  }
+  assert.equal(classPage(receipt.items,{query:'WIDTH'}).total,1)
+  assert.equal(classPage(classResult.items,{query:'WIDTH'}).total,0)
+  assert.equal(classPage(classResult.items,{query:'0x3b24'}).total,1)
+})
+
+test('C++ parent data stays distinct from code and jump history contains only selectors',()=>{
+  const rows=Array.from({length:30},(_,i)=>({...baseClass,qualified:'Layer'+i,rtti:{rva:'0x'+(1024+i).toString(16)}}))
+  rows.push(box,baseClass)
+  assert.equal(parentPosition(rows,{...ancestor,rva:box.slots[0].target}),null)
+  assert.equal(parentPosition(rows,{...ancestor,qualified:box.qualified}),null)
+  const position=parentPosition(rows,ancestor)
+  assert.ok(position.page>0)
+  assert.equal(position.query,'')
+  assert.equal(classPage(rows,position).active,baseClass)
+  assert.ok(!JSON.stringify(position).includes('slots'))
+  const detail={function:{module:moduleA,rva:box.slots[0].target,status:'pending'}}
+  assert.deepEqual(classFunction(mach,box.slots[0],detail),{module:moduleA,rva:'0x3b24'})
+  for(const wrong of [null,{function:{module:moduleB,rva:'0x3b24'}},{function:{module:moduleA,rva:ancestor.rva}}]){
+    assert.equal(classFunction(mach,box.slots[0],wrong),null)
+  }
 })

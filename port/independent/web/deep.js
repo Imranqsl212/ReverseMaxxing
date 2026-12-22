@@ -4,6 +4,7 @@ import {prepareFiles,importDeep,queryURL,projectURL,post,firstView,timeline,move
   loaderImport,routeNodes,validRangePage,symbolNames} from './deep-model.js'
 import {createInspector} from './deep-inspector.js'
 import {createQuestions,callLookup} from './deep-questions.js'
+import {createClasses,supportsClasses} from './deep-classes.js'
 
 const unsaved=new Set()
 export const pendingDeep=()=>unsaved.size
@@ -538,7 +539,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         h('button',tag(prefix+'jump',{type:'submit',disabled:!input}),t('Go','Перейти'))))
   }
 
-  function ModuleRow({item,scope,catalog}){
+  function ModuleRow({item,scope,catalog,classes}){
     return h('div',{className:'dpa-module'},
       button(h(Fragment,null,h('span',null,item.name),
         h('small',null,[item.format,item.architecture,size(item.size)].filter(Boolean).join(' · ')),
@@ -546,6 +547,9 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         tag('module',{className:'dpa-row','data-module':item.id})),
       button(t('Loader catalog','Каталог загрузчика'),()=>catalog(item),tag('catalog',{
         className:'dpa-link','data-module':item.id})),
+      supportsClasses(item)&&button(t('C++ classes','Классы C++'),()=>classes(item),tag('classes',{
+        className:'dpa-link','data-module':item.id,
+        'aria-label':t('C++ class evidence','Сведения о классах C++')+' · '+item.name})),
       h('details',null,h('summary',null,t('Coverage and identity','Охват и данные модуля')),
         h(Counts,{data:item}),h(Coverage,{data:item}),
         item.reason&&h('p',{className:'dpa-warn',title:item.reason},previewText(item.reason)),
@@ -568,7 +572,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         className:'dpa-link',key:i,title:[symbolNames(row).tooltip,row.module_name,row.rva].filter(Boolean).join(' · ')}))||[])
   }
 
-  function Explorer({path,summary,view,go,visit,scope,list,version,catalog,snapshot,findCalls}){
+  function Explorer({path,summary,view,go,visit,scope,list,version,catalog,classes,snapshot,findCalls}){
     const {table,query,status:filter,module,cursor,start=1,group}=view
     const [draft,type]=useState(query)
     const [focus,aim]=useState(null)
@@ -604,7 +608,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
       list.current?.querySelectorAll('[data-deep=function]')[target]?.focus()
     }
     const render=(item,i)=>{
-      if(table==='modules')return h(ModuleRow,{item,scope,catalog})
+      if(table==='modules')return h(ModuleRow,{item,scope,catalog,classes})
       if(table==='groups')return h(GroupRow,{item,view,go,visit})
       if(table==='files')return h('div',{className:'dpa-file'},
         h('span',null,item.path),h('small',null,[item.kind&&label(item.kind),label(item.status),size(item.size)].filter(Boolean).join(' · ')),
@@ -673,6 +677,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
   const Questions=createQuestions(React,{
     t,api,notify,useRead,button,tag,status,label,number,Failure,busy,unsaved,Reference,Edge,factLabel,ImportDetails,previewText
   })
+  const Classes=createClasses(React,{t,button,tag,number,status,useRead,Failure})
 
   function RangeCalls({path,module,candidate,view,change,locate,working}){
     const {direction='out',trail=[]}=view
@@ -1287,11 +1292,16 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         'push',capture)
       focusing(true)
     }
+    const classes=({id,name,sha256,architecture,format})=>{
+      go({panel:'classes',classes:{id,name,sha256,architecture,format},classPosition:{}})
+      focusing(true)
+    }
     const tabs=[
       ['overview',t('Coverage','Охват')],['function',t('Function','Функция')],
       ['questions',t('Questions','Вопросы')],['route',t('Trace','Маршрут')],['compare',t('Compare','Сравнение')]
     ]
     if(view.catalog)tabs.push(['catalog',t('Catalog','Каталог')])
+    if(view.classes)tabs.push(['classes',t('C++ classes','Классы C++')])
     const ready=detail.data&&sameTarget(detail.data.function,selected)
     useLayoutEffect(()=>{
       if(focusAfter.current&&ready&&panel==='function'){
@@ -1307,7 +1317,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         focusing(true)
       }}),
       h('div',{className:'dpa-work','data-focus':narrow?'detail':'index','data-collapsed':collapsed},
-        h(Explorer,{path,summary,view,go,visit,scope,list,catalog,snapshot,findCalls,version:revision+':'+notes}),
+        h(Explorer,{path,summary,view,go,visit,scope,list,catalog,classes,snapshot,findCalls,version:revision+':'+notes}),
         h('div',{className:'dpa-content'},
           h('div',{className:'dpa-viewbar'},
             button(collapsed?t('Show index','Показать индекс'):t('Hide index','Скрыть индекс'),
@@ -1327,6 +1337,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
               revision:changed+':'+summary.revision}),
             panel==='catalog'&&h(Catalog,{key:view.catalog.id,path,view,go,visit,scope,findCalls,
               revision:changed,working:active(summary.status)}),
+            panel==='classes'&&h(Classes,{key:view.classes.id,path,view,go,visit,catalog}),
             panel==='route'&&h(Trace,{view,path,go,visit,revision:changed}),
             panel==='compare'&&h(Compare,{view,path,go,visit,otherProjects,
               openOther:(other,row,absolute)=>open(other,row,id,absolute),revision:changed}),

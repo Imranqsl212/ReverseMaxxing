@@ -48,7 +48,7 @@ REQUIRED = {
             "editor.css", "worksheet.js", "playground.js", "playground.css", "pipeline.js", "pipeline.css",
             "playground-lab.js", "playground-lab.css", "review.js", "reading.js",
             "flow.js", "type-hints.js", "extensions.js", "extensions.css", "release-diff.js", "review-model.js", "review-panel.js", "build-review.js",
-            "deep.js", "deep-inspector.js", "deep-model.js", "deep-questions.js", "deep.css",
+            "deep.js", "deep-inspector.js", "deep-model.js", "deep-questions.js", "deep-classes.js", "deep.css",
             "arithmetic.js", "arithmetic.css", "debug.js", "debug.css", "findbytes.js",
             "runtime.js", "runtime-worker.js", "lessons.js", "form.svg", "mark.svg")) + tuple(
         "reversemaxxing/" + name + ".py" for name in (
