@@ -120,14 +120,85 @@ def _row(row):
                **deep_cpp.observe(row["name"])}
 
 
-_FROM = """ FROM functions f JOIN members s USING(mid)
+_MEMBERS = " FROM functions f JOIN members s USING(mid) "
+_LABELS = """
     LEFT JOIN notes n ON n.pid=s.pid AND n.mid=s.mid AND n.rva=f.rva
     LEFT JOIN assignments a ON a.pid=s.pid AND a.fid=f.fid """
+_FROM = _MEMBERS + _LABELS
+# For known ids, look up a row by primary key before checking membership.
+_BY_ID = " FROM functions f CROSS JOIN members s USING(mid) " + _LABELS
 _COLUMNS = "SELECT f.*,s.name AS module_name,n.label,a.cluster,a.component"
 
 
 def lookup(db, pid, mid, rva):
     return one(db, _COLUMNS + _FROM + "WHERE s.pid=? AND f.mid=? AND f.rva=?", pid, mid, hexadecimal(rva))
+
+
+def _plain_window(db, pid, module, high, after, jump, size):
+    """Read only ids before joining the rows with annotations.
+
+    An append-only module often occupies one uninterrupted run of row ids.
+    Prove that property from both endpoints and its transactional count. If
+    another module was interleaved, let SQLite select the exact ids instead.
+    """
+    clause = " AND s.mid=?" if module else ""
+    inputs = (pid, module) if module else (pid,)
+    spans = db.execute("""SELECT
+        (SELECT min(fid) FROM functions WHERE mid=s.mid) AS lo,
+        (SELECT max(fid) FROM functions WHERE mid=s.mid) AS hi, m.known
+        FROM members s JOIN modules m USING(mid) WHERE s.pid=? AND m.known>0"""
+        + clause + " LIMIT 257", inputs).fetchall()
+    if len(spans) <= 256 and all(lo is not None and hi - lo + 1 == n for lo, hi, n in spans):
+        ids = []
+        for lo, hi, _ in sorted(spans, key=lambda row: row[0]):
+            lo, hi = max(lo, after + 1), min(hi, high)
+            count = max(0, hi - lo + 1)
+            if count <= jump:
+                jump -= count
+                continue
+            first = lo + jump
+            ids.extend(range(first, min(hi + 1, first + size - len(ids))))
+            jump = 0
+            if len(ids) == size:
+                break
+        return ids
+    return [row[0] for row in db.execute(
+        "SELECT f.fid FROM functions f JOIN members s USING(mid) WHERE s.pid=?" + clause
+        + " AND f.fid>? AND f.fid<=? ORDER BY f.fid LIMIT ? OFFSET ?", (*inputs, after, high, size, jump))]
+
+
+def _page_by_id(db, pid, ids):
+    if not ids:
+        return []
+    slots = ",".join("?" for _ in ids)
+    return db.execute(_COLUMNS + _BY_ID + "WHERE s.pid=? AND f.fid IN (" + slots + ") ORDER BY f.fid",
+                      (pid, *ids)).fetchall()
+
+
+def _text_page(db, pid, predicate, args, size, jump, after, total):
+    # Search each string once. Count the matching ids before limiting the
+    # page. Only fetch annotations and other display fields for those ids.
+    extra = ",count(*) OVER ()" if total is None else ""
+    query = "SELECT f.fid" + extra + _MEMBERS + predicate
+    results = db.execute(query + " AND f.fid>? ORDER BY f.fid LIMIT ? OFFSET ?",
+                         (*args, after, size, jump)).fetchall()
+    if total is None:
+        if results:
+            total = results[0][1]
+        elif jump:
+            total = db.execute("SELECT count(*)" + _MEMBERS + predicate, args).fetchone()[0]
+        else:
+            total = 0
+    return total, _page_by_id(db, pid, [r[0] for r in results])
+
+
+def _all_module_names_match(db, pid, module, query):
+    # Module names are also searchable. Keep the same SQLite case rules as
+    # the text filter and only skip it when every module in scope matches.
+    clause = " AND mid=?" if module else ""
+    args = (pid, module) if module else (pid,)
+    return db.execute("SELECT 1 FROM members WHERE pid=?" + clause +
+                      " AND instr(lower(name),?)=0 LIMIT 1", (*args, query.lower())).fetchone() is None
 
 
 def functions(db, pid, module=None, q="", status="", group="", cursor=None, limit=60, start=1):
@@ -158,10 +229,16 @@ def functions(db, pid, module=None, q="", status="", group="", cursor=None, limi
     elif status:
         where.append("f.status=? AND f.completed<=?")
         args.extend((status, done))
+    by_id = False
     if q:
         if re.fullmatch(r"-?0x[0-9a-fA-F]{1,16}", q):
-            where.append("(f.rva=? OR f.address=?)")
-            args.extend((hexadecimal(q), hexadecimal(q)))
+            # The same number can denote both an RVA and an absolute address.
+            # Use both indexes. IN preserves each function exactly once.
+            by_id = True
+            where.append("""f.fid IN (
+                SELECT x.fid FROM members m JOIN functions x USING(mid) WHERE m.pid=? AND x.rva=?
+                UNION ALL SELECT fid FROM functions WHERE address=?)""")
+            args.extend((pid, hexadecimal(q), hexadecimal(q)))
         else:
             value = q.lower()
             clause = """instr(lower(f.name),?) OR instr(lower(f.namespace),?) OR
@@ -176,17 +253,23 @@ def functions(db, pid, module=None, q="", status="", group="", cursor=None, limi
         where.append("""(a.component=? OR (coalesce(n.label,'')='' AND a.cluster=?)
                       OR ('manual:' || n.label)=?)""")
         args.extend([group] * 3)
-    query = _FROM + "WHERE " + " AND ".join(where)
-    if not cursor:
-        if not (status or q or group):
+    predicate = "WHERE " + " AND ".join(where)
+    if not (status or group or by_id) and (not q or _all_module_names_match(db, pid, module, q)):
+        if not cursor:
             if module:
                 total = member(db, pid, module)["known"]
             else:
                 total = one(db, "SELECT coalesce(sum(known),0) FROM members JOIN modules USING(mid) WHERE pid=?", pid)[0]
-        else:
+        ids = _plain_window(db, pid, module, high, after, jump, limit + 1)
+        rows = _page_by_id(db, pid, ids)
+    elif q and not by_id and not group:
+        total, rows = _text_page(db, pid, predicate, args, limit + 1, jump, after, total if cursor else None)
+    else:
+        query = (_BY_ID if by_id else _FROM) + predicate
+        if not cursor:
             total = db.execute("SELECT count(*)" + query, args).fetchone()[0]
-    rows = db.execute(_COLUMNS + query + " AND f.fid>? ORDER BY f.fid LIMIT ? OFFSET ?",
-                      (*args, after, limit + 1, jump)).fetchall()
+        rows = db.execute(_COLUMNS + query + " AND f.fid>? ORDER BY f.fid LIMIT ? OFFSET ?",
+                          (*args, after, limit + 1, jump)).fetchall()
     more = pack_cursor(context, high, done, rows[limit-1]["fid"], start + limit, total) if len(rows) > limit else None
     before = rows[0]["fid"] - 1 if rows else (after if not jump else high)
     return {"items": [_row(r) for r in rows[:limit]], "next": more, "start": start, "total": total,
