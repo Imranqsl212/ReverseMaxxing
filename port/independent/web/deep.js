@@ -6,7 +6,9 @@ import {createInspector} from './deep-inspector.js'
 import {createQuestions,callLookup} from './deep-questions.js'
 import {createClasses,supportsClasses} from './deep-classes.js'
 import {createReferences} from './deep-references.js'
+import {createFragment} from './deep-fragment.js'
 import {createCalculations} from './deep-calculations.js'
+import {createSwitches} from './deep-switches.js'
 
 const unsaved=new Set()
 export const pendingDeep=()=>unsaved.size
@@ -62,6 +64,10 @@ const problems={
 // The preview decoder still emits explanatory prose. Keep the original
 // available and pass through a newer diagnostic if there is no translation.
 const previewMessages={
+  'Table entries describe one guarded path. Other targets and runtime choices remain unknown.':
+    'Таблица описывает одну ветку с проверкой границ. Возможны другие переходы. Выбор при запуске неизвестен.',
+  'Table alternatives could not all be verified. Direct traversal retained.':
+    'Часть адресов таблицы не подтверждена. Показаны только прямые переходы.',
   'No supported native modules.':'Поддерживаемые нативные модули не найдены.',
   'Project relationships are still pending.':'Связи проекта ещё не установлены.',
   'Studio closed during analysis.':'Во время анализа Studio закрылась.',
@@ -745,7 +751,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         go:patch=>go({...patch,position:0})}))
   }
 
-  const {FunctionView,Edge,Reference,FailedNotes,factLabel,useNoteChanges}=createInspector(React,{
+  const {Code,FunctionView,Edge,Reference,FailedNotes,factLabel,useNoteChanges}=createInspector(React,{
     t,api,notify,useRead,button,tag,status,label,number,size,Failure,busy,unsaved,previewText
   })
   const Questions=createQuestions(React,{
@@ -753,7 +759,9 @@ export function createDeep(React,{api,download,notify,uiText:t}){
   })
   const Classes=createClasses(React,{t,button,tag,number,status,useRead,Failure})
   const References=createReferences(React,{api,t,button,tag,number,status})
+  const FragmentReader=createFragment(React,{api,t,button,tag,number,Code})
   const Calculations=createCalculations(React,{t,button,tag,number,status})
+  const Switches=createSwitches(React,{t,button,tag,number})
 
   function RangeCalls({path,module,candidate,view,change,locate,working}){
     const {direction='out',trail=[]}=view
@@ -805,7 +813,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
             tag('range-next',{disabled:!data.next})))))
   }
 
-  function CandidatePreview({module,candidate,path,format,architecture,unwind=false,extend,locate,follow,visit,range,change,working,site}){
+  function CandidatePreview({module,candidate,path,format,architecture,unwind=false,extend,locate,follow,visit,range,change,working,site,projectStatus}){
     const declared=format==='ELF'&&candidate.origins?.includes('ELF .eh_frame_hdr')
     const extended=!!declared&&unwind
     return h('div',{className:'dpa-preview-region'},
@@ -815,7 +823,8 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         button(t('Direct calls in ranges','Прямые вызовы в диапазонах'),()=>change(range?null:{}),
           tag('range-open',{'aria-expanded':!!range}))),
       range&&h(RangeCalls,{module,candidate,path,view:range,change,locate,working}),
-      h(CandidateBody,{key:String(extended)+site,module,candidate,path,format,architecture,unwind:extended,locate,follow,visit,site}))
+      h(CandidateBody,{key:[path,module,candidate.rva,extended,site].join(':'),module,candidate,path,format,architecture,
+        unwind:extended,locate,follow,visit,site,projectStatus}))
   }
 
   function ImportEvidence({info,visit,locate}){
@@ -870,7 +879,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         t('Import details do not match this destination.','Сведения об импорте не соответствуют этому адресу.')))
   }
 
-  function CandidateListing({preview,path,format,architecture,locate,follow,visit,site}){
+  function CandidateListing({preview,path,format,architecture,locate,follow,visit,site,projectStatus}){
     const {instructions:rows,edges,returns=[]}=preview
     const visibleEdges=edges.filter(edge=>edge.target).concat(edges.filter(edge=>!edge.target))
     const limit=96
@@ -898,6 +907,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
       requested.current=false
     },[start,selected])
     return h(Fragment,null,
+      h(FragmentReader,{path,status:projectStatus,preview,format,architecture,site:selected}),
       site&&initial<0&&h('p',{className:'dpa-warn'},
         t('The selected site is outside this partial listing.','Выбранное место отсутствует в этом частичном листинге.'),' RVA ',site),
       rows.length>limit&&h('div',{className:'dpa-head'},
@@ -921,6 +931,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         h('h4',null,t('Return sites','Места возврата'),' · ',number(returns.length)),
         ...returns.map(rva=>button('RVA '+rva,()=>jump(rva),tag('preview-return',{
           className:'dpa-link',key:rva,'data-rva':rva})))),
+      h(Switches,{preview,path,format,architecture,jump}),
       h(Calculations,{preview,path,format,architecture,jump}),
       h(References,{preview,path,format,architecture,jump,follow}),
       !!edges.length&&h('div',{className:'dpa-preview-edges'},
@@ -929,7 +940,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         ...visibleEdges.map((edge,i)=>h(PreviewTransfer,{key:i,edge,module:preview.module,jump,locate,visit}))))
   }
 
-  function CandidateBody({module,candidate,path,format,architecture,unwind,locate,follow,visit,site}){
+  function CandidateBody({module,candidate,path,format,architecture,unwind,locate,follow,visit,site,projectStatus}){
     const {data,error,loading,retry}=useRead(queryURL(path+'/preview',{module,rva:candidate.rva,unwind:unwind||''}))
     if(error)return h(Failure,{error,retry})
     if(loading)return h('p',{role:'status'},t('Reading the local candidate…','Читаем локальный фрагмент…'))
@@ -965,12 +976,12 @@ export function createDeep(React,{api,download,notify,uiText:t}){
           t('Only part of this declared range decoded.','Декодирована только часть указанного диапазона.'))):
         h('p',{className:'dpa-warn'},t('No reliable unwind range here.','Надёжный диапазон по таблице не установлен.'))),
       preview.reason&&h('p',{className:'dpa-warn',title:preview.reason},previewText(preview.reason)),
-      !!preview.instructions.length&&h(CandidateListing,{preview,path,format,architecture,locate,follow,visit,site}),
+      !!preview.instructions.length&&h(CandidateListing,{preview,path,format,architecture,locate,follow,visit,site,projectStatus}),
       !!preview.limits.length&&h('ul',{className:'dpa-dim'},
         ...preview.limits.map((limit,i)=>h('li',{key:i,title:limit},previewText(limit)))))
   }
 
-  function Catalog({path,view,go,visit:open,scope,revision,working,findCalls}){
+  function Catalog({path,view,go,visit:open,scope,revision,working,findCalls,projectStatus}){
     const {catalog:module,catalogKind:kind,catalogPage:page}=view
     const url=catalogURL(path,module.id,kind,page)
     const missing=kind==='missing'
@@ -1089,7 +1100,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
                 ...action('check',checkName)})),
           wanted===item.rva&&!found&&h(Fragment,null,match.loading&&busy(),h(Failure,{error:match.error}),
             match.data&&h('p',{className:'dpa-warn'},t('No indexed function here yet.','Здесь пока нет функции в индексе.')))),
-        expanded&&h(CandidatePreview,{path,module:module.id,candidate:item,format:meta?.format,
+        expanded&&h(CandidatePreview,{path,module:module.id,candidate:item,format:meta?.format,projectStatus,
           architecture:meta?.architecture||module.architecture,locate,follow,visit,
           working,site:view.catalogSite,range:view.catalogRange,change:catalogRange=>go({catalogRange},'replace'),
           unwind:view.catalogUnwind,extend:catalogUnwind=>go({catalogUnwind},'replace')}))
@@ -1589,7 +1600,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
             }}),
             panel==='questions'&&h(Questions,{view,path,go,visit,catalog,working:active(summary.status),
               revision:changed+':'+summary.revision}),
-            panel==='catalog'&&h(Catalog,{key:view.catalog.id,path,view,go,visit,scope,findCalls,
+            panel==='catalog'&&h(Catalog,{key:view.catalog.id,path,view,go,visit,scope,findCalls,projectStatus:summary.status,
               revision:changed,working:active(summary.status)}),
             panel==='classes'&&h(Classes,{key:view.classes.id,path,view,go,visit,catalog}),
             panel==='route'&&h(Trace,{view,path,go,visit,revision:changed}),

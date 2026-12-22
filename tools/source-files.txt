@@ -218,10 +218,12 @@ port/independent/web/debug.css
 port/independent/web/debug.js
 port/independent/web/deep-calculations.js
 port/independent/web/deep-classes.js
+port/independent/web/deep-fragment.js
 port/independent/web/deep-inspector.js
 port/independent/web/deep-model.js
 port/independent/web/deep-questions.js
 port/independent/web/deep-references.js
+port/independent/web/deep-switches.js
 port/independent/web/deep.css
 port/independent/web/deep.js
 port/independent/web/desktop.js
@@ -381,6 +383,8 @@ tools/capture-demo.cjs
 tools/check-lessons.mjs
 tools/claims.test.mjs
 tools/compare-function.test.mjs
+tools/deep-fragment.test.mjs
+tools/deep-switches.test.mjs
 tools/deep-web.test.mjs
 tools/demo-ui.cjs
 tools/desk-review-ui.cjs

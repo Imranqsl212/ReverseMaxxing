@@ -962,5 +962,5 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
             tab==='notes'&&h(Notes,{path,row,note,refresh})))))
   }
 
-  return {FunctionView,Edge,Reference,FailedNotes,factLabel:name,useNoteChanges}
+  return {Code,FunctionView,Edge,Reference,FailedNotes,factLabel:name,useNoteChanges}
 }

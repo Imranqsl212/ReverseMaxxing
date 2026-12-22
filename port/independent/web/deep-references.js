@@ -49,6 +49,20 @@ export function referenceGroups(preview,reply=preview,label=null){
   if(!Array.isArray(reply.references)||!Array.isArray(reply.instructions)||!Array.isArray(preview.references)||
       !Array.isArray(preview.edges)||!Array.isArray(reply.limits)||(label!==null&&!exactLabel(label)))wrong('receipt')
   const {listing,edges}=previewSites(preview)
+  const local=new Map()
+  for(const edge of preview.edges){
+    if(edge.kind!=='direct'||edge.source!==preview.rva||!hex(edge.target)||edge.import||
+        !['Ghidra','candidate'].includes(edge.target_origin)||edges.has(edge.site))continue
+    local.set(edge.site,local.has(edge.site)?null:edge)
+  }
+  const matchesCall=via=>{
+    if(typeof via.symbol!=='string'||!via.symbol)return false
+    if(via.kind==='direct'){
+      const edge=local.get(via.site)
+      return !!edge&&via.target===edge.target&&via.symbol===(edge.name||edge.target)
+    }
+    return via.kind==null&&via.target==null&&edges.get(via.site)?.symbol===via.symbol
+  }
   if(reply!==preview){
     if(reply.instructions.length!==listing.size)wrong('identity')
     for(const [i,row] of reply.instructions.entries()){
@@ -70,7 +84,7 @@ export function referenceGroups(preview,reply=preview,label=null){
           !preview.references.some(row=>row?.kind===ref.kind&&row.site===ref.site&&row.rva===ref.rva&&row.register===ref.register))||
         (via!=null&&(!Number.isSafeInteger(via.slot)||slots[via.slot-1]!==register||
           listing.get(via.site)?.mnemonic!=='call'||BigInt(via.site)<=BigInt(ref.site)||
-          typeof via.symbol!=='string'||!via.symbol||edges.get(via.site)?.symbol!==via.symbol))){
+          !matchesCall(via)))){
       rejected++
       continue
     }
@@ -128,7 +142,8 @@ export function createReferences(React,{api,t,number,tag,button,status}){
     return h('section',tag('reference-group',{className:'dpa-reference-group','data-site':via?.site}),
       h('div',{className:'dpa-head'},
         h('h4',null,via?via.symbol:t('No linked call','Без установленного вызова')),
-        via&&h('small',null,t('Supplier','Поставщик'),' · ',status(group.provider)),
+        via&&(via.kind==='direct'?h('small',null,t('Same module','Тот же модуль'),' · RVA ',via.target):
+          h('small',null,t('Supplier','Поставщик'),' · ',status(group.provider))),
         via&&button(t('Call','Вызов')+' · RVA '+via.site,()=>jump(via.site,true),
           tag('reference-call',{className:'dpa-link','data-site':via.site}))),
       h('ul',null,...items.slice(0,limit).map(item=>h(Item,{item,jump,follow,key:item.id}))),

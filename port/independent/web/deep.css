@@ -189,6 +189,11 @@
 .dpa-reference p{white-space:pre-wrap}
 
 .dpa-calculations,.dpa-calculation-group,.dpa-scale-form{display:grid;gap:6px}
+.dpa-switch{min-width:0;border-block-start:1px solid var(--line);padding-block:10px 2px;display:grid;gap:7px}
+.dpa-switch select,.dpa-switch .dpa-link{font:12px/1.5 var(--mono);max-width:100%}
+.dpa-switch select{min-height:32px}
+.dpa-switch label{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.dpa-switch .dpa-site{gap:9px}
 .dpa-calculations,.dpa-calculation-group{border-block-start:1px solid var(--line);padding-block-start:9px}
 .dpa-calculation-group .dpa-link{font:12px/1.4 var(--mono)}
 .dpa-calculation-group>.dpa-head .dpa-link{font-weight:600}
@@ -488,3 +493,12 @@
   .dpa-slots li{grid-template-columns:3.5ch 1fr}
   .dpa-slots li>:nth-child(3){grid-column:2}
 }
+
+.dpa-fragment,.dpa-fragment-result{display:grid;grid-template-columns:minmax(0,1fr);gap:7px}
+.dpa-fragment{min-width:0;padding-block:10px;border-block:1px solid var(--line)}
+.dpa-fragment>.dpa-head small{flex:1 1 230px}
+.dpa-fragment button[aria-expanded=true]{background:var(--selected);color:var(--accent)}
+.dpa-fragment-result ul{padding-inline-start:18px;font-size:12px;line-height:1.55}
+.dpa-fragment-result details code{word-break:break-all}
+.dpa-fragment .dpa-code-view{height:clamp(375px,60vh,690px);border:1px solid var(--line);background:var(--paper)}
+.dpa-fragment .dpa-code-view[data-mode=both]{height:clamp(460px,65vh,860px)}
