@@ -405,6 +405,7 @@ test('The optional save slot receives only checked selected answers, including a
   ui.calls[0].resolve({...first(),options:[],coverage:{},result:{...unresolved,reason:'pending-catalog'}})
   await open
   assert.equal(ui.one('answer')['data-status'],'unknown')
+  assert.equal(ui.many('argument-limit').length,0)
   assert.equal(ui.many('save').length,0)
   assert.equal(ui.many('export').length,0)
 })
@@ -419,6 +420,7 @@ test('Both locales show the direct transfer, distinguish export evidence and pre
     assert.match(tree,ru?/Совпадение по объявлению/:/Matching export/)
     assert.match(tree,ru?/Прямой вызов другого диапазона/:/Direct call into another range/)
     assert.match(tree,ru?/вернут ли вызовы управление/:/returns from calls/)
+    assert.match(JSON.stringify(ui.one('argument-limit').children),ru?/значения аргументов/:/argument values/)
     assert.equal(ui.one('gaps').className,'dpa-warn')
     assert.deepEqual(ui.many('site').map(p=>p['data-site']),['0x102','0x143','0x159'])
     ui.many('site')[1].onClick()
@@ -490,6 +492,7 @@ test('A held request cannot override a retried check, and a conflict rechecks th
   ui.calls[1].resolve(selected())
   await held
   assert.equal(ui.one('answer')['data-status'],'candidate')
+  assert.equal(ui.many('argument-limit').length,0)
   assert.equal(ui.many('witness').length,0)
   const attempt=ui.click('again')
   ui.calls.at(-1).reject({status:409})
