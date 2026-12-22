@@ -60,6 +60,9 @@ const names={
   'no-instruction-listing':['No local instruction listing.','Нет локального списка инструкций.'],
   'bad-instruction-data':['The engine flagged invalid instruction data.','Движок сообщил об ошибке в данных инструкций.'],
   'listing-partial':['Incomplete instruction listing.','Список инструкций неполный.'],
+  'high-pcode-partial':['Incomplete High P-code.','Данные High P-code неполны.'],
+  'call-sites-partial':['Only some call sites could be checked.','Проверена только часть мест вызова.'],
+  'call-sites-unavailable':['Call site checks unavailable.','Проверка мест вызова недоступна.'],
   'pseudocode-limit':['Pseudocode reached a display limit.','Достигнуто ограничение объёма псевдокода.'],
   'prototype-only':['Only a prototype is available.','Доступен только прототип.'],
   'no-pseudocode':['Pseudocode unavailable.','Псевдокод недоступен.']
@@ -191,6 +194,24 @@ export function operationObservations(data,context){
   const items=data.items.filter(item=>!(data.partial&&item?.kind==='call-result-arithmetic')&&validObservation(item,context))
   if(items.length!==data.items.length)return {items,partial:true,reasons:[...data.reasons,'observation-mismatch']}
   return items.length||data.partial?data:null
+}
+
+// A High call at the same address cannot establish a native instruction or callee.
+export function callEvidence(path,edge,data){
+  const proof=data?.pcode,source=edge?.source
+  const project=/^(?:\/api)?\/deep\/([0-9a-f]{32})$/.exec(path)?.[1]
+  if(!project||proof?.project!==project||!source||proof.edge!==edge.id||
+      !/^[a-f0-9]{64}$/.test(proof.module)||proof.module!==source.module||proof.rva!==source.rva||
+      !['profile','address'].includes(proof.method)||typeof proof.partial!=='boolean'||
+      (proof.method==='address'&&!proof.partial))return null
+  const at=siteAddress(source,edge.site),{operation:op,instruction:row}=proof
+  if(!at||at!==data.site||at!==row?.address||at!==op?.address||!['CALL','CALLIND'].includes(op.opcode)||
+      typeof op.id!=='string'||!op.id.startsWith(at+':')||!/^-?\d{1,10}$/.test(op.id.slice(at.length+1))||
+      typeof op.block!=='string'||!/^-?\d{1,10}$/.test(op.block)||
+      !/^(?:[0-9a-fA-F]{2} ){0,14}[0-9a-fA-F]{2}$/.test(row.bytes)||
+      typeof row.text!=='string'||!row.text||row.text.length>4096||
+      (edge.instruction_mnemonic&&edge.instruction_mnemonic!==row.mnemonic))return null
+  return proof
 }
 
 // Topology and the instruction at a source site are different claims.
@@ -341,7 +362,19 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
     if(loading)return busy()
     if(error)return h(Failure,{error,retry})
     const result=data?.comparison
+    const proof=callEvidence(path,edge,data)
     return h(Fragment,null,
+      proof&&h('article',{className:'dpa-fact','data-high-call':proof.method},
+        h('strong',null,'High P-code · ',proof.operation.opcode,' · ',
+          t('block','блок'),' ',proof.operation.block),
+        h('p',null,button('RVA '+edge.site,()=>visit(edge.source,edge.site),
+          tag('high-site',{className:'dpa-link'})),' · ',h('code',null,proof.instruction.text)),
+        small(proof.instruction.bytes+' · '+proof.operation.id),
+        proof.partial&&hint(proof.method==='address'?
+          t('The operation table is incomplete. This call was checked separately at its address.',
+            'Таблица операций неполна. Вызов проверен отдельно по адресу.') : name('high-pcode-partial')),
+        small(t('The operation and instruction share an address. The actual destination is not established by this match.',
+          'Адрес операции совпадает с адресом инструкции. По этому совпадению нельзя определить фактическую цель.'))),
       h(Observations,{packet:data?.observations,path,edge,site:data?.site,operation:result?.operation,visit}),
       result?.status!=='compared'?small(t('Both bodies need matching evidence at this site.',
         'Нужны свидетельства из обеих функций для этой позиции.')):h(Fragment,null,

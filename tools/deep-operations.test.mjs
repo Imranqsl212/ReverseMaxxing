@@ -1,10 +1,34 @@
 // SPDX-License-Identifier: MIT
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {operationObservations} from '../port/independent/web/deep-inspector.js'
+import {operationObservations,callEvidence} from '../port/independent/web/deep-inspector.js'
 import {operationWindow,createOperations} from '../port/independent/web/deep-operations.js'
 
 const module='b'.repeat(64)
+test('Only a same-project High call can link to a precise instruction above the JS integer boundary',()=>{
+  const source={module,rva:'0x100',address:'0x8000000000000100'}
+  const edge={id:71,source,site:'0x110',instruction_mnemonic:'CALL'}
+  const project='a'.repeat(32),path='/deep/'+project
+  const address='0x8000000000000110'
+  const instruction={address,mnemonic:'CALL',bytes:'ff d0',text:'CALL rax'}
+  const operation={id:address+':205',block:'81',opcode:'CALLIND',address,width:null}
+  const pcode={method:'address',partial:true,instruction,operation,project,module,rva:'0x100',edge:71}
+  const data={site:address,pcode}
+  assert.equal(callEvidence(path,edge,data),pcode)
+  assert.equal(callEvidence('/api'+path,edge,data),pcode)
+  assert.equal(callEvidence('/deep/'+'c'.repeat(32),edge,data),null)
+  assert.equal(callEvidence(path,{...edge,site:'0x111'},data),null)
+  assert.equal(callEvidence(path,{...edge,instruction_mnemonic:'JMP'},data),null)
+  assert.equal(callEvidence(path,edge,{...data,site:'0x110'}),null)
+  for(const change of [{module:'c'.repeat(64)},{edge:72},{rva:'0x120'},{method:'guess'},
+      {operation:{...operation,id:address+':x'}},{operation:{...operation,address:'0x10'}},
+      {instruction:{...instruction,bytes:''}},{instruction:{...instruction,address:'0x110'}},
+      {operation:{...operation,opcode:'BRANCH'}},{partial:false}]){
+    assert.equal(callEvidence(path,edge,{site:address,pcode:{...pcode,...change}}),null)
+  }
+  const profile={...pcode,method:'profile',partial:false}
+  assert.equal(callEvidence(path,edge,{site:address,pcode:profile}),profile)
+})
 const point=(id,code,address)=>({operation:id,address,opcode:code,block:'1',lines:[]})
 const observed=item=>({version:1,enabled:true,partial:false,reasons:[],items:[item]})
 const context=detail=>({detail,ops:new Map(detail.body.high_operations.map(op=>[op.id,op]))})

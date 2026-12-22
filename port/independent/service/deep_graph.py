@@ -203,6 +203,8 @@ def compare_call(db, pid, edge):
     base = json.loads(image["metadata"])["imagebase"]
     site = hex(int(base, 16) + int(row["site"], 16))
     evidence = _site_evidence(left, site)
+    if evidence:
+        evidence.update(project=pid, module=src["module"], rva=src["rva"], edge=edge)
     proof = {"site": site, "pcode": evidence} if evidence else {}
     right = body(db, pid, dst["module"], dst["rva"])
     if not right:

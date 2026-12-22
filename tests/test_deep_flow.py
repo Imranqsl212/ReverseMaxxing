@@ -136,6 +136,8 @@ class SavedFlow(unittest.TestCase):
         self.assertEqual(state["pcode"]["method"],"address")
         self.assertEqual(state["pcode"]["operation"],op)
         self.assertEqual(state["pcode"]["instruction"]["bytes"],"ff d0")
+        self.assertEqual([state["pcode"][key] for key in ("project","module","rva","edge")],
+                         [pid,mid,"0x0",eid])
         self.assertEqual(state["site"],"0x400000")
         self.assertEqual(self.read(graph.single,pid,eid)["transfer"],"call")
 
