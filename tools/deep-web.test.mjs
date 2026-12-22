@@ -924,6 +924,27 @@ test('Shared bytes at the same RVA do not establish the identity of two builds',
   assert.equal(check({...pair,support:id},id),false)
 })
 
+test('A call warning belongs to the same entry on a verified page and exposes a bounded review',async()=>{
+  const {comparisonPage}=await import('../port/independent/web/deep-model.js')
+  const path='/deep/'+id,other='b'.repeat(32)
+  const before={module:moduleA,rva:'0x10',address:'0x1010',name:'draw'}
+  const hint={scope:'single-call-thunk',site:'0x14',rva:'0x80',local_status:'stable'}
+  const row={before,after:{...before},status:'review',provider_hint:hint}
+  const page={items:[row],projects:{current:id,other,support:null},provider_check:{checked:1,flagged:1,limit:null}}
+  const check=data=>comparisonPage(data,{path,other})
+  assert.equal(check(page),true)
+  assert.equal(check({items:[],projects:page.projects}),true)
+  for(const edit of [p=>p.items[0].status='stable',p=>p.items[0].after.module=moduleB,
+    p=>p.items[0].provider_hint.site='0x8',p=>p.items[0].provider_hint.scope='unknown',
+    p=>p.provider_check.checked=2,p=>p.provider_check.limit='other',p=>p.provider_check.flagged=0,
+    p=>p.projects.other=id,p=>delete p.provider_check,p=>delete p.items[0].provider_hint]){
+    const item=structuredClone(page)
+    edit(item)
+    assert.equal(check(item),false)
+  }
+  assert.equal(check({...page,provider_check:{...page.provider_check,limit:'time'}}),true)
+})
+
 test('Build comparisons preserve uncertain diagnostics and refuse a stale counterpart',async()=>{
   const {comparisonText,matchingPair}=await import('../port/independent/web/deep.js')
   const before={module:moduleA,rva:'0x190'},after={module:moduleB,rva:'0x280'}

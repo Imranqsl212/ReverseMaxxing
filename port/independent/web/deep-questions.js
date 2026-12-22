@@ -3,6 +3,8 @@
 // Reopening it asks the local project for evidence at its current revision.
 import {targetOf,sameTarget,queryURL,canonicalRva,post,symbolNames,siteAddress,loaderImport,focusIndex} from './deep-model.js'
 import {createLabels} from './deep-labels.js'
+import {createCallContext} from './deep-call-context.js'
+import {createCallChecks} from './deep-call-checks.js'
 
 const kinds=['path','return','rounding','field']
 const titles={
@@ -196,11 +198,13 @@ export function questionTarget(row,anchors=[]){
 }
 
 export function createQuestions(React,{api,t,button,tag,number,label,status,Failure,busy,useRead,Reference,Edge,unsaved,notify,
-    factLabel=label,previewText=text=>text,ImportDetails}){
+    factLabel=label,previewText=text=>text,ImportDetails,renderSave}){
   const {createElement:h,Fragment,useEffect,useLayoutEffect,useRef,useState}=React
   const title=kind=>Object.hasOwn(titles,kind)?t(...titles[kind]):label(kind)
   const role=kind=>Object.hasOwn(roles,kind)?t(...roles[kind]):label(kind)
   const prose=(key,text)=>t(text,questionText(key,text))
+  const CallContext=createCallContext(React,{api,t,button,tag,number})
+  const {Save,Checks,Reopen}=createCallChecks(React,{api,t,button,tag,Failure,busy,unsaved,notify,useRead,CallContext,callRows})
   const Labels=createLabels(React,{api,t,button,tag,number,Modes})
   const scopeFor=view=>view.module?{id:view.module,name:view.moduleName}:
     view.selected?{id:view.selected.module}:view.catalog
@@ -238,7 +242,8 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
     const {data,error,loading,retry}=useRead(queryURL(path+'/questions',{cursor:trail.at(-1),limit:10}),{revision})
     return h('div',{className:'dpa-saved-questions'},
       loading&&busy(),h(Failure,{error,retry}),
-      data&&!data.items.length&&h('p',{className:'dpa-dim'},t('No questions saved for this build.','Для этой сборки сохранённых вопросов нет.')),
+      data&&!data.items.length&&h('p',{className:'dpa-dim'},t('No function questions saved for this build.',
+        'Для этой сборки нет сохранённых вопросов о функциях.')),
       ...data?.items.map(item=>{
         const {request}=questionInput(questionDraft(item.request))
         const refs=[...(item.anchors||[]),...anchors]
@@ -375,7 +380,7 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
         h('button',tag('ask',{type:'submit',className:'primary',disabled:saving||!request}),t('Check evidence','Проверить по коду'))))
   }
 
-  function CallRow({row,index,active,focus,jump,capture,catalog,visit}){
+  function CallRow({row,index,active,focus,jump,capture,catalog,visit,path,context,onSave}){
     const {module,module_name,site,source,info}=row
     const {library,symbol,version,provider,indexed}=info
     const caller=()=>catalog({id:module,name:module_name},source,site,capture())
@@ -395,6 +400,7 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
           provider&&button(indexed?t('Open provider','Открыть поставщика'):t('View export','Показать экспорт'),
             supplier,tag('api-provider',{tabIndex:location,'data-module':provider.module,'data-rva':provider.rva,
               'data-indexed':indexed,title:library+' · RVA '+provider.rva})))),
+      h(CallContext,{path,row,active,activate:focus,context,capture,catalog,renderSave:onSave}),
       h('details',tag('api-evidence'),
         h('summary',{tabIndex:location},t('Instruction and import','Инструкция и импорт'),' · PLT ',info.thunk),
         h('p',null,row.origin,' · ',t('Address','Адрес'),' ',row.address,' · RVA ',row.site),
@@ -404,7 +410,7 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
         h(ImportDetails,{info})))
   }
 
-  function ApiCalls({lookup,path,view,working,go,catalog,visit}){
+  function ApiCalls({lookup,path,view,working,go,catalog,visit,onSave}){
     const {scope,query,trail}=lookup
     const [draft,type]=useState(query)
     const [focus,aim]=useState(lookup.focus)
@@ -518,7 +524,7 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
                 button(t('Previous','Назад'),previous,tag('api-previous',{disabled:!trail.length})),
                 h('span',null,number(data.start),'–',number(end),' / ',number(data.total)),
                 button(t('Next','Далее'),next,tag('api-next',{disabled:!hasNext})))),
-            h('ol',{ref:list},...rows.map((row,i)=>h(CallRow,{key:row.key,row,index:i,active:i===current,
+            h('ol',{ref:list},...rows.map((row,i)=>h(CallRow,{key:row.key,row,index:i,active:i===current,path,onSave,context:lookup.context,
               focus:()=>aim(row.key),jump,catalog,visit,capture:()=>({question:{lookup:callPage(lookup,data,'focus',row.key)}})}))))))
   }
 
@@ -533,6 +539,7 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
     const [open,expand]=useState(false)
     const [saved,update]=useState({})
     const [library,bump]=useState(0)
+    const onSave=renderSave||(({request,data})=>h(Save,{key:data.token,path,request,data,changed:()=>bump(n=>n+1)}))
     const answer=useAnswer(path,request,revision)
     const anchors=[...(answer.data?.anchors||[]),...(answer.data?.alternatives||[]),...(session?.anchors||[])]
     useEffect(()=>{mounted.current=true;return ()=>{mounted.current=false}},[])
@@ -575,13 +582,17 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
       h('div',{className:'dpa-head'},
         h('h2',null,t('Explore an operation','Разобрать действие')),
         button(t('Saved questions','Сохранённые вопросы'),()=>expand(!open),tag('saved-questions',{'aria-expanded':open}))),
-      open&&h(Saved,{path,revision:revision+':'+library,choose,anchors}),
+      open&&h(Fragment,null,
+        h(Checks,{key:path,path,revision:revision+':'+library,open:id=>{expand(false);go({question:{check:id}})}}),
+        h(Saved,{path,revision:revision+':'+library,choose,anchors})),
+      session?.check?h(Reopen,{key:path+':'+session.check,path,id:session.check,returned:lookup?.context,
+        catalog,renderSave:onSave,leave:()=>go({question:{lookup:callLookup('')}})}):
       session?.labels?h(Labels,{key:path+':'+(scopeFor(view)?.id||''),path,scopeOption:scopeFor(view),modules,catalog,
         select:kind=>{
           if(kind==='api')go({question:{lookup:callLookup('')}})
           else if(kind!=='labels')go({question:{draft:{kind}}})
         }}):
-      lookup?h(ApiCalls,{lookup,path,go,visit,catalog,working,view}):h(Fragment,null,
+      lookup?h(ApiCalls,{lookup,path,go,visit,catalog,working,view,onSave}):h(Fragment,null,
       !answer.data&&h('p',{className:'dpa-dim'},t('Search the local index and inspect the available evidence. A saved question stays in this project and runs again when reopened.',
         'Поиск работает по локальному индексу. Сохранённый вопрос останется в этом проекте. При повторном открытии Studio проверит его заново.')),
       h(Form,{draft,setDraft,current:view.selected,execute:choose,input,saving:!!active.saving,anchors,

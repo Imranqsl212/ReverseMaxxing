@@ -49,6 +49,7 @@ REQUIRED = {
             "playground-lab.js", "playground-lab.css", "review.js", "reading.js",
             "flow.js", "type-hints.js", "extensions.js", "extensions.css", "release-diff.js", "review-model.js", "review-panel.js", "build-review.js",
             "deep.js", "deep-inspector.js", "deep-model.js", "deep-questions.js", "deep-labels.js", "deep-classes.js", "deep.css",
+            "deep-call-context.js", "deep-call-checks.js",
             "deep-references.js", "deep-calculations.js", "deep-switches.js", "deep-fragment.js", "deep-operations.js",
             "deep-arguments.js",
             "deep-place.js", "deep-declarations.js", "deep-frame-route.js",

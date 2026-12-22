@@ -2,7 +2,7 @@
 import {prepareFiles,removeAddition,importDeep,queryURL,projectURL,post,firstView,openingView,autoStarts,startQueryError,readStarts,timeline,verifyReport,
   selections,targetOf,sameTarget,focusIndex,adjacentPage,catalogNavigation,recentViews,canonicalRva,catalogURL,catalogCoverage,previewDetails,
   workspaceMove,indexEntry,indexEntryAt,indexCommand,revisionChoices,rebuildStored,
-  loaderImport,routeNodes,validRangePage,symbolNames,comparisonProjects,bindingEvidence,roleEvidence} from './deep-model.js'
+  loaderImport,routeNodes,validRangePage,symbolNames,comparisonProjects,comparisonPage,bindingEvidence,roleEvidence} from './deep-model.js'
 import {createInspector} from './deep-inspector.js'
 import {createQuestions,callLookup} from './deep-questions.js'
 import {labelMatches} from './deep-labels.js'
@@ -178,6 +178,8 @@ const comparisonMessages={
   'Bindings are still pending.':'Связи ещё проверяются.',
   'Only this function and its direct import bindings were checked.':
     'Проверены только эта функция и её прямые связи с импортом.',
+  'One recorded call through an import thunk was checked. Runtime effects are unknown.':
+    'Проверен один вызов через переходник импорта. Результат выполнения неизвестен.',
   'A recorded call leads to different provider locations in these builds.':
     'У записанного вызова разные цели в этих сборках.',
   'Open both destinations and compare the same inputs at the recorded call site.':
@@ -1616,7 +1618,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
   function Compare({view,path,go,visit,otherProjects,openOther,revision}){
     const {comparison:other,comparisonPage:page={},support='',match}=view
     const {data,loading,error,retry}=useRead(other&&queryURL(path+'/compare',{other,cursor:page.cursor,limit:30}),{revision})
-    const valid=other&&data&&comparisonProjects(data,{path,other})
+    const valid=other&&data&&comparisonPage(data,{path,other})
     return h('section',{className:'dpa-compare'},
       h('h2',null,t('Compare two builds','Сравнение двух сборок')),
       h('p',{className:'dpa-dim'},t('The current project is on the left. Open the matching evidence to check call paths before carrying a finding over to another build.',
@@ -1636,6 +1638,12 @@ export function createDeep(React,{api,download,notify,uiText:t}){
       valid&&h(Fragment,null,
         h('div',{className:'dpa-head'},h('h3',null,t('Function matches','Соответствия функций')),
           button(t('Refresh','Обновить'),retry)),
+        data.provider_check&&h('p',tag('provider-check',{className:'dpa-dim','data-checked':data.provider_check.checked,
+          'data-flagged':data.provider_check.flagged,'data-limit':data.provider_check.limit||''}),
+          t('Entries checked for a change of provider','Проверено функций на смену поставщика'),' ',
+          number(data.provider_check.checked),'. ',t('Review','Перепроверить'),' ',number(data.provider_check.flagged),'. ',
+          data.provider_check.limit&&t('The check stopped early. Open individual pairs to verify the remaining calls.',
+            'Проверка ограничена. Откройте отдельные пары, чтобы сверить оставшиеся вызовы.')),
         !data.items.length&&h('p',null,t('No matches in the available indexes.','В доступных индексах совпадений нет.')),
         ...data.items.map((item,i)=>{
           const {before,after,status:state,evidence,evidence_keys,conflicts,alternatives,truncated,limits,limit_keys}=item
@@ -1651,8 +1659,13 @@ export function createDeep(React,{api,download,notify,uiText:t}){
               after?h(Reference,{row:after,visit:row=>openOther(other,row),action:'after'}):
                 h('span',{className:'dpa-warn'},t('No unique match','Нет однозначного соответствия'))),
             !sameTarget(match,before)&&h(Fragment,null,
+              item.provider_hint&&h('p',tag('provider-change',{className:'dpa-warn',
+                'data-site':item.provider_hint.site,'data-thunk':item.provider_hint.rva}),
+                h('strong',null,t('Call destination changed','Цель вызова изменилась')),' · RVA ',
+                item.provider_hint.site,' → ',t('import thunk','переходник импорта'),' ',item.provider_hint.rva,
+                '. ',t('Open the evidence to inspect both targets.','Откройте основания, чтобы сверить обе цели.')),
               !!evidence?.length&&h('p',null,reasons(evidence,evidence_keys)),
-              !!conflicts?.length&&h('p',{className:'dpa-warn'},reasons(conflicts)),
+              !item.provider_hint&&!!conflicts?.length&&h('p',{className:'dpa-warn'},reasons(conflicts)),
               after&&sameTarget(before,after)&&['stable','review'].includes(state)?
                 h('small',tag('dependency-scope'),limits?.length?reasons(limits,limit_keys):
                   t('Only this function and its direct import bindings were checked.',

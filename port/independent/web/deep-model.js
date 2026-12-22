@@ -706,6 +706,21 @@ export function comparisonProjects(data,{path,other,support}){
     (extra===null||(projectId(extra)&&extra!==pair.current&&extra!==other))
 }
 
+export function comparisonPage(data,query){
+  if(!comparisonProjects(data,query)||!Array.isArray(data.items)||data.items.length>200)return false
+  const hinted=data.items.filter(row=>Object.hasOwn(row||{},'provider_hint'))
+  const info=data.provider_check
+  if(!info)return !hinted.length
+  if(!Number.isInteger(info.checked)||info.checked<hinted.length||info.checked>data.items.length||
+      info.flagged!==hinted.length||![null,'time','thunks','modules'].includes(info.limit))return false
+  const exact=value=>rva(value)&&canonicalRva(value)===value
+  return hinted.every(({before,after,status,provider_hint:h})=>status==='review'&&
+    h?.scope==='single-call-thunk'&&h.local_status==='stable'&&!!targetOf(before)&&
+    sameTarget(before,after)&&before.name===after.name&&before.address===after.address&&
+    [before.address,before.rva,h.site,h.rva].every(exact)&&
+    ![before.address,before.rva,h.site,h.rva].some(x=>x.startsWith('-'))&&BigInt(h.site)>=BigInt(before.rva))
+}
+
 // A provider comparison applies only to one shared entry in two selected
 // projects. The server checks ownership in its database snapshot. Validate
 // the returned scope, identities and route before exposing any navigation.
