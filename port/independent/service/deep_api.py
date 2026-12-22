@@ -44,6 +44,12 @@ class ForgetPlace(Model):
     expected: ProjectID
 
 
+class DeclarationStep(Model):
+    module: ModuleID | None = None
+    limit: int = Field(default=32, ge=1, le=64, strict=True)
+    enabled: bool = Field(default=True, strict=True)
+
+
 class LabelCheck(Location):
     label: str = Field(min_length=1, max_length=96)
 
@@ -107,6 +113,7 @@ class Service:
         self.engine_id = engine_id
         self._init = threading.Lock()
         self._verifying = asyncio.Lock()
+        self._declaring = asyncio.Lock()
         self._runner = None
 
     def local(self):
@@ -196,6 +203,38 @@ class Service:
         def functions(pid: ProjectID, module: ModuleID | None = None, q: str = "", status: str = "", group: str = "",
                       cursor: str | None = None, limit: PageSize = 60, start: RowNumber = 1):
             return read(deep_views.functions, pid, module, q, status, group, cursor, limit, start)
+
+        @api.get("/deep/{pid}/declarations")
+        def declarations(pid: ProjectID, response: Response, module: ModuleID | None = None,
+                         kind: Literal["functions", "types", "uses", "fields"] = "functions",
+                         q: Annotated[str, Field(max_length=128)] = "", type_key: ModuleID | None = None,
+                         cursor: str | None = None, limit: Annotated[int, Field(ge=1, le=100)] = 40,
+                         enabled: bool = True):
+            from . import deep_declarations
+            response.headers["Cache-Control"] = "no-store"
+            return read(deep_declarations.page, pid, kind, module, q, type_key, cursor, limit, enabled=enabled)
+
+        @api.post("/deep/{pid}/declarations")
+        async def declare_step(pid: ProjectID, step: DeclarationStep, request: Request, response: Response):
+            from . import deep_declarations
+            response.headers["Cache-Control"] = "no-store"
+            async with self._declaring:
+                if await request.is_disconnected():
+                    raise HTTPException(409, "Index request stopped.")
+                cancelled = threading.Event()
+                job = asyncio.create_task(asyncio.to_thread(
+                    deep_declarations.advance, self.local().store, pid, step.module,
+                    limit=step.limit, enabled=step.enabled, cancelled=cancelled.is_set))
+                try:
+                    while not job.done():
+                        await asyncio.wait([job], timeout=.075)
+                        if not job.done() and await request.is_disconnected():
+                            cancelled.set()
+                    return job.result()
+                finally:
+                    cancelled.set()
+                    if not job.done():
+                        await asyncio.gather(job, return_exceptions=True)
 
         @api.get("/deep/{pid}/missing")
         def missing(pid: ProjectID, module: ModuleID, cursor: str | None = None,

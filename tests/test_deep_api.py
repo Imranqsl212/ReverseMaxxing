@@ -148,6 +148,73 @@ class API(unittest.IsolatedAsyncioTestCase):
         modules = (await self.call(changed + "/modules"))["items"]
         self.assertNotIn(old, [x["id"] for x in modules])
         self.assertEqual((await self.call(first))["memory"], "compact")
+
+    async def test_declaration_index_is_explicit_resumable_and_scoped_to_the_source(self):
+        original = self.backend.deep
+
+        async def describe(path, digest, action, **kwargs):
+            answer = await original(path, digest, action, **kwargs)
+            if action == "bodies":
+                for item in answer["items"]:
+                    item.update(address=hex(0x400000+int(item["rva"],16)), type_info={
+                        "partial":False, "types":[dict(kind="scalar", size=4, name="Pixel", signed=False)],
+                        "variables":[dict(role="return", name="", ref=0, source="inferred")]})
+            return answer
+
+        self.backend.deep = describe
+        pid = await self.submit()
+        before = await self.finish(pid)
+        jobs = await self.call(pid + "/jobs")
+        report = await self.call(pid + "/report")
+        calls = list(self.backend.calls)
+        path = pid + "/declarations"
+        initial = await self.call(path)
+        self.assertEqual((initial["progress"]["available"], initial["progress"]["indexed"]), (4,0))
+        self.assertEqual(initial["items"], [])
+        disabled = await self.post(path, json=dict(enabled=False))
+        self.assertEqual(disabled["status"], "disabled")
+        first = await self.post(path, json=dict(limit=1))
+        self.assertEqual((first["progress"]["indexed"], first["progress"]["remaining"]), (1,3))
+        await self.api.deep.close()
+        self.assertEqual((await self.call(path))["progress"], first["progress"])
+        for _ in range(3):
+            next_step = await self.post(path, json=dict(limit=1))
+        self.assertEqual(next_step["status"], "caught-up")
+        self.assertTrue(next_step["progress"]["complete"])
+        self.assertEqual((await self.post(path,json={}))["written"],0)
+        response = await self.client.get(str(self.client.base_url).rstrip("/")+path,
+                                         params=dict(kind="types", q="Pixel", limit=1))
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("no-store", response.headers["cache-control"])
+        page = response.json()
+        self.assertIsNotNone(page["next"])
+        type_key = page["items"][0]["type_key"]
+        second = await self.call(path, params=dict(kind="types",q="Pixel",limit=1,cursor=page["next"]))
+        self.assertNotEqual(type_key, second["items"][0]["type_key"])
+        self.assertEqual(page["snapshot"], second["snapshot"])
+        matches = await self.call(path, params=dict(kind="uses",type_key=type_key))
+        self.assertEqual([r["role"] for r in matches["items"]], ["return","return"])
+        self.assertEqual({r["ref"]["module"] for r in matches["items"]},
+                         {page["items"][0]["ref"]["module"]})
+        self.assertNotIn("/* sample */", str(matches))
+        self.assertEqual(len((await self.call(path,params=dict(kind="functions",q="save")))["items"]),2)
+        self.assertEqual(await self.call(pid),before)
+        self.assertEqual(await self.call(pid + "/report"),report)
+        self.assertEqual(await self.call(pid + "/jobs"),jobs)
+        self.assertEqual(calls,self.backend.calls)
+        self.assertEqual((await self.call(path,params=dict(enabled="false")))["items"],[])
+
+    async def test_declarations_reject_bad_filters_and_unrelated_modules(self):
+        pid = await self.submit()
+        await self.finish(pid)
+        path = pid + "/declarations"
+        for data in (dict(limit=65),dict(limit=0),dict(limit=True),dict(enabled="yes"),dict(extra="x")):
+            await self.post(path, json=data, code=422)
+        for params in (dict(limit=101),dict(kind="source"),dict(q="a"*129),dict(type_key="abc")):
+            await self.call(path,params=params,code=422)
+        await self.call(path,params=dict(module="a"*64),code=404)
+        await self.post(path,json=dict(module="a"*64),code=404)
+        self.assertEqual((await self.call(path))["progress"]["indexed"],0)
         for invalid in ["--memory", "medium", 900, ["compact"], None]:
             await self.post("", json=dict(name="Demo", files=[dict(path="a", size=3)], memory=invalid), code=422)
 
