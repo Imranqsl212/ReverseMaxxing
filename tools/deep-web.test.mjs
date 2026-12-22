@@ -4,7 +4,8 @@ import assert from 'node:assert/strict'
 import {prepareFiles,manifest,importDeep,queryURL,projectURL,siteAddress,codeIndex,locate,markedText,
   firstView,timeline,move,selections,noteDraft,verifyReport,focusIndex,recentViews,
   canonicalRva,catalogURL,catalogCoverage,previewDetails,loaderImport,routeNodes,validRangePage,symbolNames} from '../port/independent/web/deep-model.js'
-import {questionDraft,questionInput,questionSave,validAnswer,questionText} from '../port/independent/web/deep-questions.js'
+import {questionDraft,questionInput,questionSave,validAnswer,questionText,
+  callLookup,callURL,callRows,callPage} from '../port/independent/web/deep-questions.js'
 
 const id='a'.repeat(32),moduleA='1'.repeat(64),moduleB='2'.repeat(64)
 const target={module:moduleA,rva:'0x1ff'}
@@ -685,4 +686,57 @@ test('A newer note observed during a slow write survives an older acknowledgemen
     assert.equal(note.get().revision,6)
     assert.equal(note.get().status,'saved')
   }
+})
+
+test('API search snapshots stay local, scoped and recoverable from navigation history',()=>{
+  const path=projectURL(id),scope={id:moduleA,name:'Image.dylib'}
+  const initial=callLookup('  width..β + size  ',scope)
+  assert.equal(callURL(path,initial),path+'/api-calls?q=width%2E%2E%CE%B2+%2B+size&module='+moduleA+'&limit=24')
+  assert.equal(callURL(path,callLookup('')),path+'/api-calls?limit=24')
+  assert.equal(callURL(path,callLookup('𝓦'.repeat(257))),null)
+  assert.equal(callURL(path,callLookup('left\tother')),null)
+  assert.equal(callURL(path,callLookup('',{id:'bad'})),null)
+  const page={start_cursor:'first+/=',next:'next+/='}
+  const focused=callPage(initial,page,'focus','idA')
+  assert.equal(focused.focus,'idA')
+  assert.match(callURL(path,focused),/cursor=first%2B%2F%3D/)
+  const next=callPage(focused,page,'next')
+  assert.match(callURL(path,next),/cursor=next%2B%2F%3D/)
+  assert.equal(next.focus,'')
+  const back=callPage(next,{next:null},'previous')
+  assert.equal(callURL(path,back),callURL(path,focused))
+  assert.equal(back.focus,'idA')
+  assert.equal(callPage(next,{next:null},'next'),next)
+  const history=timeline({...firstView(),panel:'questions',question:{lookup:focused}})
+  const follow=move(history,{change:{panel:'catalog',catalogSite:'0x2345'}})
+  assert.equal(move(follow,{mode:'back'}).current.question.lookup.focus,'idA')
+  assert.deepEqual(initial,callLookup('width..β + size',scope))
+})
+
+test('API call rows keep exact module, caller and site identities with uncertain exports disabled',()=>{
+  const site={module:moduleA,module_name:'editor.so',source:'0x1340',site:'0x134e',
+    address:'0x200000000000134e',text:'call 0x1370',bytes:'e8 1d 00 00 00',origin:'Static listing',
+    import:{symbol:'paint_width',library:'paint.so',version:'COLOR_1',origin:'ELF',status:'linked',
+      thunk:'0x1370',slot:'0x3498',target_mid:moduleB,target_rva:'0x12f0'},target_known:false}
+  const page={items:[site],next:null,total:1,start:1,status:'indexed',partial:true,
+    processed:2,modules:2,reason:'',limits:[]}
+  const prior=structuredClone(page)
+  const [row]=callRows(page)
+  assert.equal(row.site,site.site)
+  assert.equal(row.address,site.address)
+  assert.deepEqual(row.info.provider,{module:moduleB,rva:'0x12f0'})
+  assert.equal(row.info.indexed,false)
+  assert.deepEqual(page,prior)
+  const weak={...site,target_known:true,import:{...site.import,status:'possible',version:''}}
+  const [possible]=callRows({...page,items:[weak]})
+  assert.equal(possible.info.status,'possible')
+  assert.equal(possible.info.provider,null)
+  assert.equal(possible.info.indexed,false)
+  assert.throws(()=>callRows(page,{id:moduleB}),tagged('identity'))
+  assert.throws(()=>callRows({...page,items:[site,site],total:2}),tagged('receipt'))
+  assert.throws(()=>callRows({...page,partial:false}),tagged('receipt'))
+  for(const invalid of [{address:0x134e},{source:'unknown'},{site:'0x133f'},{import:null},{module:'x'}]){
+    assert.throws(()=>callRows({...page,items:[{...site,...invalid}]}),tagged('receipt'))
+  }
+  assert.deepEqual(callRows({...page,items:[],status:'pending',total:0}),[])
 })

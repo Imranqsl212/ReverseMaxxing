@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
 // A saved question contains the user's selection, never a cached assertion.
 // Reopening it asks the local project for evidence at its current revision.
-import {targetOf,sameTarget,queryURL,canonicalRva,post,symbolNames,siteAddress} from './deep-model.js'
+import {targetOf,sameTarget,queryURL,canonicalRva,post,symbolNames,siteAddress,loaderImport,focusIndex} from './deep-model.js'
 
 const kinds=['path','return','rounding','field']
 const titles={
   path:['Call path','Путь вызовов'],return:['Result','Результат'],
-  rounding:['Rounding','Округление'],field:['Fields','Поля']
+  rounding:['Rounding','Округление'],field:['Fields','Поля'],api:['API calls','Вызовы API']
 }
 const prompts={
   path:['Which calls connect two functions?','Какие вызовы связывают две функции?'],
@@ -135,11 +135,59 @@ export function questionSave(request,answer){
 }
 
 const malformed=()=>Object.assign(Error('Invalid local answer'),{deepProblem:'receipt'})
+const callLimit=24
+export function callLookup(query,scope=null){
+  return {query:query.trim(),scope,trail:[],cursor:'',focus:''}
+}
+
+export function callURL(path,{query,scope,cursor}){
+  if(Array.from(query).length>256||/[\x00-\x1f]/.test(query)||
+      (scope&&!targetOf({module:scope.id,rva:'0x0'})))return null
+  return queryURL(path+'/api-calls',{q:query,module:scope?.id,cursor,limit:callLimit})
+}
+
+// A page stores navigation keys only. Capture the first page's own cursor
+// before leaving, since more modules can be committed during an inspection.
+export function callPage(lookup,data,action,focus=''){
+  const {trail}=lookup
+  const cursor=data.start_cursor||lookup.cursor
+  if(action==='focus')return {...lookup,cursor,focus}
+  if(action==='next'&&data.next)return {...lookup,cursor:data.next,focus:'',
+    trail:[...trail.slice(-99),{cursor,focus:focus||lookup.focus}]}
+  if(action==='previous'&&trail.length)return {...lookup,...trail.at(-1),trail:trail.slice(0,-1)}
+  return lookup
+}
+
+export function callRows(page,scope=null){
+  if(!Array.isArray(page?.items)||page.items.length>callLimit||page.partial!==true||
+    !['pending','indexed','partial','unavailable'].includes(page.status)||
+    ![page.total,page.start,page.processed,page.modules].every(n=>Number.isSafeInteger(n)&&n>=0)||
+    page.processed>page.modules||page.total<page.items.length||
+    (page.items.length&&(page.start<1||page.start+page.items.length-1>page.total))||
+    ![page.next,page.start_cursor].every(value=>value==null||typeof value==='string')||
+    !Array.isArray(page.limits)||!page.limits.every(text=>typeof text==='string'))throw malformed()
+  const seen=new Set()
+  return page.items.map(row=>{
+    const info=loaderImport({kind:'import',target:null,import:row?.import})
+    const start=siteAddress({rva:row?.site,address:row?.address},row?.source)
+    if(!info||!targetOf({module:row?.module,rva:row?.source})||!start||row.address.startsWith('-')||BigInt(start)>BigInt(row.address)||
+      ![row.module_name,row.text,row.bytes,row.origin].every(text=>typeof text==='string'))throw malformed()
+    if(scope&&scope.id!==row.module)throw Object.assign(Error(),{deepProblem:'identity'})
+    const key=row.module+':'+canonicalRva(row.source)+':'+canonicalRva(row.site)
+    if(seen.has(key))throw malformed()
+    seen.add(key)
+    const indexed=row.import.target_known??row.target_known
+    if(typeof indexed==='boolean')info.indexed=!!info.provider&&indexed
+    return {...row,key,info}
+  })
+}
+
 const caption=row=>symbolNames(row).display
 const key=row=>row.module+':'+row.rva
 
-export function createQuestions(React,{api,t,button,tag,number,label,status,Failure,busy,useRead,Reference,Edge,unsaved,notify,factLabel=label}){
-  const {createElement:h,Fragment,useEffect,useRef,useState}=React
+export function createQuestions(React,{api,t,button,tag,number,label,status,Failure,busy,useRead,Reference,Edge,unsaved,notify,
+    factLabel=label,previewText=text=>text,ImportDetails}){
+  const {createElement:h,Fragment,useEffect,useLayoutEffect,useRef,useState}=React
   const title=kind=>Object.hasOwn(titles,kind)?t(...titles[kind]):label(kind)
   const role=kind=>Object.hasOwn(roles,kind)?t(...roles[kind]):label(kind)
   const prose=(key,text)=>t(text,questionText(key,text))
@@ -266,7 +314,13 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
         'Связи описывают записанный код. Поведение при запуске нужно проверить отдельно.')))
   }
 
-  function Form({draft,setDraft,current,execute,input,saving}){
+  function Modes({kind,select}){
+    return h('div',{className:'dpa-tabs',role:'group','aria-label':t('Question type','Тип вопроса')},
+      ...[...kinds,'api'].map(key=>button(title(key),()=>select(key),
+        tag('ask-'+key,{key,'aria-pressed':kind===key}))))
+  }
+
+  function Form({draft,setDraft,current,execute,input,saving,browse}){
     const {problem,request}=questionInput(draft)
     const change=patch=>setDraft({...draft,...patch})
     const choice=location=>{
@@ -282,9 +336,7 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
       e.preventDefault()
       if(request&&!saving)execute(request)
     }},
-      h('div',{className:'dpa-tabs',role:'group','aria-label':t('Question type','Тип вопроса')},
-        ...kinds.map(kind=>button(title(kind),()=>change({kind}),
-          tag('ask-'+kind,{key,'aria-pressed':draft.kind===kind})))),
+      h(Modes,{kind:draft.kind,select:kind=>kind==='api'?browse(draft.query):change({kind})}),
       h('label',null,t(...prompts[draft.kind]),
         h('input',tag('question-query',{type:'search',ref:input,maxLength:500,spellCheck:false,
           placeholder:draft.start?t('Optional label for this question','Подпись для вопроса, если нужна'):
@@ -306,18 +358,162 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
         h('button',tag('ask',{type:'submit',className:'primary',disabled:saving||!request}),t('Check evidence','Проверить по коду'))))
   }
 
-  return function Questions({view,path,go,visit,revision}){
+  function CallRow({row,index,active,focus,jump,capture,catalog,visit}){
+    const {module,module_name,site,source,info}=row
+    const {library,symbol,version,provider,indexed}=info
+    const caller=()=>catalog({id:module,name:module_name},source,site,capture())
+    const supplier=()=>indexed?visit(provider,null,null,capture()):
+      catalog({id:provider.module,name:library},provider.rva,null,capture())
+    const location=active?0:-1
+    return h('li',tag('api-call',{className:'dpa-api-call','data-module':module,'data-rva':source,'data-site':site,
+      'data-symbol':symbol,'data-library':library,'data-version':version,'data-status':info.status,
+      onFocus:focus,onKeyDown:e=>jump(e,index)}),
+      h('div',{className:'dpa-api-line'},
+        button(h(Fragment,null,
+          h('span',null,h('code',null,symbol),version&&h('small',null,version),library&&h('span',null,library)),
+          h('small',null,module_name,' · RVA ',source,' → ',t('Call','Вызов'),' ',site)),
+          caller,tag('api-site',{className:'dpa-api-site',tabIndex:location,
+            title:t('Show the call instruction','Показать инструкцию вызова')})),
+        h('div',{className:'dpa-actions'},status(info.status),
+          provider&&button(indexed?t('Open provider','Открыть поставщика'):t('View export','Показать экспорт'),
+            supplier,tag('api-provider',{tabIndex:location,'data-module':provider.module,'data-rva':provider.rva,
+              'data-indexed':indexed,title:library+' · RVA '+provider.rva})))),
+      h('details',tag('api-evidence'),
+        h('summary',{tabIndex:location},t('Instruction and import','Инструкция и импорт'),' · PLT ',info.thunk),
+        h('p',null,row.origin,' · ',t('Address','Адрес'),' ',row.address,' · RVA ',row.site),
+        h('code',null,[row.bytes,row.text].filter(Boolean).join('   ')),
+        h('p',{title:info.reason||null},info.reason?previewText(info.reason):
+          t('Supplier identity needs review.','Поставщика нужно уточнить.')),
+        h(ImportDetails,{info})))
+  }
+
+  function ApiCalls({lookup,path,view,working,go,catalog,visit}){
+    const {scope,query,trail}=lookup
+    const [draft,type]=useState(query)
+    const [focus,aim]=useState(lookup.focus)
+    const list=useRef(),input=useRef(),restore=useRef(lookup.focus)
+    const url=callURL(path,lookup)
+    const scopeOption=scope||(view.module?{id:view.module,name:view.moduleName}:
+      view.selected?{id:view.selected.module}:view.catalog)
+    const {data,error,loading,retry}=useRead(url,{
+      poll:page=>working&&!lookup.cursor&&page.status==='pending'&&!page.items?.length?2200:null
+    })
+    let rows=[],problem=error
+    if(data&&!error){
+      try{rows=callRows(data,scope)}
+      catch(reason){problem=reason}
+    }
+    const position=rows.findIndex(row=>row.key===focus)
+    const current=Math.max(0,position)
+    const hasNext=!!data?.next
+    const onPage=next=>go({question:{lookup:next}})
+    const open=(text,where=scope)=>{
+      const next=callLookup(text,where)
+      if(callURL(path,next)===url)retry()
+      else onPage(next)
+    }
+    const previous=()=>onPage(callPage(lookup,data,'previous'))
+    const next=()=>onPage(callPage(lookup,data,'next',focus))
+    function moveTo(i){
+      list.current?.querySelectorAll('[data-deep=api-site]')[i]?.focus()
+    }
+    function jump(e,i){
+      if(e.shiftKey||e.metaKey||e.ctrlKey||e.altKey)return
+      if(e.key==='ArrowLeft'&&trail.length){e.preventDefault();previous();return}
+      if(e.key==='ArrowRight'&&hasNext){e.preventDefault();next();return}
+      if(e.key==='ArrowUp'&&i===0){e.preventDefault();input.current?.focus();return}
+      const target=focusIndex(e.key,i,rows.length)
+      if(target==null)return
+      e.preventDefault()
+      moveTo(target)
+    }
+    useLayoutEffect(()=>{
+      type(query)
+      aim(lookup.focus)
+      restore.current=lookup.focus||null
+    },[url])
+    useLayoutEffect(()=>{
+      if(!restore.current||!data||problem)return
+      const index=rows.findIndex(row=>row.key===restore.current)
+      restore.current=null
+      if(index>=0)moveTo(index)
+    },[data,url])
+    const invalid=!callURL(path,callLookup(draft,scope))
+    const changed=draft.trim()!==query
+    const end=data?.start+rows.length-1
+    return h(Fragment,null,
+      h('form',{className:'dpa-question-form',role:'search',onSubmit:e=>{
+        e.preventDefault()
+        if(!invalid)open(draft)
+      }},
+        h(Modes,{kind:'api',select:kind=>{
+          if(kind!=='api')go({question:{draft:{kind,query:draft}}})
+        }}),
+        h('p',{className:'dpa-dim'},t('Search imported calls in ELF x86-64 images while the function analysis runs.',
+          'В ELF x86-64 можно искать вызовы импортированных функций ещё до завершения разбора.')),
+        h('div',{className:'dpa-api-query'},
+          h('label',null,t('Imported symbol, version or declared library','Импортируемый символ, версия или заявленная библиотека'),
+            h('input',tag('api-query',{type:'search',maxLength:256,spellCheck:false,ref:input,value:draft,
+              placeholder:t('Leave empty for all recorded sites','Оставьте пустым для всех мест вызова'),
+              'aria-invalid':invalid,onChange:e=>type(e.target.value),onKeyDown:e=>{
+                if(e.key==='ArrowDown'&&!changed&&rows.length){e.preventDefault();moveTo(current)}
+              }}))),
+          h('button',tag('api-submit',{type:'submit',className:'primary',disabled:invalid}),t('Find calls','Найти вызовы'))),
+        invalid&&h('p',{className:'dpa-warn',role:'status'},t('Use up to 256 characters on one line.',
+          'Введите до 256 символов в одной строке.')),
+        h('div',{className:'dpa-head'},
+          h('div',{className:'dpa-actions'},
+            h('small',null,scope?t('Search in','Область поиска'):t('All modules','Все модули'),
+              scope&&' · '+(scope.name||scope.id.slice(0,12))),
+            scopeOption&&button(scope?t('All modules','Все модули'):
+              t('Limit to ','Только ')+(scopeOption.name||scopeOption.id.slice(0,12)),
+              ()=>open(draft,scope?null:scopeOption),tag('api-scope',{className:'dpa-link',disabled:invalid}))),
+          button(t('Refresh from first page','Обновить с первой страницы'),()=>open(query),
+            tag('api-refresh',{className:'dpa-link',disabled:loading||!url})))),
+      loading&&busy(),h(Failure,{error:problem,retry}),
+      data&&!problem&&h('section',tag('api-results',{className:'dpa-api-results','data-status':data.status,
+        'data-partial':data.partial,'data-start':data.start,'data-total':data.total,'data-processed':data.processed}),
+        h('div',{className:'dpa-head'},
+          h('h3',null,t('Call sites','Места вызова'),' · ',number(data.total),query&&' · '+query),
+          h('span',{role:'status'},status(data.status),' · ',t('Modules','Модули'),' ',number(data.processed),' / ',number(data.modules))),
+        h('p',{className:'dpa-warn'},t('Partial static listing. The status of each supplier reflects matching declarations. Execution and runtime loading remain unknown.',
+          'Частичный статический разбор. Статус поставщика отражает совпадение объявлений. Исполнение кода и загрузка библиотек не подтверждены.')),
+        data.reason&&h('p',{title:data.reason},previewText(data.reason)),
+        data.limits.some(reason=>reason!==data.reason)&&h('details',null,
+          h('summary',null,t('Scope and limitations','Область и ограничения')),
+          h('ul',{className:'dpa-dim'},...data.limits.map((reason,i)=>reason!==data.reason&&
+            h('li',{key:i,title:reason},previewText(reason))))),
+        !rows.length?h('p',{role:'status'},data.status==='pending'?
+          t('The local call index is still being built.','Индекс вызовов ещё заполняется.'):
+          data.status==='unavailable'?t('No supported call observations are available for this scope.',
+            'В этой области нет доступных наблюдений для поддерживаемого формата.'):
+            t('No recorded sites match. Unrecognized or indirect calls can remain outside this index.',
+              'Среди записанных вызовов совпадений нет. Нераспознанные или косвенные вызовы могут не попасть в индекс.')):
+          h(Fragment,null,
+            h('div',{className:'dpa-head'},
+              h('small',null,t('↑ ↓ choose a site · Enter opens the instruction','↑ ↓ выбрать место · Enter открыть инструкцию')),
+              (hasNext||trail.length>0)&&h('div',{className:'dpa-actions'},
+                button(t('Previous','Назад'),previous,tag('api-previous',{disabled:!trail.length})),
+                h('span',null,number(data.start),'–',number(end),' / ',number(data.total)),
+                button(t('Next','Далее'),next,tag('api-next',{disabled:!hasNext})))),
+            h('ol',{ref:list},...rows.map((row,i)=>h(CallRow,{key:row.key,row,index:i,active:i===current,
+              focus:()=>aim(row.key),jump,catalog,visit,capture:()=>({question:{lookup:callPage(lookup,data,'focus',row.key)}})}))))))
+  }
+
+  return function Questions({view,path,go,visit,revision,catalog,working}){
     const session=view.question
     const request=session?.request
+    const lookup=session?.lookup
+    const initial=session?.draft||request
     const signature=JSON.stringify(request)
     const input=useRef(null),mounted=useRef(false)
-    const [draft,setDraft]=useState(()=>questionDraft(request))
+    const [draft,setDraft]=useState(()=>questionDraft(initial))
     const [open,expand]=useState(false)
     const [saved,update]=useState({})
     const [library,bump]=useState(0)
     const answer=useAnswer(path,request,revision)
     useEffect(()=>{mounted.current=true;return ()=>{mounted.current=false}},[])
-    useEffect(()=>{setDraft(questionDraft(request))},[signature])
+    useEffect(()=>{setDraft(questionDraft(initial))},[JSON.stringify(initial)])
     const active=saved.signature===signature?saved:{}
     const conflict=active.error?.status===409
     const retry=()=>{
@@ -357,9 +553,11 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
         h('h2',null,t('Explore an operation','Разобрать действие')),
         button(t('Saved questions','Сохранённые вопросы'),()=>expand(!open),tag('saved-questions',{'aria-expanded':open}))),
       open&&h(Saved,{path,revision:revision+':'+library,choose}),
+      lookup?h(ApiCalls,{lookup,path,go,visit,catalog,working,view}):h(Fragment,null,
       h('p',{className:'dpa-dim'},t('Search the local index and inspect the available evidence. A saved question stays in this project and runs again when reopened.',
         'Поиск работает по локальному индексу. Сохранённый вопрос останется в этом проекте. При повторном открытии Studio проверит его заново.')),
-      h(Form,{draft,setDraft,current:view.selected,execute:choose,input,saving:!!active.saving}),
+      h(Form,{draft,setDraft,current:view.selected,execute:choose,input,saving:!!active.saving,
+        browse:query=>go({question:{lookup:callLookup(query)}})}),
       answer.loading&&h('div',{className:'dpa-head'},busy(),
         button(t('Stop','Остановить'),answer.cancel,tag('cancel-question'))),
       answer.cancelled&&h('p',{role:'status'},t('Check stopped.','Проверка остановлена.')),
@@ -368,6 +566,6 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
         'До сохранения данные успели измениться. Сверьте вопрос заново и проверьте новый результат.')):
         h(Failure,{error:active.error,retry:save}),
       answer.data&&h(Answer,{path,session,data:answer.data,pick,visit,save,retry,conflict,
-        saving:!!active.saving,stored:!!(active.id&&active.token===answer.data.token||(session.id&&!session.stale))}))
+        saving:!!active.saving,stored:!!(active.id&&active.token===answer.data.token||(session.id&&!session.stale))})))
   }
 }

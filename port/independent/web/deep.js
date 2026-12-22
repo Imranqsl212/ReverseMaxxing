@@ -3,7 +3,7 @@ import {prepareFiles,importDeep,queryURL,projectURL,post,firstView,timeline,move
   selections,targetOf,sameTarget,focusIndex,recentViews,canonicalRva,catalogURL,catalogCoverage,previewDetails,
   loaderImport,routeNodes,validRangePage,symbolNames} from './deep-model.js'
 import {createInspector} from './deep-inspector.js'
-import {createQuestions} from './deep-questions.js'
+import {createQuestions,callLookup} from './deep-questions.js'
 
 const unsaved=new Set()
 export const pendingDeep=()=>unsaved.size
@@ -58,6 +58,12 @@ const problems={
 // The preview decoder still emits explanatory prose. Keep the original
 // available and pass through a newer diagnostic if there is no translation.
 const previewMessages={
+  'Background indexing is still in progress.':'Фоновая индексация ещё идёт.',
+  'A previous direct-call index did not record imported call sites.':'В предыдущей версии индекса места вызова импорта не сохранялись.',
+  'Some images have no supported ELF x86-64 import table or frame index.':'В части образов нет поддерживаемой таблицы импорта ELF x86-64 или индекса кадров.',
+  'Some declarations or sites were omitted or could not be verified.':'Часть объявлений или мест вызова пропущена либо не подтверждена.',
+  'Only direct calls through verified import stubs in decoded ELF frames are included.':'Учитываются только прямые вызовы через проверенные переходники импорта в разобранных кадрах ELF.',
+  'An export match does not identify the library loaded at runtime.':'Совпадение экспорта не устанавливает, какая библиотека загружена при исполнении.',
   'An import name or ordinal is required.':'Нужно имя импортируемого символа или его порядковый номер.',
   'The requested symbol versions disagree.':'Запрошенные версии символа не совпадают.',
   'The declaration set exceeded the bounded lookup.':'Количество объявлений превысило предел поиска.',
@@ -430,10 +436,12 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         h(RecordedWork,{id:data.id,scope})))
   }
 
-  function Overview({data,scope,explore}){
+  function Overview({data,scope,explore,findCalls}){
     return h('section',{className:'dpa-overview'},
       h('div',{className:'dpa-head'},h('h2',null,t('Analysis coverage','Охват анализа')),
-        button(t('Explore an operation','Разобрать действие'),explore,tag('explore',{className:'dpa-link'}))),
+        h('div',{className:'dpa-actions'},
+          button(t('Find API calls','Найти вызовы API'),()=>findCalls(''),tag('explore-api',{className:'dpa-link'})),
+          button(t('Explore an operation','Разобрать действие'),explore,tag('explore')))),
       h('p',{className:'dpa-dim'},t('Input','На входе'),' · ',size(data.bytes),
         '  /  ',label('files'),' · ',number(data.files),'  /  ',
         t('Modules loaded','Загружено модулей'),' · ',number(data.loaded),' / ',number(data.modules),
@@ -519,7 +527,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         className:'dpa-link',key:i,title:[symbolNames(row).tooltip,row.module_name,row.rva].filter(Boolean).join(' · ')}))||[])
   }
 
-  function Explorer({path,summary,view,go,visit,scope,list,version,catalog,snapshot}){
+  function Explorer({path,summary,view,go,visit,scope,list,version,catalog,snapshot,findCalls}){
     const {table,query,status:filter,module,cursor,start=1,group}=view
     const [draft,type]=useState(query)
     const [focus,aim]=useState(null)
@@ -605,6 +613,10 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         data&&!data.items.length&&h('p',{className:'dpa-empty'},active(summary.status)?
           t('No matches in the available index yet.','В готовой части индекса совпадений пока нет.'):
           t('No matches in this index.','В этом индексе совпадений нет.')),
+        functions&&query&&!canonicalRva(query)&&data&&!data.items.length&&
+          button(t('Search imported API calls','Искать вызовы импортированного API'),
+            ()=>findCalls(query,module?{id:module,name:view.moduleName}:null),
+            tag('find-api',{className:'dpa-link'})),
         functions&&module&&data&&!data.items.length&&canonicalRva(query)&&
           button(t('Check this RVA in the loader catalog','Проверить этот RVA в каталоге загрузчика'),
             ()=>catalog({id:module,name:view.moduleName||module.slice(0,10)},canonicalRva(query)),tag('find-candidate')),
@@ -617,7 +629,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
     t,api,notify,useRead,button,tag,status,label,number,size,Failure,busy,unsaved
   })
   const Questions=createQuestions(React,{
-    t,api,notify,useRead,button,tag,status,label,number,Failure,busy,unsaved,Reference,Edge,factLabel
+    t,api,notify,useRead,button,tag,status,label,number,Failure,busy,unsaved,Reference,Edge,factLabel,ImportDetails,previewText
   })
 
   function RangeCalls({path,module,candidate,view,change,locate,working}){
@@ -699,7 +711,13 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         t('Could not verify the supplier, version or destination.','Не удалось сверить поставщика, версию или адрес.')),
       h('details',tag('import-evidence'),
         h('summary',null,'PLT RVA ',info.thunk,' · ',t('Slot','Ячейка'),' RVA ',info.slot),
+        h(ImportDetails,{info})))
+  }
+
+  function ImportDetails({info}){
+    return h('div',{className:'dpa-import-details'},
         h('p',null,[info.origin,info.relocation&&t('Relocation','Релокация')+' RVA '+info.relocation,
+          t('Slot','Ячейка')+' RVA '+info.slot,
           info.symbolIndex!=null&&t('Symbol','Символ')+' #'+number(info.symbolIndex)].filter(Boolean).join(' · ')),
         info.bytes&&h('code',null,info.bytes),
         !!info.candidates.length&&h('ul',null,...info.candidates.map((row,i)=>
@@ -708,7 +726,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
               row.indexed?t('Engine index','Индекс движка'):t('Declaration','Объявление')].filter(Boolean).join(' · ')))),
         info.truncated&&h('p',{className:'dpa-warn'},t('Only part of the declaration set was checked.','Проверена лишь часть объявлений.')),
         h('p',{className:'dpa-dim'},t('Import declarations describe a potential binding. They do not show which library was loaded at runtime.',
-          'Объявления показывают возможную связь. Какая библиотека была загружена при запуске, неизвестно.'))))
+          'Объявления показывают возможную связь. Какая библиотека была загружена при запуске, неизвестно.')))
   }
 
   function PreviewTransfer({edge,module,jump,locate,visit}){
@@ -809,7 +827,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         ...preview.limits.map((limit,i)=>h('li',{key:i,title:limit},previewText(limit)))))
   }
 
-  function Catalog({path,view,go,visit,scope,revision,working}){
+  function Catalog({path,view,go,visit,scope,revision,working,findCalls}){
     const {catalog:module,catalogKind:kind,catalogPage:page}=view
     const url=catalogURL(path,module.id,kind,page)
     const missing=kind==='missing'
@@ -862,6 +880,9 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         h('div',null,h('strong',null,heading),
           !!details.length&&h('p',null,details.join(' · ')),h('small',null,source),
           item.size_conflict&&h('p',{className:'dpa-warn'},t('Declared sizes disagree.','В источниках указаны разные размеры.'))),
+        kind==='imports'&&meta?.format==='ELF'&&item.symbol&&
+          button(t('Find call sites','Найти места вызова'),()=>findCalls(item.symbol,module),
+            tag('catalog-api',{'data-symbol':item.symbol})),
         item.rva&&(candidate||kind==='exports')&&h('div',{className:'dpa-actions'},
           candidate&&button(expanded?t('Hide preview','Скрыть фрагмент'):t('Preview','Просмотреть'),
             ()=>go({catalogPreview:expanded?null:item.rva,...reset},expanded?'replace':'push'),
@@ -1186,8 +1207,9 @@ export function createDeep(React,{api,download,notify,uiText:t}){
       poll:data=>data.function?.status==='pending'&&active(summary.status)?1300:null
     })
     const otherProjects=useMemo(()=>projects.filter(p=>p.id!==id),[projects,id])
-    function go(change,mode='push'){
-      const next=move(history,{mode,change,position:list.current?.scrollTop,snapshot:snapshot.current})
+    function go(change,mode='push',capture){
+      const current=capture?{...history,current:{...history.current,...capture}}:history
+      const next=move(current,{mode,change,position:list.current?.scrollTop,snapshot:snapshot.current})
       const to=next.current
       if(!sameTarget(to.selected,selected)||(!to.selected&&to.module!==view.module)){
         const where=to.selected||(to.module?{module:to.module,rva:null}:null)
@@ -1200,11 +1222,11 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         if(main.current)main.current.scrollTop=0
       }
     }
-    function visit(row,site=null,absolute=null){
+    function visit(row,site=null,absolute=null,capture){
       const target=targetOf(row)
       if(!target)return notify(t(...problems.identity))
       focusAfter.current=document.activeElement?.matches(':focus-visible')||matchMedia('(max-width:1040px)').matches
-      go({selected:target,panel:'function',inspector:'links',address:site,absolute,destination:null})
+      go({selected:target,panel:'function',inspector:'links',address:site,absolute,destination:null},'push',capture)
       focusing(true)
       if(matchMedia('(max-width:1040px)').matches)collapse(true)
     }
@@ -1213,9 +1235,14 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         cursor:'',start:1,trail:[],group:'',position:0,status:'',query:''})
       focusing(false);collapse(false)
     }
-    const catalog=(item,rva=null)=>{
+    const findCalls=(query,scope=null)=>{
+      go({panel:'questions',question:{lookup:callLookup(query,scope)}})
+      focusing(true)
+    }
+    const catalog=(item,rva=null,site=null,capture)=>{
       go({panel:'catalog',catalog:{id:item.id,name:item.name,architecture:item.architecture},
-        catalogKind:'starts',catalogPage:rva?{rva}:{},catalogPreview:rva,catalogUnwind:false,catalogRange:null,catalogSite:null})
+        catalogKind:'starts',catalogPage:rva?{rva}:{},catalogPreview:rva,catalogUnwind:!!site,catalogRange:null,catalogSite:site},
+        'push',capture)
       focusing(true)
     }
     const tabs=[
@@ -1238,7 +1265,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         focusing(true)
       }}),
       h('div',{className:'dpa-work','data-focus':narrow?'detail':'index','data-collapsed':collapsed},
-        h(Explorer,{path,summary,view,go,visit,scope,list,catalog,snapshot,version:revision+':'+notes}),
+        h(Explorer,{path,summary,view,go,visit,scope,list,catalog,snapshot,findCalls,version:revision+':'+notes}),
         h('div',{className:'dpa-content'},
           h('div',{className:'dpa-viewbar'},
             button(collapsed?t('Show index','Показать индекс'):t('Hide index','Скрыть индекс'),
@@ -1250,12 +1277,14 @@ export function createDeep(React,{api,download,notify,uiText:t}){
             ...tabs.map(([key,name])=>button(name,()=>{if(panel!==key)go({panel:key});focusing(true)},
               tag('show-'+key,{key,'aria-pressed':key===panel,disabled:key==='function'&&!selected})))),
           h('div',{className:'dpa-reader',ref:main,tabIndex:0,'data-panel':panel},
-            panel==='overview'&&h(Overview,{data:summary,scope,explore:()=>{
+            panel==='overview'&&h(Overview,{data:summary,scope,findCalls,explore:()=>{
               go({panel:'questions',question:null})
               focusing(true)
             }}),
-            panel==='questions'&&h(Questions,{view,path,go,visit,revision:changed+':'+summary.revision}),
-            panel==='catalog'&&h(Catalog,{key:view.catalog.id,path,view,go,visit,scope,revision:changed,working:active(summary.status)}),
+            panel==='questions'&&h(Questions,{view,path,go,visit,catalog,working:active(summary.status),
+              revision:changed+':'+summary.revision}),
+            panel==='catalog'&&h(Catalog,{key:view.catalog.id,path,view,go,visit,scope,findCalls,
+              revision:changed,working:active(summary.status)}),
             panel==='route'&&h(Trace,{view,path,go,visit,revision:changed}),
             panel==='compare'&&h(Compare,{view,path,go,visit,otherProjects,
               openOther:(other,row,absolute)=>open(other,row,id,absolute),revision:changed}),
