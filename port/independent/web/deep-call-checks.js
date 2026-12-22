@@ -39,6 +39,7 @@ export function savedCallRows(path,reply){
 
 export function openedCall(path,id,reply,callRows){
   if(!digest(id)||!isProject(path,reply)||reply.id!==id||typeof reply.stale!=='boolean'||
+      (reply.revision!==undefined&&!digest(reply.revision))||
       reply.page?.total!==1||reply.page.items?.length!==1||reply.page.next!==null)refuse()
   const [row]=callRows(reply.page)
   const context=contextSaved(path,row,reply)
@@ -112,8 +113,8 @@ export function createCallChecks(React,{api,t,button,tag,Failure,busy,unsaved,no
         button(t('More paths','Другие пути'),()=>set([...trail,data.next]),{disabled:!data?.next})))
   }
 
-  function Reopen({path,id,expected,returned,catalog,renderSave,leave}){
-    const {data,error,loading,retry}=useRead(digest(id)?path+'/call-checks/'+id:null)
+  function Reopen({path,id,expected,returned,catalog,renderSave,leave,revision}){
+    const {data,error,loading,retry}=useRead(digest(id)?path+'/call-checks/'+id:null,{revision})
     let content,problem=error
     if(data&&!error){
       try{
@@ -124,7 +125,8 @@ export function createCallChecks(React,{api,t,button,tag,Failure,busy,unsaved,no
             h('h3',null,row.info.symbol,' · RVA ',row.site),h('small',null,row.module_name)),
           data.stale&&h('p',{role:'status',className:'dpa-warn'},
             t('The index changed since the last save.','После сохранения индекс изменился.')),
-          h(CallContext,{path,row,active:true,context:returned?.key===context.key?returned:context,
+          h(CallContext,{path,row,active:true,generation:data.revision??revision,
+            context:returned?.key===context.key?returned:context,
             capture:()=>({question:{check:id,expected}}),catalog,renderSave}))
       }catch(e){problem=e}
     }

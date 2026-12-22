@@ -350,13 +350,13 @@ export function createCallContext(React,{api,t,button,tag,number,status}){
           t('Fingerprint','Отпечаток'),' ',h('code',null,frame.fingerprint)))))
   }
 
-  function Check({scope,active,activate,context,capture,catalog,renderSave,prepared,guide}){
+  function Check({scope,active,activate,context,capture,catalog,renderSave,prepared,guide,generation}){
     const {path,module,module_name}=scope
     const host=useRef(),toggle=useRef(),input=useRef(),pending=useRef(null)
     const panelId='dpa-context-'+module+'-'+scope.selection.site
     const listId=panelId+'-options'
-    const empty={expanded:false,anchors:[],draft:'',index:-1,exported:false}
-    const [state,set]=useState(()=>{
+    const empty={expanded:false,anchors:[],draft:'',index:-1,exported:false,generation}
+    const [snapshot,set]=useState(()=>{
       const earlier=active?contextReturn(scope,context):[]
       if(earlier.length)return {...empty,expanded:true,anchors:earlier,restored:true}
       if(!active||!prepared)return empty
@@ -368,6 +368,12 @@ export function createCallContext(React,{api,t,button,tag,number,status}){
           {...empty,expanded:true,answer:first}
       }catch{return {...empty,expanded:true,error:'identity'}}
     })
+    // Retire the path and its links in the same render as the revision change.
+    // An open editor may keep its draft and suggestions. Only a new explicit
+    // check can promote the selected names to evidence again.
+    const expired=snapshot.generation!==generation&&!!(snapshot.answer||snapshot.loading)
+    const state=expired?{...empty,expanded:true,anchors:snapshot.anchors,
+      restored:names(scope,snapshot.anchors),stopped:true,changed:true}:snapshot
     const {anchors,draft,index,exported,answer,error,stopped,restored,options,loading}=state
     const expanded=active&&state.expanded
     const editing=!!(options&&!loading&&!answer&&!error&&!stopped)
@@ -382,7 +388,8 @@ export function createCallContext(React,{api,t,button,tag,number,status}){
       pending.current?.abort()
       pending.current=null
     }
-    useLayoutEffect(()=>abort,[])
+    useLayoutEffect(()=>abort,[generation])
+    useLayoutEffect(()=>{if(expired)set(state)},[generation])
     useLayoutEffect(()=>{
       if(!active&&state.expanded){abort();set(empty)}
     },[active])
@@ -532,7 +539,9 @@ export function createCallContext(React,{api,t,button,tag,number,status}){
         !loading&&!answer&&selected,
         (error||stopped||restored)&&h('div',{className:'dpa-head'},
           error?h('span',marker('error',{role:'alert',className:'dpa-warn','data-cause':error}),t(...errors[error])):
-            h('span',{role:'status'},restored?t('Names restored. Check again for current evidence.',
+            h('span',{role:'status'},state.changed?t('The index changed. Check again for current evidence.',
+              'Индекс изменился. Повторите проверку для актуальных данных.'):
+              restored?t('Names restored. Check again for current evidence.',
               'Имена восстановлены. Повторите проверку для актуальных данных.'):
               t('Check cancelled.','Проверка отменена.')),
           h('div',{className:'dpa-actions'},

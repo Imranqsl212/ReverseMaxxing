@@ -133,5 +133,6 @@ def reopen(db, pid, qid):
     item["import"] = proof
     item.update(module=mid,module_name=module["name"],digest=module["sha256"])
     page = dict(info,items=[item],total=1,start=1,next=None,start_cursor=None)
+    current_revision = revision(db,pid,mid)
     return dict(id=qid,project=pid,request=query,digest=receipt["digest"],page=page,
-                stale=revision(db,pid,mid) != row["version"])
+                revision=current_revision, stale=current_revision != row["version"])

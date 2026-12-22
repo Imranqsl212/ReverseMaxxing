@@ -384,7 +384,7 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
         h('button',tag('ask',{type:'submit',className:'primary',disabled:saving||!request}),t('Check evidence','Проверить по коду'))))
   }
 
-  function CallRow({row,index,active,focus,jump,capture,catalog,visit,path,context,onSave}){
+  function CallRow({row,index,active,focus,jump,capture,catalog,visit,path,context,onSave,generation}){
     const {module,module_name,site,source,info}=row
     const {library,symbol,version,provider,indexed}=info
     const caller=()=>catalog({id:module,name:module_name},source,site,capture())
@@ -404,7 +404,7 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
           provider&&button(indexed?t('Open provider','Открыть поставщика'):t('View export','Показать экспорт'),
             supplier,tag('api-provider',{tabIndex:location,'data-module':provider.module,'data-rva':provider.rva,
               'data-indexed':indexed,title:library+' · RVA '+provider.rva})))),
-      h(CallContext,{path,row,active,activate:focus,context,capture,catalog,renderSave:onSave}),
+      h(CallContext,{path,row,active,activate:focus,context,capture,catalog,renderSave:onSave,generation}),
       h('details',tag('api-evidence'),
         h('summary',{tabIndex:location},t('Instruction and import','Инструкция и импорт'),' · PLT ',info.thunk),
         h('p',null,row.origin,' · ',t('Address','Адрес'),' ',row.address,' · RVA ',row.site),
@@ -414,7 +414,7 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
         h(ImportDetails,{info})))
   }
 
-  function ApiCalls({lookup,path,view,working,go,catalog,visit,onSave,action}){
+  function ApiCalls({lookup,path,view,working,go,catalog,visit,onSave,action,generation}){
     const {scope,query,trail}=lookup
     const [draft,type]=useState(query)
     const [focus,aim]=useState(lookup.focus)
@@ -529,11 +529,11 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
                 button(t('Previous','Назад'),previous,tag('api-previous',{disabled:!trail.length})),
                 h('span',null,number(data.start),'–',number(end),' / ',number(data.total)),
                 button(t('Next','Далее'),next,tag('api-next',{disabled:!hasNext})))),
-            h('ol',{ref:list},...rows.map((row,i)=>h(CallRow,{key:row.key,row,index:i,active:i===current,path,onSave,context:lookup.context,
+            h('ol',{ref:list},...rows.map((row,i)=>h(CallRow,{key:row.key,row,index:i,active:i===current,path,onSave,generation,context:lookup.context,
               focus:()=>aim(row.key),jump,catalog,visit,capture:()=>({question:{lookup:callPage(lookup,data,'focus',row.key)}})}))))))
   }
 
-  return function Questions({view,path,go,visit,revision,catalog,working,modules}){
+  return function Questions({view,path,go,visit,revision,catalog,working,modules,callRevision=revision}){
     const session=view.question
     const request=session?.request
     const lookup=session?.lookup
@@ -546,6 +546,7 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
     const [open,expand]=useState(false)
     const [saved,update]=useState({})
     const [library,bump]=useState(0)
+    const checksRevision=JSON.stringify([callRevision,revision,library])
     const onSave=renderSave||(({request,data})=>h(Save,{key:data.token,path,request,data,changed:()=>bump(n=>n+1)}))
     const answer=useAnswer(path,request,revision)
     const anchors=[...(answer.data?.anchors||[]),...(answer.data?.alternatives||[]),...(session?.anchors||[])]
@@ -590,12 +591,17 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
         h('h2',null,t('Explore an operation','Разобрать действие')),
         button(t('Saved questions','Сохранённые вопросы'),()=>expand(!open),tag('saved-questions',{'aria-expanded':open}))),
       open&&h(Fragment,null,
-        h(Checks,{key:path,path,revision:revision+':'+library,
-          open:(id,expected)=>{expand(false);go({question:{check:id,expected}})}}),
+        h(Checks,{key:path,path,revision:checksRevision,
+          open:(id,expected)=>{
+            expand(false)
+            const repeat=session?.check===id
+            go({question:{check:id,expected,opening:repeat?(session.opening||0)+1:1}},repeat?'replace':'push')
+          }}),
         h(Saved,{path,revision:revision+':'+library,choose,anchors})),
-      session?.check?h(Reopen,{key:path+':'+session.check,path,id:session.check,expected:session.expected,returned:lookup?.context,
+      session?.check?h(Reopen,{key:path+':'+session.check+':'+(session.opening||0),path,id:session.check,
+        revision:checksRevision,expected:session.expected,returned:lookup?.context,
         catalog,renderSave:onSave,leave:()=>go({question:{lookup:callLookup('')}})}):
-      session?.action?h(ActionPicker,{key:path+':'+(session.action.cursor||''),path,scopeOption:scopeFor(view),
+      session?.action?h(ActionPicker,{key:path+':'+(session.action.cursor||''),path,scopeOption:scopeFor(view),generation:callRevision,
         initial:actionSeed.current,saved:session.action,returned:lookup?.context,catalog,onSave,select:kind=>{
           if(kind==='labels')go({question:{labels:true}})
           else if(kind==='api')go({question:{lookup:callLookup('')}})
@@ -607,7 +613,7 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
           else if(kind==='api')go({question:{lookup:callLookup('')}})
           else if(kind!=='labels')go({question:{draft:{kind}}})
         }}):
-      lookup?h(ApiCalls,{lookup,path,go,visit,catalog,working,view,onSave,action}):h(Fragment,null,
+      lookup?h(ApiCalls,{lookup,path,go,visit,catalog,working,view,onSave,action,generation:callRevision}):h(Fragment,null,
       !answer.data&&h('p',{className:'dpa-dim'},t('Questions stay in this project. Studio rechecks a function question when you open it. For a saved path, choose “Check these calls”.',
         'Вопросы хранятся в этом проекте. При открытии вопроса о функции Studio повторяет проверку. Для сохранённого пути нажмите «Проверить вызовы».')),
       h(Form,{draft,setDraft,current:view.selected,execute:choose,input,saving:!!active.saving,anchors,action,

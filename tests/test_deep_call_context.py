@@ -129,9 +129,13 @@ class CallContext(unittest.TestCase):
         item = checks.save(self.store,pid,answer,answer["token"])
         for field in ("skipped","limited"):
             with self.subTest(field=field), self.store.db(True) as db:
-                self.assertFalse(checks.reopen(db,pid,item["id"])["stale"])
+                original = checks.reopen(db,pid,item["id"])
+                self.assertFalse(original["stale"])
+                self.assertEqual(original["revision"], answer["revision"])
                 db.execute(f"UPDATE range_state SET {field}={field}+1")
-                self.assertTrue(checks.reopen(db,pid,item["id"])["stale"])
+                changed = checks.reopen(db,pid,item["id"])
+                self.assertTrue(changed["stale"])
+                self.assertNotEqual(changed["revision"], original["revision"])
                 db.execute(f"UPDATE range_state SET {field}={field}-1")
 
     def test_changed_question_cannot_reuse_the_saved_id(self):

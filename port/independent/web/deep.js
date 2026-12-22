@@ -2057,6 +2057,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
               focusing(true)
             }}),
             panel==='questions'&&h(Questions,{view,path,go,visit,catalog,modules:summary.modules,working:active(summary.status),
+              callRevision:JSON.stringify(summary.early),
               revision:changed+':'+summary.revision}),
             panel==='catalog'&&h(Catalog,{key:view.catalog.id,path,view,go,visit,scope,findCalls,declarations,
               projectStatus:summary.compatible===false?'incompatible':summary.status,place,

@@ -37,7 +37,7 @@ export function createActionPicker(React,{api,t,button,tag,number,status,Failure
       }))
   }
 
-  return function ActionPicker({path,initial='',saved,returned,scopeOption,catalog,onSave,select}){
+  return function ActionPicker({path,initial='',saved,returned,scopeOption,catalog,onSave,select,generation}){
     const returning=!!(saved?.keys&&returned?.key)
     const [phrase,type]=useState(returning?'':initial)
     const [restored,restore]=useState(returning)
@@ -280,7 +280,7 @@ export function createActionPicker(React,{api,t,button,tag,number,status,Failure
             'data-site':checking.row.site}),
             h('div',{className:'dpa-head',tabIndex:-1,'data-action-focus':true},
               name(checking.row,enabled),h('small',null,location(checking.row))),
-            h(CallContext,{key:checking.key,path,active:true,row:checking.row,context:checking.context,
+            h(CallContext,{key:checking.key,path,active:true,row:checking.row,context:checking.context,generation,
               prepared:checking.data,guide:source=>guide(source,enabled),capture,catalog,renderSave:onSave})))
     }
 

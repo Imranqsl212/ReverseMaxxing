@@ -4,6 +4,7 @@ import test from 'node:test'
 import {contextScope,contextRequest,contextAnswer,contextChoices,contextReturn,contextSaved,
   createCallContext} from '../port/independent/web/deep-call-context.js'
 import {savedCallRows,openedCall,savedReceipt,createCallChecks} from '../port/independent/web/deep-call-checks.js'
+import {createQuestions} from '../port/independent/web/deep-questions.js'
 
 const project='a'.repeat(32),path='/deep/'+project,module='b'.repeat(64),digest='c'.repeat(64)
 const supplier='d'.repeat(64),fingerprint='e'.repeat(64),origin='Capstone 5.0.9'
@@ -76,11 +77,50 @@ test('Saved path selects one project, document, digest and exact instruction on 
   }
 })
 
+test('Selecting an already open saved path requests fresh detail without duplicating workspace history',()=>{
+  const id='9'.repeat(64),view={question:null},slots=[]
+  let i,mode,open,toggle,detail
+  const h=(type,props)=>{
+    if(type.name==='Checks')open=props.open
+    if(type.name==='Reopen')detail=props
+    if(props?.['data-deep']==='saved-questions')toggle=props.onClick
+  }
+  const React={createElement:h,Fragment:'fragment',useRef:()=>({}),useEffect(){},
+    useState(value){
+      const k=i++
+      if(k===slots.length)slots.push(typeof value==='function'?value():value)
+      return [slots[k],v=>{slots[k]=v}]
+    }}
+  const Questions=createQuestions(React,{t:v=>v,Failure:()=>null,tag:(name,p)=>({...p,'data-deep':name}),
+    button:(label,onClick,p)=>h('button',{...p,onClick})})
+  const go=(patch,m)=>{Object.assign(view,patch);mode=m}
+  function render(callRevision){
+    i=0
+    Questions({view,path,revision:'fixed',callRevision,modules:[],go})
+  }
+  function select(){
+    render('a')
+    toggle()
+    render('a')
+    open(id,'expected')
+    render('a')
+    return detail
+  }
+  const first=select()
+  assert.equal(mode,'push')
+  const second=select()
+  assert.equal(mode,'replace')
+  assert.notEqual(first.key,second.key)
+  render('b')
+  assert.equal(detail.key,second.key)
+  assert.notEqual(detail.revision,second.revision)
+})
+
 test('Saved call detail must match the selected list entry even when its own row is internally consistent',()=>{
   const id='9'.repeat(64)
   const item={...saved(),id,status:'supported',updated:1,stale:false}
   const original={...item,page:{items:[row],total:1,next:null}}
-  let data,click,picked,opened,error
+  let data,click,picked,opened,error,read
   const h=(type,props,...children)=>{
     if(typeof type==='function')return type(props)
     if(props?.['data-deep']==='reopen-call-check')click=props.onClick
@@ -91,7 +131,7 @@ test('Saved call detail must match the selected list entry even when its own row
     t:value=>value,tag:(key,p)=>({'data-deep':key,...p}),
     button:(label,onClick,p)=>h('button',{...p,onClick},label),
     Failure:props=>{error=props.error},CallContext:props=>{opened=props},
-    useRead:()=>({data}),callRows:p=>p.items
+    useRead:(url,options)=>{read={url,options};return {data}},callRows:p=>p.items
   })
   const pick=record=>{
     data={items:[record],next:null}
@@ -103,11 +143,17 @@ test('Saved call detail must match the selected list entry even when its own row
   const show=(choice,reply)=>{
     data=reply
     opened=error=null
-    Reopen({path,...choice})
+    Reopen({path,...choice,revision:'page-2'})
   }
   const choice=pick(item)
   show(choice,original)
   assert.deepEqual(opened.context,returned)
+  assert.equal(read.options?.revision,'page-2')
+  show(choice,{...original,revision:digest})
+  assert.equal(opened.generation,digest)
+  show(choice,{...original,revision:'bad'})
+  assert.equal(error?.deepProblem,'identity')
+  assert.equal(opened,null)
   const otherSite=structuredClone(original)
   otherSite.request.selection.site=otherSite.page.items[0].site='0x103'
   otherSite.page.items[0].bytes='e8 f8 00 00 00'
@@ -262,7 +308,7 @@ test('A disconnected path, a false hop or mixed supplier evidence suppresses the
 function component({ru=false,context=null,record=row,initiallyActive=true}={}){
   const hooks=new Map(),refs=[],effects=[],calls=[],visits=[]
   const raw={focus:'row-4',cursor:'page-2',trail:[],query:'open'}
-  let states=[],n,r,k,writes=0,active=initiallyActive
+  let states=[],n,r,k,writes=0,active=initiallyActive,generation='first'
   // The paged listing and the optional scale calculator are different React
   // components. Showing one cannot change the hook slots of the other.
   const h=(type,p,...children)=>{
@@ -295,7 +341,7 @@ function component({ru=false,context=null,record=row,initiallyActive=true}={}){
     tag:(key,props)=>({'data-deep':key,...props}),button:(label,onClick,p)=>h('button',{...p,onClick},label)})
   const render=()=>{
     n=r=k=0
-    return type({path,row:record,active,context,activate:()=>{active=true},
+    return type({path,row:record,active,context,generation,activate:()=>{active=true},
       renderSave:props=>h('button',{'data-deep':'context-save',props}),
       catalog:(...args)=>visits.push(args),capture:()=>({question:{lookup:raw}})})
   }
@@ -332,10 +378,45 @@ function component({ru=false,context=null,record=row,initiallyActive=true}={}){
     await pending
   }
   return {many,one,render,click,input,enter,key,calls,visits,choose,ready,complete,
+    change:value=>{generation=value;render()},
     scale:key=>all(render(),p=>p['data-deep']===key),
     raw,unmount:()=>effects.forEach(e=>e.clean?.()),writes:()=>writes,
     hide:()=>{active=false;render()}}
 }
+
+test('A new index retires navigation and saving, keeps selected names and rejects late replies',async()=>{
+  const ui=component()
+  await ui.ready()
+  await ui.complete()
+  assert.equal(ui.one('answer')['data-status'],'supported')
+  ui.change('first')
+  assert.equal(ui.one('answer')['data-status'],'supported')
+  ui.change('second')
+  for(const key of ['answer','witness','save','again'])assert.deepEqual(ui.many(key),[],key)
+  const pending=ui.click('retry')
+  ui.calls.at(-1).resolve(first())
+  await new Promise(resolve=>setImmediate(resolve))
+  const last=ui.calls.at(-1)
+  assert.deepEqual(JSON.parse(last.opts.body).anchors,anchors)
+  ui.change('third')
+  assert.equal(last.opts.signal.aborted,true)
+  const writes=ui.writes()
+  last.resolve(selected())
+  await pending
+  assert.equal(ui.writes(),writes)
+  assert.deepEqual(ui.many('answer'),[])
+  assert.equal(ui.visits.length,0)
+})
+
+test('An index update while editing a call question keeps unsaved input and names',async()=>{
+  const ui=component()
+  await ui.ready()
+  ui.input('unfinished')
+  ui.change('second')
+  assert.equal(ui.one('filter').value,'unfinished')
+  assert.deepEqual(ui.many('remove').map(e=>e['data-symbol']),anchors)
+  assert.equal(ui.calls.length,1)
+})
 
 test('Keyboard and text input select exact names, hide duplicates and enforce the six-name limit',async()=>{
   const old=component({record:{...row,digest:undefined}})
