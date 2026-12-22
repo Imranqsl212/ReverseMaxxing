@@ -11,6 +11,53 @@ const page={items,next:'next',start:1,start_cursor:'checked'}
 const early={...firstView(),table:'starts',query:'0x9e20'}
 const origin=indexEntry('starts',right)
 
+test('A new function starts without another selection or edge cursor. Back restores both.',()=>{
+  const from=timeline({...firstView(left),absolute:'0x2000',address:'0x11',
+    codeMark:{side:'source',value:2},edgeView:{direction:'in',trail:['item']}})
+  const next=workspaceMove(from,{change:{panel:'function',selected:right,inspector:'notes'}}).history
+  for(const k of ['absolute','address','codeMark','edgeView'])assert.equal(next.current[k]??null,null,k)
+  assert.deepEqual(workspaceMove(next,{mode:'back'}).history.current,from.current)
+  const explicitly=workspaceMove(from,{change:{selected:left,address:'0x20'}}).history.current
+  assert.equal(explicitly.address,'0x20')
+  assert.equal(explicitly.absolute??null,null)
+  assert.equal(explicitly.codeMark??null,null)
+})
+
+test('Code history rejects changed bytes and line mappings but survives row reordering and shared RVAs',async()=>{
+  const {codeIndex,codeBookmark,restoreBookmark}=await import('../port/independent/web/deep-model.js')
+  const row={...left,module_sha256:'1'.repeat(64)}
+  const body={instructions:[{address:'0x101',bytes:'a4 00',text:'x'},{address:'0x102',bytes:'a4 01',text:'y'}],
+    pseudocode:'paint(x);\nreturn;',line_map:[
+      {line:1,column:1,end_column:6,text:'paint',address:'0x101'},
+      {line:1,column:7,end_column:8,text:'x',address:'0x102'}]}
+  const ix=codeIndex(body)
+  const mark=codeBookmark(row,ix,'source',0)
+  assert.deepEqual(restoreBookmark(row,ix,mark),{side:'source',value:0})
+  for(const edit of [v=>v.instructions[0].bytes='a4 02',v=>v.line_map.pop(),
+    v=>v.pseudocode='paint(y);\nreturn;',v=>v.instructions.push(v.instructions[1])]){
+    const modified=structuredClone(body)
+    edit(modified)
+    assert.equal(restoreBookmark(row,codeIndex(modified),mark),null)
+  }
+  const picked=codeBookmark(row,ix,'listing',1)
+  const reversed=codeIndex({...body,instructions:[...body.instructions].reverse()})
+  assert.deepEqual(restoreBookmark(row,reversed,picked),{side:'listing',value:0})
+  for(const delta of [{module:b},{rva:'0x123'},{module_sha256:b}]){
+    assert.equal(restoreBookmark({...row,...delta},ix,picked),null)
+    assert.equal(restoreBookmark({...row,...delta},ix,mark),null)
+  }
+  assert.equal(codeBookmark(row,ix,'listing',4),null)
+  assert.equal(codeBookmark(row,ix,'address','0x888'),null)
+  assert.equal(codeBookmark(row,codeIndex({...body,pseudocode:'x'.repeat(5000)}),'source',0),null)
+  const old=structuredClone(mark)
+  assert.deepEqual(Object.keys(old).sort(),['digest','module','proof','rva','side','value'])
+  assert.ok(Object.values(old).every(v=>typeof v==='string'||Number.isInteger(v)))
+  ix.source[0]='changed'
+  ix.listing[0].bytes='00'
+  assert.deepEqual(mark,old)
+  assert.equal(restoreBookmark(row,ix,old),null)
+})
+
 // Drive the picker and its read effect without a browser or any files on disk.
 function renderPickerComponent(type,props){
   const slots=[]

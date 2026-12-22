@@ -308,6 +308,42 @@ export function locate(index,side,point){
   return {lines,instructions}
 }
 
+// A small, in-window bookmark. Never retain the body, code index or a
+// positional instruction number in history. A source line can name several
+// instructions, including disjoint addresses and shared source ranges.
+export function codeBookmark(row,index,side,value){
+  const owner=targetOf(row)
+  if(!owner||!moduleId(row.module_sha256))return null
+  let line=null,items
+  if(side==='source'){
+    if(!Number.isSafeInteger(value)||value<0)return null
+    line=index.source[value]
+    if(typeof line!=='string'||line.length>4096)return null
+    items=index.toListing.get(value)||new Set()
+    if(items.size>32)return null
+  }else if(side==='listing'||side==='address'){
+    const i=side==='address'?index.rows.get(key(value)):value
+    if(!Number.isSafeInteger(i)||i<0||!index.listing[i])return null
+    value=key(index.listing[i].address)
+    items=[i]
+  }else return null
+  const sites=[]
+  for(const i of items){
+    const instruction=index.listing[i]
+    const address=key(instruction?.address),bytes=instruction?.bytes
+    if(!address||index.rows.get(address)!==i||typeof bytes!=='string'||!bytes||bytes.length>128)return null
+    sites.push([address,bytes])
+  }
+  return {...owner,digest:row.module_sha256,side,value,proof:JSON.stringify([line,sites])}
+}
+
+export function restoreBookmark(row,index,mark){
+  if(!mark||!sameTarget(row,mark)||row.module_sha256!==mark.digest)return null
+  const value=mark.side==='listing'?index.rows.get(mark.value):mark.value
+  const current=codeBookmark(row,index,mark.side,value)
+  return current&&current.proof===mark.proof?{side:mark.side,value}:null
+}
+
 export function markedText(text,ranges){
   const pieces=[]
   let offset=0
@@ -596,6 +632,10 @@ export function indexEntryAt(table,items,entry){
 // Keep the opening row on the reader step. Forward can repeat a visit,
 // while an unrelated link from the reader starts its own return path.
 export function workspaceMove(history,{mode='push',origin,change={},...rest}){
+  // A new visit supplies its own entry point even if the RVA happens to
+  // match. Older selections remain on their original Back/Forward entries.
+  if(Object.hasOwn(change,'selected'))
+    change={address:null,absolute:null,codeMark:null,edgeView:null,...change}
   const row=indexEntry(history.current.table,origin)
   if(mode==='push'&&(row||history.current.indexOrigin))change={...change,indexOrigin:row}
   const next=move(history,{...rest,mode,change})

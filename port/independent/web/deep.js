@@ -2071,7 +2071,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
             panel==='function'&&h(Fragment,null,
               detail.loading&&busy(),h(Failure,{error:detail.error,retry:detail.retry}),
               detail.data&&!ready&&h(Failure,{error:{deepProblem:'identity'},retry:detail.retry}),
-              ready&&h(FunctionView,{key:selected.module+selected.rva,path,detail:detail.data,
+              ready&&h(FunctionView,{key:selected.module+selected.rva,path,detail:detail.data,graphRevision:summary.revision,
                 reviewNote:other=>h(MatchDetail,{key:[path,other,detail.data.note.revision].join(':'),
                   path,before:detail.data.function,after:detail.data.function,other,visit,inNote:true,
                   openOther:(project,row,absolute)=>open(project,row,id,absolute,'links',true),

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import {codeIndex,locate,markedText,siteAddress,targetOf,sameTarget,queryURL,post,noteDraft,noteOrigin,focusIndex,symbolNames,recentViews} from './deep-model.js'
+import {codeIndex,codeBookmark,restoreBookmark,locate,markedText,siteAddress,targetOf,sameTarget,queryURL,post,noteDraft,noteOrigin,focusIndex,symbolNames,recentViews} from './deep-model.js'
 import {pointerEvidence,typeRows,sourceParts,commentStarts,tokenFacts} from './flow.js'
 import {readEvidence,subrangeEvidence,createOperations,returnWidths} from './deep-operations.js'
 import {argumentSource,createArgument} from './deep-arguments.js'
@@ -476,9 +476,17 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
         ...candidates.map((row,i)=>h(Reference,{row,visit,key:i,action:'candidate'}))))
   }
 
-  function Edges({path,detail,visit,jump,refine}){
-    const [direction,show]=useState('out')
-    const [trail,remember]=useState([])
+  function Edges({path,detail,visit,jump,refine,view,go,graphRevision}){
+    const row=detail.function,previous=view.edgeView
+    const owned=sameTarget(row,previous)&&row.module_sha256===previous?.digest
+    const direction=owned&&previous.direction==='in'?'in':'out'
+    const first=dir=>dir==='in'?detail.more_incoming:detail.more_outgoing
+    // Check the snapshot before starting any read with a restored cursor.
+    const stale=!!previous?.trail.length&&(!owned||previous.revision!==graphRevision||
+      !first(direction)||previous.first!==first(direction))
+    const trail=owned&&!stale?previous.trail:[]
+    const remember=(trail,dir=direction)=>go({edgeView:{...targetOf(row),digest:row.module_sha256,
+      direction:dir,trail,first:first(dir),revision:graphRevision}},'replace')
     const incoming=direction==='in',cursor=trail.at(-1)
     const {data,loading,error,retry}=useRead(cursor&&queryURL(path+'/edges',{
       ...targetOf(detail.function),direction,cursor,limit:30
@@ -487,7 +495,9 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
     return h(Fragment,null,
       h('div',{className:'dpa-tabs',role:'group','aria-label':t('Link direction','Направление связей')},
         ...['out','in'].map(dir=>button(dir==='in'?t('Incoming','Входящие'):t('Outgoing','Исходящие'),
-          ()=>{show(dir);remember([])},tag('edges-'+dir,{key:dir,'aria-pressed':direction===dir})))),
+          ()=>remember([],dir),tag('edges-'+dir,{key:dir,'aria-pressed':direction===dir})))),
+      stale&&h('small',tag('edge-page-changed',{className:'dpa-warn',role:'status'}),
+        t('The index changed. Showing the first page of links.','Индекс изменился. Показана первая страница связей.')),
       loading&&busy(),h(Failure,{error,retry}),
       page&&!page.items?.length&&small(t('No links of this kind in the current index.','В готовой части индекса таких связей нет.')),
       ...page?.items?.map((edge,i)=>h(Edge,{edge,visit,incoming,key:direction+'-'+(edge.id??i),path:refine?path:'',
@@ -578,7 +588,7 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
         })))
   }
 
-  function Code({index,links,jump,point,body}){
+  function Code({index,links,jump,point,body,changed}){
     const [mode,change]=useState('both')
     const comments=useMemo(()=>commentStarts(index.source,index.spans),[index])
     useEffect(()=>{if(point?.side==='address')change('both')},[point])
@@ -593,7 +603,10 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
         h('div',{className:'dpa-tabs',role:'group','aria-label':t('Code view','Отображение кода')},
           ...[['both',t('Both','Оба')],['source',t('Code','Код')],['listing','ASM']].map(([key,title])=>
             button(title,()=>change(key),tag('view-'+key,{key,'aria-pressed':mode===key})))),
-        h('small',{role:'status'},note)),
+        changed?h('small',tag('code-position-changed',{className:'dpa-warn',role:'status'}),
+          t('The saved selection no longer matches this code. Select a line again.',
+            'Сохранённая позиция не совпадает с текущим кодом. Выберите строку заново.')):
+          h('small',{role:'status'},note)),
       mode!=='listing'&&h(Listing,{key:'source',side:'source',index,links,jump,comments}),
       mode!=='source'&&h(Listing,{key:'listing',side:'listing',index,links,jump}),
       !!(index.unmapped||body.skipped_lines||body.clipped||body.listing_clipped||body.evidence_limits?.length)&&
@@ -1027,22 +1040,29 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
       !!source.length&&small(source.join(' · ')),!!limits.length&&hint(limits.join(' · ')))
   }
 
-  function FunctionView({path,detail,refine,toggle,view,go,visit,refresh,declarations,reviewNote}){
+  function FunctionView({path,detail,refine,toggle,view,go,visit,refresh,declarations,reviewNote,graphRevision}){
     const {function:row,note,body}=detail
     const symbol=symbolNames(row)
     const ask=(kind,choices={})=>go({panel:'questions',question:{
       request:{kind,query:'',start:targetOf(row),...choices},
       anchors:[{...targetOf(row),name:symbol.display,module_name:row.module_name}]
     }})
-    const index=useMemo(()=>codeIndex(body),[body])
+    const {index,frame}=useMemo(()=>({index:codeIndex(body),frame:{}}),[body])
     const ops=useMemo(()=>new Map((body?.high_operations||[]).map(op=>[op.id,op])),[body])
-    const [point,focus]=useState(null)
-    const jump=(side,value)=>focus({side,value})
-    useEffect(()=>{
-      if(view.absolute)jump('address',view.absolute)
-      else if(view.address)jump('address',siteAddress(row,view.address))
-      else focus(null)
-    },[view.address,view.absolute,row.module,row.rva])
+    // Keep a transient selection usable even for an incomplete listing. Only a
+    // bounded and verifiable mark can travel to a different render of the body.
+    const [local,focus]=useState(null)
+    function jump(side,value){
+      const codeMark=codeBookmark(row,index,side,value)
+      focus(codeMark?null:{frame,selected:view.selected,point:{side,value}})
+      go({codeMark,address:null,absolute:null},'replace')
+    }
+    const point=useMemo(()=>{
+      if(view.codeMark)return restoreBookmark(row,index,view.codeMark)
+      if(view.absolute)return {side:'address',value:view.absolute}
+      if(view.address)return {side:'address',value:siteAddress(row,view.address)}
+      return local?.frame===frame&&local.selected===view.selected?local.point:null
+    },[row,index,frame,view.codeMark,view.address,view.absolute,view.selected,local])
     const links=useMemo(()=>locate(index,point?.side||'source',point?.value??-1),[point,index])
     const panels=[
       ['links',t('Links','Связи')],['uses',t('Types & uses','Типы и данные')],
@@ -1072,7 +1092,7 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
         [...new Set([row.reason,body?.reason,...body?.quality_flags||[]].filter(Boolean))]
           .map(reason=>h('small',{className:'dpa-warn',key:reason,'data-reason':reason},name(reason)))),
       h('div',{className:'dpa-function-grid'},
-        body?h(Code,{index,links,jump,point,body}):
+        body?h(Code,{index,links,jump,point,body,changed:!!view.codeMark&&!point}):
           h('div',{className:'dpa-empty'},
             h('h3',null,row.status==='pending'?t('Body in queue','Тело в очереди'):t('No body available','Тело недоступно')),
             small(row.status==='pending'?t('Opening a function gives it priority when analysis runs. You can inspect the available links now.',
@@ -1084,7 +1104,7 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
             ...panels.map(([key,title])=>button(title,()=>go({inspector:key},'replace'),
               tag('inspect-'+key,{key,'aria-pressed':tab===key})))),
           h('div',{className:'dpa-inspect-scroll',tabIndex:0,key:tab},
-            tab==='links'&&h(Edges,{path,detail,visit,jump,refine}),
+            tab==='links'&&h(Edges,{path,detail,visit,jump,refine,view,go,graphRevision}),
             tab==='uses'&&h(Fragment,null,
               declarations&&button(t('Module declarations','Объявления модуля'),
                 ()=>declarations({id:row.module,name:row.module_name},row.name),tag('inspect-declarations',{className:'dpa-link'})),
