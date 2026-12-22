@@ -125,7 +125,15 @@ export function createFragment(React,{api,t,tag,button,number,Code}){
         h('p',null,t('Preferred image address','Адрес в образе по умолчанию'),' · ',preview.address),
         h('p',null,t('Image SHA-256','SHA-256 образа'),' · ',h('code',null,preview.digest)),
         h('p',null,t('Instruction snapshot','Снимок инструкций'),' · ',h('code',null,preview.fingerprint))),
-      h(Code,{index,links,point,body,jump:(side,value)=>focus({side,value})}))
+      h('div',tag('fragment-view',{className:'dpa-fragment-view',role:'group',
+        'aria-label':t('Partial decompilation','Частичная декомпиляция')+' · RVA '+preview.rva}),
+        h('small',tag('fragment-scope',{className:'dpa-warn',role:'note'}),
+          t('Partial · no external data','Частично · без внешних данных')),
+        h(Code,{index,links,point,body,jump:(side,value)=>focus({side,value})})),
+      h('div',tag('fragment-next',{className:'dpa-fragment-next'}),
+        h('h4',null,t('Static ELF listing','Статический листинг ELF')),
+        h('small',null,t('The listing below has its own pages and selection.',
+          'Ниже можно отдельно листать страницы и выбирать инструкции.'))))
   }
 
   function Action({path,scope,preview,site}){

@@ -121,25 +121,28 @@ test('Fragment reader keeps source ↔ instruction links but excludes unrelated 
 
 // Exercise the action callbacks and lifecycle directly without importing a
 // browser or a UI library. No network request or analysis process is used.
-function mount(context,api){
+function mount(context,api,language='en'){
   let state,cleanup,cursor=0
   const refs=[]
   const React={
     createElement:(type,props,...children)=>({type,props:{...props,children}}),
-    useState:initial=>[state??initial,value=>{state=value}],
+    useState:initial=>typeof initial==='function'?[initial(),()=>{}]:[state??initial,value=>{state=value}],
     useRef:value=>refs[cursor++]??={current:value},
     useLayoutEffect:effect=>{cleanup??=effect()},
     useMemo:compute=>compute()
   }
   const button=(caption,onClick,props)=>React.createElement('button',{onClick,...props},caption)
   const tag=(name,props)=>({'data-deep':name,...props})
-  const Component=createFragment(React,{api,t:en=>en,button,tag})
+  const Code=()=>null
+  const Component=createFragment(React,{api,t:(en,ru)=>language==='ru'?ru:en,button,tag,number:String,Code})
   const action=Component(context)
   const controls=()=>{
     cursor=0
     const output=new Map()
     function visit(node){
       if(!node?.props)return
+      if(node.type===Code){output.set('fragment-code',node.props);return}
+      if(typeof node.type==='function'){visit(node.type(node.props));return}
       const key=node.props['data-deep']
       if(key)output.set(key,node.props)
       node.props.children.forEach(visit)
@@ -148,7 +151,7 @@ function mount(context,api){
     return output
   }
   return {get:key=>controls().get('fragment-'+key),press:()=>controls().get('fragment-open').onClick(),
-    unmount:()=>cleanup(),state:()=>state}
+    unmount:()=>cleanup(),state:()=>state,order:()=>[...controls().keys()]}
 }
 
 function slowService(){
@@ -184,6 +187,35 @@ test('Fragment action posts only the selected entry once and reuses a verified r
   assert.equal(ui.get('open')['aria-expanded'],true)
   assert.equal(requests.length,1)
   ui.unmount()
+})
+
+test('The partial code pane carries its own scope and ends before the independent ELF listing',async()=>{
+  const {context,packet}=sample()
+  for(const language of ['en','ru']){
+    const {api,requests}=slowService()
+    const ui=mount(context,api,language)
+    const pending=ui.press()
+    assert.equal(ui.get('scope'),undefined)
+    assert.equal(ui.get('next'),undefined)
+    requests[0].resolve(packet)
+    await pending
+    const russian=language==='ru',view=ui.get('view'),scope=ui.get('scope'),next=ui.get('next')
+    assert.equal(view.role,'group')
+    assert.match(view['aria-label'],/0x40/)
+    assert.match(view['aria-label'],russian?/Частичная декомпиляция/:/Partial decompilation/)
+    assert.equal(scope.role,'note')
+    assert.match(scope.children.join(''),russian?/без внешних данных/:/no external data/)
+    assert.match(next.children[0].props.children.join(''),russian?/Статический листинг ELF/:/Static ELF listing/)
+    assert.match(next.children[1].props.children.join(''),russian?/страниц/:/pages/)
+    assert.deepEqual(ui.order().slice(-4),['fragment-view','fragment-scope','fragment-code','fragment-next'])
+    assert.equal(ui.get('code').index.listing.length,packet.body.instructions.length)
+    await ui.press()
+    for(const control of ['view','scope','code','next'])assert.equal(ui.get(control),undefined)
+    await ui.press()
+    assert.equal(ui.get('scope').role,'note')
+    assert.equal(requests.length,1)
+    ui.unmount()
+  }
 })
 
 test('Document switch aborts pending work and drops both stale success and stale failure',async()=>{
