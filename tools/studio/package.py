@@ -17,7 +17,7 @@ from package_source import files, has_private, reviewed_bytes
 BASE = 'f8f13585c34aed0f9661e4b1cf174c015aad16c0f13bd3ed8bb16f9a8976b828'
 NAME = 'ReverseMaxxing-Studio-macOS-arm64-Setup'
 MAC = {'archives.py', 'editor.lock.json', 'inputs.lock.json', 'inputs.py', 'editor_inputs.py',
-       'notices.py', 'normalize.py', 'dependencies.py', 'decoder.py', 'engine122.py'}
+       'notices.py', 'normalize.py', 'dependencies.py', 'decoder.py', 'engine122.py', 'gnu.py'}
 
 
 def included(name):
