@@ -13,6 +13,58 @@ const actual=(row,body)=>!!targetOf(row)&&address(row.address)&&body?.status==='
   row.address===body.address&&row.rva===body.rva&&(body.module==null||body.module===row.module)
 const raw=row=>typeof row?.bytes==='string'&&/^[0-9a-f]{2}( [0-9a-f]{2}){0,14}$/i.test(row.bytes)
 
+// A parameter's width here describes a High P-code operand. Check a direct
+// use against the recorded SSA input before offering a shortcut. In particular
+// a shift's second input says nothing about the shifted value's signedness.
+function parameterInput(site,item,ops,flow,index){
+  const info=item.inferred,op=ops.get(site?.operation)
+  if(!match(site,op)||site.relation!=='input'||site.bits!==info.bits||site.signed!==info.signed||
+      typeof op.id!=='string'||op.id.split(':')[0]!==op.address||!/^0x[0-9a-f]{1,16}:-?\d{1,10}$/.test(op.id)||
+      typeof op.opcode!=='string'||!near(op.width,8,32768)||op.width%8||
+      site.output_bits!==op.width||!address(op.address)||!raw(index.listing[index.rows.get(op.address)])||
+      !list(site.via,0,12)||!unique(site.via))return false
+  const code=op.opcode,bits=site.bits,args=flow.get(op.id)?.inputs
+  const compare=/^INT_S?LESS(EQUAL)?$/.test(code),divide=/^INT_S?(DIV|REM)$/.test(code)
+  const shift=code==='INT_RIGHT'||code==='INT_SRIGHT',extend=code==='INT_ZEXT'||code==='INT_SEXT'
+  if(!compare&&!divide&&!shift&&!extend&&code!=='FLOAT_INT2FLOAT')return false
+  const n=compare||divide||shift?2:1
+  if(!list(args,n,n)||!near(site.input,0,shift?0:n-1)||!args.every(a=>near(a?.bits,8,32768)&&a.bits%8===0)||
+      (code.startsWith('INT_S')||code==='FLOAT_INT2FLOAT')!==info.signed||
+      (compare||divide)&&!args.every(a=>a?.bits===bits)||compare&&op.width!==8||
+      (divide||shift)&&op.width!==bits||extend&&!(op.width>bits))return false
+  let arg=args[site.input]
+  for(const id of site.via){
+    const copy=ops.get(id),inputs=flow.get(id)?.inputs
+    if(!arg||arg.source!==id||arg.bits!==bits||'parameter' in arg||'raw' in arg||
+        copy?.opcode!=='COPY'||copy.width!==bits||!list(inputs,1,1))return false
+    arg=inputs[0]
+  }
+  return arg?.parameter===item.index&&arg.bits===bits&&!('source' in arg)&&!('raw' in arg)&&
+    (arg.path===undefined||list(arg.path,0,8)&&arg.path.every(step=>step==='COPY'))
+}
+
+export function inputSites(row,body,index,ops){
+  const result=new Map()
+  if(!actual(row,body)||!body.facts?.enabled||!list(body.facts.values,1,128)||
+      !list(body.parameters,1,256)||!list(body.high_operations,1,1024)||
+      body.flow?.version!==1||body.flow.partial||!list(body.flow.operations,1,1024))return result
+  const flow=new Map(body.flow.operations.map(o=>[o?.id,o]))
+  const params=new Map(body.parameters.map(p=>[p?.index,p]))
+  ops??=new Map(body.high_operations.map(o=>[o?.id,o]))
+  if(flow.size!==body.flow.operations.length||ops.size!==body.high_operations.length||
+      params.size!==body.parameters.length||flow.has(undefined)||ops.has(undefined))return result
+  index??=codeIndex(body)
+  for(const item of body.facts.values){
+    const info=item?.inferred
+    if(item?.role!=='parameter'||item.status!=='observed'||info?.basis!=='input'||info.kind!=='integer'||
+        typeof info.signed!=='boolean'||!near(item.index,0,255)||!list(item.sites,1,16)||
+        !near(info.bits,8,64)||info.bits%8||params.get(item.index)?.size!==info.bits/8)continue
+    const site=item.sites.find(s=>parameterInput(s,item,ops,flow,index))
+    if(site)result.set(item,site)
+  }
+  return result
+}
+
 // The service verifies the instruction encoding. Check the saved listing,
 // destination and widths against that receipt before presenting a summary.
 function registerRead(item,row){

@@ -169,6 +169,8 @@ Progress in the same phase can change the answer. **Saved snapshot** marks an an
 
 **Read the widths separately.** A single High P-code load can represent several machine instructions. For example, a two-byte read and a one-byte read can feed a three-byte value. The linked instruction shows one part of the computation. The width of a later expression can also exceed the destination register width. Inspect both the instruction and the use before deciding whether a source declaration is plausible.
 
+**High P-code input** describes the width and sign used by a particular operation. Follow its link to the corresponding instruction. A 16-bit operand in a lifted comparison can map to an instruction comparing two 32-bit registers. Look for masking or extension before the comparison. The original parameter could have a different width or contain several fields.
+
 **Follow one parameter.** When the inspector shows an observed address use with a matching High P-code load or store, choose **Find reads and writes**. The question keeps the module, function and parameter and leaves the offset open. Two parameters at the same offset get separate results. A structure passed by value can also be accessed via an address. The operation alone cannot recover its original declaration.
 
 **Call paths.** The API at `1174b2a` can save a selected call and 2–6 distinct additional names. Supply `module`, `symbol`, `anchors` and the exact `selection` with `owner`, `site` and `thunk` to `call-context`. Send that request as `query` and the returned token as `expected` to `call-checks`. The service recomputes the answer. A changed token or revision can produce HTTP 409. Reopening checks the digest and exact indexed call. An unavailable site requires a new lookup.

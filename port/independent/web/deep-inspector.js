@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import {codeIndex,codeBookmark,restoreBookmark,locate,markedText,siteAddress,targetOf,sameTarget,queryURL,post,noteDraft,noteOrigin,focusIndex,symbolNames,recentViews} from './deep-model.js'
 import {pointerEvidence,typeRows,sourceParts,commentStarts,tokenFacts} from './flow.js'
-import {readEvidence,subrangeEvidence,createOperations,returnWidths} from './deep-operations.js'
+import {readEvidence,subrangeEvidence,createOperations,returnWidths,inputSites} from './deep-operations.js'
 import {argumentSource,createArgument} from './deep-arguments.js'
 
 const names={
@@ -642,15 +642,24 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
       tag('trace-value',{className:'dpa-link','data-operation':operation,'data-parameter':parameter}))
   }
 
-  function Value({item,jump,ops,ask}){
+  function Value({item,jump,ops,ask,operand}){
     const evidence=item.status==='observed'||item.status==='candidate'
     const access=addressParameter(item,ops)
+    const input=item.role==='parameter'&&item.status==='observed'&&item.inferred?.basis==='input'
     return h('article',{className:'dpa-fact','data-result':item.status},
       h('div',{className:'dpa-head'},h('strong',null,name(item.role),item.index>=0?' '+number(item.index+1):'',
         item.name?' · '+item.name:''),h('span',null,name(item.status))),
       h('p',null,name(item.source),' · ',signed(item.baseline)),
-      evidence&&h('p',{className:item.status==='candidate'?'dpa-warn':'dpa-good'},
-        t('Use','Использование'),' · ',signed(item.inferred)),
+      evidence&&h('p',{className:item.status==='candidate'?'dpa-warn':input?'':'dpa-good'},
+        input?t('High P-code input','Вход High P-code'):t('Use','Использование'),' · ',signed(item.inferred)),
+      input&&small(t('Width and sign apply to this operation. The original parameter may be narrower or contain several fields.',
+        'Разрядность и знак относятся к операции. В исходном коде параметр мог занимать меньше бит или содержать несколько полей.')),
+      input&&operand&&button('High · '+operand.opcode+' → '+operand.address,()=>jump('address',operand.address),
+        tag('operand-scope',{className:'dpa-link','data-parameter':item.index,'data-address':operand.address,
+          'data-operation':operand.operation,'data-input':operand.input,
+          title:t('Show the instruction mapped to this High P-code operation','Открыть инструкцию, связанную с этой операцией High P-code')})),
+      input&&!operand&&hint(t('No verified link to the input in this listing.',
+        'В этом листинге нет проверенной привязки к операнду.')),
       access&&small(t(
         'The code uses this parameter as an address. A structure passed by value can also be accessed this way. The original declaration remains uncertain.',
         'Код использует параметр как адрес. Так же может выглядеть доступ к структуре, переданной по значению. Исходное объявление остаётся неизвестным.')),
@@ -812,7 +821,7 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
       h(Rows,{items:[...nodes.values()],render}))
   }
 
-  function Uses({body,jump,ops,refine,toggle,path,row,ask,detail,visit}){
+  function Uses({body,jump,ops,refine,toggle,path,row,ask,detail,visit,index}){
     const [trace,explore]=useState(null)
     const origin=useRef(null)
     useLayoutEffect(()=>{
@@ -821,6 +830,7 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
     },[trace])
     const {facts,type_info:info}=body||{}
     const enabled=refine&&facts?.enabled
+    const operands=useMemo(()=>enabled?inputSites(row,body,index,ops):null,[enabled,row,body,index,ops])
     const groups=[
       ['transforms',t('Conversions and rounding','Преобразования и округление'),Transformation],
       ['fields',t('Reads and writes','Чтение и запись'),MemoryField],
@@ -845,7 +855,7 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
               'Декомпилятор может объединить несколько инструкций в одно обращение High P-code. Инструкция по ссылке может читать или записывать другое число байтов.')),
             h(Rows,{items:facts[key],render:row=>h(Component,{row,jump,ops,ask})}))):null),
         facts.unresolved>0&&hint(t('Unresolved accesses','Неустановленные обращения')+' · '+number(facts.unresolved)),
-        !!facts.values?.length&&h(Rows,{items:facts.values,render:item=>h(Value,{item,jump,ops,ask})})):
+        !!facts.values?.length&&h(Rows,{items:facts.values,render:item=>h(Value,{item,jump,ops,ask,operand:operands.get(item)})})):
         small(refine?t('Usage evidence is unavailable for this body.','Для этого тела нет сведений об использовании.'):
           t('Only the engine catalog is shown.','Показан только каталог движка.')),
       h(Fold,{title:t('Engine declarations','Объявления движка'),open:!enabled,key:enabled?'plus':'engine',tagName:'declarations'},
@@ -1109,7 +1119,7 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
               declarations&&button(t('Module declarations','Объявления модуля'),
                 ()=>declarations({id:row.module,name:row.module_name},row.name),tag('inspect-declarations',{className:'dpa-link'})),
               body&&h(SelectionFacts,{body,index,links,jump}),
-              h(Uses,{body,jump,ops,refine,toggle,path,row,ask,detail,visit})),
+              h(Uses,{body,jump,ops,refine,toggle,path,row,ask,detail,visit,index})),
             tab==='blocks'&&h(Blocks,{body,index,links,jump}),
             tab==='notes'&&h(Notes,{path,row,note,refresh,reviewNote})))))
   }

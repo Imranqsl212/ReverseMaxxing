@@ -22,6 +22,44 @@ test('A confirmed parameter access opens its own field question without inventin
 import {operationWindow,createOperations,returnWidths} from '../port/independent/web/deep-operations.js'
 
 const module='b'.repeat(64)
+test('A parameter links to its exact High input, including a width-preserving copy, never the shift count',async()=>{
+  const {inputSites}=await import('../port/independent/web/deep-operations.js')
+  const fn={module,rva:'0x40',address:'0x100000040'}
+  const address='0x100000044',id=address+':2',opcode='INT_RIGHT',block='0'
+  const item={role:'parameter',index:2,status:'observed',inferred:{kind:'integer',basis:'input',signed:false,bits:16},
+    sites:[{operation:id,address,opcode,block,input:0,relation:'input',bits:16,signed:false,via:[],output_bits:16}]}
+  const body={...fn,status:'ok',high_available:true,parameters:[{index:2,size:2}],
+    instructions:[{address,bytes:'48 11 40 53'}],high_operations:[{id,address,opcode,block,width:16}],
+    flow:{version:1,operations:[{id,inputs:[{bits:16,parameter:2},{bits:32,raw:'0x1'}]}]},
+    facts:{enabled:true,values:[item]}}
+  const sample=structuredClone(body)
+  assert.equal(inputSites(fn,body).get(item),item.sites[0])
+  assert.deepEqual(body,sample)
+  for(const change of [
+    b=>b.instructions.push(b.instructions[0]),b=>b.instructions[0].address='0x101',
+    b=>b.high_operations[0].block='1',b=>b.flow.operations.push(b.flow.operations[0]),
+    b=>b.flow.operations[0].inputs[0].parameter=1,b=>b.flow.operations[0].inputs[0].path=['CAST'],
+    b=>b.flow.operations[0].inputs[0].bits=32,b=>b.parameters[0].size=4,b=>b.flow.version=2,
+    b=>b.facts.values[0].inferred.bits=32,b=>b.facts.values[0].status='candidate',
+    b=>b.facts.values[0].sites[0].relation='derived',b=>b.facts.values[0].sites[0].input=1,
+    b=>b.facts.values[0].sites[0].address=fn.address,b=>b.facts.values[0].sites[0].signed=true,
+    b=>{b.facts.values[0].sites[0].signed=b.facts.values[0].inferred.signed=true},
+    b=>b.flow.partial=true,b=>b.module='e'.repeat(64),b=>b.facts.enabled=false]){
+    const changed=structuredClone(body)
+    change(changed)
+    assert.equal(inputSites(fn,changed).size,0,String(change))
+  }
+  const copy=fn.address+':1',inputs=body.flow.operations[0].inputs
+  body.high_operations.push({id:copy,address:fn.address,opcode:'COPY',block,width:16})
+  body.flow.operations.push({id:copy,inputs:[inputs[0]]})
+  inputs[0]={bits:16,source:copy}
+  assert.equal(inputSites(fn,body).size,0)
+  item.sites[0].via=[copy]
+  assert.equal(inputSites(fn,body).get(item),item.sites[0])
+  body.high_operations[1].opcode='CAST'
+  assert.equal(inputSites(fn,body).size,0)
+})
+
 test('Only a same-project High call can link to a precise instruction above the JS integer boundary',()=>{
   const source={module,rva:'0x100',address:'0x8000000000000100'}
   const edge={id:71,source,site:'0x110',instruction_mnemonic:'CALL'}
