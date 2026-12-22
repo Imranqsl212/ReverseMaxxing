@@ -477,7 +477,7 @@ def missing(db, pid, mid, cursor=None, limit=60, start=1):
             "next": pack_cursor(context, last, seen) if seen < total else None}
 
 
-async def preview(store, pid, mid, rva, *, unwind=False):
+async def preview(store, pid, mid, rva, *, unwind=False, label=None):
     """Show an exact committed start using an optional lightweight decoder."""
     from .deep_preview import preview as observe
-    return await observe(store, pid, mid, rva, unwind=unwind)
+    return await observe(store, pid, mid, rva, unwind=unwind, label=label)

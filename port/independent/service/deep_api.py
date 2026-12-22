@@ -8,7 +8,7 @@ import sqlite3
 import threading
 from typing import Annotated, Literal
 
-from fastapi import HTTPException, Request
+from fastapi import HTTPException, Request, Response
 from pydantic import Field
 
 from . import deep_catalog, deep_graph, deep_groups, deep_inputs, deep_questions, deep_reports, deep_views
@@ -31,6 +31,10 @@ class Selection(Model):
 class Location(Model):
     module: ModuleID
     rva: RVA
+
+
+class LabelCheck(Location):
+    label: str = Field(min_length=1, max_length=96)
 
 
 class Question(Model):
@@ -196,6 +200,12 @@ class Service:
         @api.get("/deep/{pid}/preview")
         async def preview(pid: ProjectID, module: ModuleID, rva: RVA, unwind: bool = False):
             return await deep_catalog.preview(self.local().store, pid, module, rva, unwind=unwind)
+
+        @api.post("/deep/{pid}/label")
+        async def label_check(pid: ProjectID, item: LabelCheck, response: Response):
+            response.headers["Cache-Control"] = "no-store"
+            return await deep_catalog.preview(self.local().store, pid, item.module, item.rva,
+                                              unwind=True, label=item.label)
 
         @api.get("/deep/{pid}/classes")
         async def classes(pid: ProjectID, module: ModuleID, cursor: str | None = None,

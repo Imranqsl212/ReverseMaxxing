@@ -14,7 +14,7 @@ import os
 import stat
 import threading
 
-from . import deep_catalog as catalog
+from . import deep_addresses, deep_catalog as catalog
 from .deep_engine_symbols import _File, _Invalid
 from .deep_index import hexadecimal
 
@@ -72,7 +72,7 @@ def _regions(file, module, base):
             at += width
 
 
-def _window(path, module, address, base, ceiling, stopped, verified=None, imports=None):
+def _window(path, module, address, base, ceiling, stopped, verified=None, imports=None, label=None):
     """Recheck the immutable module in small blocks and retain one prefix."""
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
     with os.fdopen(os.open(path, flags), "rb") as stream:
@@ -109,9 +109,13 @@ def _window(path, module, address, base, ceiling, stopped, verified=None, import
             if at <= position + ceiling and at + len(block) > position:
                 prefix.extend(block[max(position - at, 0):position + ceiling - at])
             hashed.update(block)
+            if label is not None:
+                label.feed(at, block)
             at += len(block)
         if imports is not None and hashed.hexdigest() == module["sha256"]:
             imports.read(file, base)
+        if label is not None and hashed.hexdigest() == module["sha256"]:
+            label.bind(file)
         current = path.lstat()
         if (at != initial.st_size or hashed.hexdigest() != module["sha256"]
                 or not os.path.samestat(initial, current) or initial.st_size != current.st_size
@@ -299,7 +303,7 @@ def _call(raw, op, location, base, arm):
     return hex(location - base), target - base if target is not None else None, "computed" if indirect else "unknown"
 
 
-def _unwind_listing(store, pid, cid, result, data, address, base, arm, stopped, imports):
+def _unwind_listing(store, pid, cid, result, data, address, base, arm, stopped, imports, label=None):
     """Walk reachable instruction prefixes, following in-range direct branches only."""
     extent = result["extent"]
     issues = set()
@@ -387,15 +391,21 @@ def _unwind_listing(store, pid, cid, result, data, address, base, arm, stopped, 
                             if extent["complete"] else "Part of the declared extent remains undecoded.")
     else:
         result["reason"] = "No supported instruction at the verified start."
-    if calls:
+    independent = bool(not arm and not conflict and listing and result["origin"].startswith("Capstone "))
+    if independent:
+        result["fingerprint"] = deep_addresses.fingerprint(result)
+        result["fragmentable"] = True
+    if calls or independent:
         with store.db() as db:
             db.execute("BEGIN")
             catalog._member(db, pid, result["module"])
             _annotate(db, result, cid, (calls[key] for key in sorted(calls)), pid, imports)
+            if independent:
+                deep_addresses.observe(db, result, cid, label, stopped)
     return result
 
 
-def _observe(store, pid, mid, rva, stopped, unwind):
+def _observe(store, pid, mid, rva, stopped, unwind, label=None):
     with store.db() as db:
         db.execute("BEGIN")
         module = catalog._member(db, pid, mid)
@@ -411,9 +421,12 @@ def _observe(store, pid, mid, rva, stopped, unwind):
     address = int(candidate["address"], 16)
     base = int(metadata["imagebase"], 16)
     arm = module["architecture"] == "arm64"
+    if label is not None and (module["format"] != "ELF" or module["architecture"] != "x86-64"):
+        raise ValueError("Choose an x86-64 ELF unwind preview to check a label.")
     limits = ["Linear preview of one loader candidate. Function boundaries and execution remain unconfirmed.",
               "Addresses use the preferred file image. Compare RVAs within this module."]
     result = {"module": mid, "candidate": candidate, "rva": rva, "address": candidate["address"],
+              "digest": module["sha256"], "references": [], "fragmentable": False,
               "imagebase": metadata["imagebase"], "partial": True, "status": "unavailable",
               "origin": candidate["origin"], "address_basis": "preferred-image", "limits": limits,
               "engine": {"known": bool(known), "stage": module["stage"]},
@@ -449,7 +462,7 @@ def _observe(store, pid, mid, rva, stopped, unwind):
         from .deep_engine_plt import Imports
         imports = Imports()
     try:
-        data = _window(store.blob(module), module, address, base, ceiling, stopped, verified, imports)
+        data = _window(store.blob(module), module, address, base, ceiling, stopped, verified, imports, label)
     except _Invalid:
         if unwind:
             result["reason"] = "No consistent, supported ELF frame description for this start."
@@ -460,7 +473,7 @@ def _observe(store, pid, mid, rva, stopped, unwind):
         raise InterruptedError("Preview cancelled.")
     if unwind:
         result["extent"] = verified
-        return _unwind_listing(store, pid, state["cid"], result, data, address, base, arm, stopped, imports)
+        return _unwind_listing(store, pid, state["cid"], result, data, address, base, arm, stopped, imports, label)
     result["origin"], lines = _decode(data, address, arm)
     if result["origin"] == "Studio arithmetic subset":
         limits.append("Capstone unavailable. Only a small arithmetic instruction subset is supported.")
@@ -499,23 +512,24 @@ def _observe(store, pid, mid, rva, stopped, unwind):
     return result
 
 
-def _serial(store, pid, mid, rva, stopped, unwind):
+def _serial(store, pid, mid, rva, stopped, unwind, label=None):
     # Never schedule several large digest scans at once.
     while not stopped():
         if _PREVIEW.acquire(timeout=0.1):
             try:
-                return _observe(store, pid, mid, rva, stopped, unwind)
+                return _observe(store, pid, mid, rva, stopped, unwind, label)
             finally:
                 _PREVIEW.release()
     raise InterruptedError("Preview cancelled.")
 
 
-async def preview(store, pid, mid, rva, *, unwind=False):
+async def preview(store, pid, mid, rva, *, unwind=False, label=None):
     """Return a bounded independent preview, leaving all analysis counts alone."""
     stop = threading.Event()
-    if type(unwind) is not bool:
+    if type(unwind) is not bool or (label is not None and not unwind):
         raise ValueError("Choose a preview mode.")
+    match = deep_addresses.Label(label) if label is not None else None
     try:
-        return await asyncio.to_thread(_serial, store, pid, mid, hexadecimal(rva), stop.is_set, unwind)
+        return await asyncio.to_thread(_serial, store, pid, mid, hexadecimal(rva), stop.is_set, unwind, match)
     finally:
         stop.set()

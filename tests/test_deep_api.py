@@ -413,6 +413,27 @@ class API(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(verified["unavailable"], [missing])
         self.assertEqual((await self.call(pid + "/report"))["images"], report["images"])
 
+    async def test_label_check_uses_the_local_byte_view_and_does_not_modify_results(self):
+        from test_deep_addresses import picture, CAPSTONE
+        pid = await self.submit([("preview", picture())])
+        state = await self.finish(pid)
+        mid = (await self.call(pid + "/modules"))["items"][0]["id"]
+        point = {"module": mid, "rva": "0x1000", "label": "export-image"}
+        path = str(self.client.base_url).rstrip("/") + pid + "/label"
+        result = await self.client.post(path, json=point)
+        self.assertEqual(result.status_code, 200, result.text[:250])
+        self.assertIn("no-store", result.headers["cache-control"])
+        self.assertNotIn(point["label"], str(result.request.url))
+        data = result.json()
+        if CAPSTONE:
+            self.assertTrue(data["fragmentable"])
+            self.assertEqual([v.get("label") for v in data["references"]], [None, point["label"]])
+        await self.post(pid + "/label", json=dict(point, rva="0x1001"), code=404)
+        await self.post(pid + "/label", json=dict(point, label="a"*97), code=422)
+        await self.post(pid + "/label", json=dict(point, module="0"*64), code=404)
+        self.assertNotIn(point["label"], str(await self.call(pid + "/report")))
+        self.assertEqual(state, await self.call(pid))
+
     async def test_find_exact_start_and_reject_unobserved_addresses(self):
         pid = await self.submit()
         summary = await self.finish(pid)
