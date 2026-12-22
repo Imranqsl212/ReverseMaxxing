@@ -334,6 +334,33 @@ class API(unittest.IsolatedAsyncioTestCase):
         await self.call("/" + "1" * 32, code=404)
         self.assertEqual(self.backend.calls, [])
 
+    async def test_reactivation_keeps_independent_locations_for_two_projects_with_a_shared_module(self):
+        first = await self.submit()
+        await self.finish(first)
+        changed = declaration("paint.dll", "paint", tag=2)
+        second = await self.submit((DEFAULT[0], (DEFAULT[1][0], changed)), first[1:])
+        await self.finish(second)
+        a, a_library = (await self.call(first + "/modules"))["items"]
+        b, b_library = (await self.call(second + "/modules"))["items"]
+        self.assertEqual(a["id"], b["id"])
+        self.assertNotEqual(a_library["id"], b_library["id"])
+        left = dict(module=a["id"], rva="0x1010")
+        right = dict(module=b_library["id"], rva="0x1010")
+        for project, point in ((first,left),(second,right)):
+            result = (await self.post(project + "/select", json=point))["function"]
+            self.assertEqual({key:result[key] for key in point}, point)
+        self.assertEqual(await self.post(first + "/activate"), {"active":first[1:]})
+        await self.api.deep.close()
+        self.assertEqual((await self.call("/recent"))["active"]["selection"], left)
+        self.assertEqual((await self.call(first))["selection"], left)
+        self.assertEqual((await self.call(second))["selection"], right)
+        folder = dict(module=a_library["id"], rva=None)
+        self.assertEqual(await self.post(first + "/select",json=folder), {"selection":folder})
+        await self.post(second + "/activate")
+        await self.api.deep.close()
+        self.assertEqual((await self.call("/recent"))["active"]["selection"], right)
+        self.assertEqual((await self.call(first))["selection"], folder)
+
     async def test_save_reload_verify_and_changed_module(self):
         pid = await self.submit()
         summary = await self.finish(pid)

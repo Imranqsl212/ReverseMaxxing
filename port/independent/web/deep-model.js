@@ -320,21 +320,31 @@ export function markedText(text,ranges){
   return pieces
 }
 
-// Ordered writes prevent an older activation from becoming the saved location
-// after a fast cross-module jump. Pending selections may be superseded before
-// they start. Every caller still gets a settled promise.
+// A selection also activates its project. Serialize the writes globally but
+// coalesce unsent positions only within the same project. An activation-only
+// request must never erase the location a previous visit just selected.
 export function selections(api){
   let tail=Promise.resolve(),pending=0
+  const positions=new Map()
   return (id,selection)=>{
+    const target=targetOf(selection)
+    if(!projectId(id)||selection!=null&&!target&&!(moduleId(selection.module)&&selection.rva===null))
+      return Promise.reject(fail('identity'))
+    const where=selection==null?null:{module:selection.module,rva:target?canonicalRva(target.rva):null}
     const request=++pending
+    if(where)positions.set(id,request)
     const write=async()=>{
-      if(request!==pending)return null
       const path=projectURL(id)
-      if(!selection)return post(api,path+'/activate')
-      const target=targetOf(selection)
-      if(!target&&!(moduleId(selection.module)&&selection.rva===null))throw fail('identity')
-      const result=await post(api,path+'/select',target||{module:selection.module,rva:null})
-      if(target&&!sameTarget(target,result?.function))throw fail('identity')
+      if(!where){
+        if(request!==pending)return null
+        const result=await post(api,path+'/activate')
+        if(result?.active!==id)throw fail('identity')
+        return result
+      }
+      if(positions.get(id)!==request)return null
+      positions.delete(id)
+      const result=await post(api,path+'/select',where)
+      if(!sameTarget(where,target?result?.function:result?.selection))throw fail('identity')
       return result
     }
     const active=tail.then(write)

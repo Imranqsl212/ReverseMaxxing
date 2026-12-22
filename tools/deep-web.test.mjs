@@ -257,6 +257,52 @@ test('A late save cannot replace the last selection and a response from another 
   assert.deepEqual((await choose(id,target)).function,target)
 })
 
+test('A → B → A keeps the newest queued position in each project even if a previous write is slow',async()=>{
+  const other='b'.repeat(32),locations=new Map(),events=[]
+  let finish
+  const choose=selections(async(path,{body})=>{
+    const [, ,pid,method]=path.split('/')
+    const point=JSON.parse(body)
+    events.push([pid,method])
+    if(events.length===1)await new Promise(resolve=>{finish=resolve})
+    if(method==='activate')return {active:pid}
+    locations.set(pid,point)
+    return point.rva===null?{selection:point}:{function:point}
+  })
+  const first=choose(id,target)
+  await Promise.resolve()
+  const skipped=choose(other,target)
+  const newer={module:moduleB,rva:'0x7'}
+  const inB=choose(other,newer)
+  const inA=choose(id,{module:moduleA,rva:null})
+  const back=choose(id,null)
+  finish()
+  await first
+  assert.equal(await skipped,null)
+  assert.deepEqual(await inB,{function:newer})
+  assert.deepEqual(await inA,{selection:{module:moduleA,rva:null}})
+  assert.deepEqual(await back,{active:id})
+  assert.deepEqual(locations.get(other),newer)
+  assert.deepEqual(locations.get(id),{module:moduleA,rva:null})
+  assert.deepEqual(events,[[id,'select'],[other,'select'],[id,'select'],[id,'activate']])
+})
+
+test('Invalid navigation cannot displace a valid selection and every receipt identifies the chosen project or module',async()=>{
+  const choose=selections(async(path,{body})=>{
+    if(path.endsWith('/activate'))return {active:'c'.repeat(32)}
+    const row=JSON.parse(body)
+    return row.rva===null?{selection:{module:moduleB,rva:null}}:
+      {function:{...row,rva:canonicalRva(row.rva)}}
+  })
+  const valid=choose(id,{module:moduleA,rva:'0x01FF'})
+  const rejected=assert.rejects(choose(id,{module:'bad',rva:null}),tagged('identity'))
+  await rejected
+  assert.deepEqual(await valid,{function:target})
+  await assert.rejects(choose(id,{module:moduleA,rva:null}),tagged('identity'))
+  await assert.rejects(choose(id),tagged('identity'))
+  assert.deepEqual((await choose(id,target)).function,target)
+})
+
 test('Pseudocode maps in both directions across several instructions and overlapping UTF-16 spans',()=>{
   const instructions=[{address:'0x20000000000001'},{address:'0x20000000000002'}]
   const text='🍃 = width + 1;'
