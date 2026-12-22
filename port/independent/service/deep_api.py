@@ -196,6 +196,28 @@ class Service:
         async def preview(pid: ProjectID, module: ModuleID, rva: RVA, unwind: bool = False):
             return await deep_catalog.preview(self.local().store, pid, module, rva, unwind=unwind)
 
+        @api.get("/deep/{pid}/classes")
+        async def classes(pid: ProjectID, module: ModuleID, cursor: str | None = None,
+                          limit: PageSize = 20, rtti: RVA | None = None):
+            from . import deep_engine_cpp
+            from .deep_index import identity, hexadecimal, pack_cursor, unpack_cursor
+            if cursor is not None and rtti is not None:
+                raise ValueError("Choose a class or a page cursor.")
+            result = await deep_engine_cpp.classes(self.local().store, pid, module)
+            rows = result.pop("classes")
+            if rtti is not None:
+                target = hexadecimal(rtti)
+                rows = [row for row in rows if row["rtti"] and row["rtti"]["rva"] == target]
+                return dict(result, items=rows, next=None)
+            # Class tables are small, immutable observations, read only on demand.
+            # Bind pages to the verified member and to the parser's exact output.
+            scope = ("classes", pid, module, result["profile"], result["sha256"], identity(rows))
+            start, = unpack_cursor(scope, cursor, 1) if cursor is not None else (0,)
+            if start and start >= len(rows):
+                raise ValueError("Class page no longer available.")
+            end = start + limit
+            return dict(result, items=rows[start:end], next=pack_cursor(scope, end) if end < len(rows) else None)
+
         @api.get("/deep/{pid}/function")
         def function(pid: ProjectID, module: ModuleID, rva: RVA, refine: bool = True):
             return read(deep_views.detail, pid, module, rva, refine)

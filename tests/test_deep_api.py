@@ -127,6 +127,38 @@ class API(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(state["status"], status, state)
         return state
 
+    async def test_class_evidence_requires_project_and_snapshot(self):
+        pid = await self.submit()
+        await self.finish(pid)
+        left, right = [f["id"] for f in (await self.call(pid + "/modules"))["items"]]
+        url = pid + "/classes"
+        result = await self.call(url, params=dict(module=left))
+        self.assertEqual(result["items"], [])
+        self.assertEqual(result["status"], "unavailable")
+        self.assertIn("unsupported-image", result["reasons"])
+        self.assertTrue(result["partial"])
+        self.assertNotIn("classes", result)
+        await self.call(url, params=dict(module="1"*64), code=404)
+        await self.call(url, params=dict(module=left, limit=201), code=422)
+        await self.call(url, params=dict(module=left), headers={"Authorization": ""}, code=401)
+        source = importlib.import_module(PACKAGE + ".deep_engine_cpp")
+        rows = [{"name": "Base", "rtti": {"rva": "0x20"}},
+                {"name": "Round", "rtti": {"rva": "0x30"}}, {"name": "Plain", "rtti": None}]
+        async def checked(store, project, module):
+            return dict(result, module=module, classes=rows)
+        with patch.object(source, "classes", checked):
+            first = await self.call(url, params=dict(module=left, limit=1))
+            self.assertEqual(first["items"], rows[:1])
+            rest = await self.call(url, params=dict(module=left, cursor=first["next"]))
+            self.assertEqual(rest["items"], rows[1:])
+            self.assertIsNone(rest["next"])
+            await self.call(url, params=dict(module=right, cursor=first["next"]), code=422)
+            await self.call(url, params=dict(module=left, rtti="0x30", cursor=first["next"]), code=422)
+            self.assertEqual((await self.call(url, params=dict(module=left, rtti="0x0030")))["items"], rows[1:2])
+            self.assertEqual((await self.call(url, params=dict(module=left, rtti="0x40")))["items"], [])
+            rows[0]["name"] = "Corrected"
+            await self.call(url, params=dict(module=left, cursor=first["next"]), code=422)
+
     async def test_lazy_authenticated_and_bounded(self):
         self.assertIsNone(self.api.deep._runner)
         self.assertIsNone((await self.call("/recent"))["active"])
