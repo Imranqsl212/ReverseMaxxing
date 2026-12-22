@@ -577,3 +577,22 @@
   .dpa-declaration-progress>.dpa-head:first-child{align-items:start;flex-direction:column}
   .dpa-declarations article .dpa-actions{gap:4px 8px}
 }
+
+/* A checked path sits next to the partial range, outside the engine graph. */
+.dpa-frame-search,.dpa-frame-answer{display:grid;grid-template-columns:minmax(0,1fr);gap:7px}
+.dpa-frame-search{padding-block:4px;border-block-end:1px solid var(--line)}
+.dpa-frame-search [data-deep=frame-open][aria-expanded=true]{color:var(--accent);background:var(--selected)}
+.dpa-frame-search :is(button,code,strong,small,summary){overflow-wrap:anywhere;white-space:normal}
+.dpa-frame-search>.dpa-seek input{font-family:var(--font-body)}
+.dpa-frame-answer ol,.dpa-frame-answer ul{padding-inline-start:24px;margin:0}
+.dpa-frame-answer ol>li{padding-block:4px;border-block-start:1px solid var(--line)}
+.dpa-frame-answer ol>li::marker{color:var(--secondary);font-variant-numeric:tabular-nums}
+.dpa-frame-answer ol>li>code{white-space:pre-wrap;display:block;color:var(--secondary)}
+.dpa-frame-answer .dpa-actions{gap:3px 9px}
+.dpa-frame-answer [data-deep=frame-site]{font:600 12px/1.45 var(--mono);padding:2px}
+.dpa-frame-answer summary{font-size:12px;padding-block:3px}
+.dpa-frame-answer details[open]{width:100%}
+@container dpa-reader (width < 560px){
+  .dpa-frame-search .dpa-seek label{flex-basis:100%;max-width:none}
+  .dpa-frame-answer ol,.dpa-frame-answer ul{padding-inline-start:18px}
+}

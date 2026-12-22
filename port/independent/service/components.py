@@ -50,7 +50,7 @@ REQUIRED = {
             "flow.js", "type-hints.js", "extensions.js", "extensions.css", "release-diff.js", "review-model.js", "review-panel.js", "build-review.js",
             "deep.js", "deep-inspector.js", "deep-model.js", "deep-questions.js", "deep-labels.js", "deep-classes.js", "deep.css",
             "deep-references.js", "deep-calculations.js", "deep-switches.js", "deep-fragment.js", "deep-operations.js",
-            "deep-place.js", "deep-declarations.js",
+            "deep-place.js", "deep-declarations.js", "deep-frame-route.js",
             "arithmetic.js", "arithmetic.css", "debug.js", "debug.css", "findbytes.js",
             "runtime.js", "runtime-worker.js", "lessons.js", "form.svg", "mark.svg")) + tuple(
         "reversemaxxing/" + name + ".py" for name in (
