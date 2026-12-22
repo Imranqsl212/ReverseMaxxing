@@ -33,6 +33,17 @@ class Location(Model):
     rva: RVA
 
 
+class Place(Location):
+    digest: ModuleID
+    site: RVA
+    fingerprint: ModuleID
+    expected: ProjectID | None
+
+
+class ForgetPlace(Model):
+    expected: ProjectID
+
+
 class LabelCheck(Location):
     label: str = Field(min_length=1, max_length=96)
 
@@ -162,7 +173,7 @@ class Service:
 
         @api.get("/deep/{pid}")
         def status(pid: ProjectID):
-            return read(deep_views.status, pid)
+            return read(deep_views.workspace, pid)
 
         @api.post("/deep/{pid}/activate")
         def activate(pid: ProjectID):
@@ -206,6 +217,38 @@ class Service:
         @api.get("/deep/{pid}/preview")
         async def preview(pid: ProjectID, module: ModuleID, rva: RVA, unwind: bool = False):
             return await deep_catalog.preview(self.local().store, pid, module, rva, unwind=unwind)
+
+        def apply_place(pid, expected, point=None):
+            try:
+                with self.local().store.db(True) as db:
+                    return deep_views.change_place(db, pid, expected, point)
+            except deep_views.Conflict as exc:
+                raise HTTPException(409, str(exc)) from None
+
+        @api.post("/deep/{pid}/place")
+        async def remember(pid: ProjectID, item: Place, response: Response):
+            from .deep_index import hexadecimal
+            response.headers["Cache-Control"] = "no-store"
+            # Verify bytes outside a write transaction. Only an instruction boundary
+            # in the matching, independently decoded frame can be bookmarked.
+            async with self._verifying:
+                try:
+                    frame = await deep_catalog.preview(self.local().store, pid, item.module,
+                                                       item.rva, unwind=True)
+                except (OSError, ValueError):
+                    raise HTTPException(409, "Reopen the frame to verify its file.") from None
+            place = item.model_dump(exclude={"expected"})
+            place.update(rva=hexadecimal(item.rva), site=hexadecimal(item.site))
+            if (frame["status"] != "preview" or
+                    any(frame.get(k) != place[k] for k in ("module", "digest", "rva", "fingerprint")) or
+                    not any(row["rva"] == place["site"] for row in frame["instructions"])):
+                raise HTTPException(409, "Reopen this instruction in a matching frame.")
+            return await asyncio.to_thread(apply_place, pid, item.expected, place)
+
+        @api.post("/deep/{pid}/forget-place")
+        def forget(pid: ProjectID, item: ForgetPlace, response: Response):
+            response.headers["Cache-Control"] = "no-store"
+            return apply_place(pid, item.expected)
 
         @api.post("/deep/{pid}/label")
         async def label_check(pid: ProjectID, item: LabelCheck, response: Response):

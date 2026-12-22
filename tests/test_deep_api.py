@@ -434,6 +434,72 @@ class API(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(point["label"], str(await self.call(pid + "/report")))
         self.assertEqual(state, await self.call(pid))
 
+    async def test_frame_place_survives_a_restart_without_copying_a_query_or_raising_priority(self):
+        from test_deep_addresses import picture, CAPSTONE
+        if not CAPSTONE:
+            self.skipTest("Checked frame navigation uses Capstone")
+        source = picture()
+        pid = await self.submit([("Editor", source)])
+        before = await self.finish(pid)
+        self.assertIsNone(before["place"])
+        module = (await self.call(pid + "/modules"))["items"][0]["id"]
+        frame = await self.post(pid + "/label", json=dict(module=module, rva="0x1000", label="export-image"))
+        point = {k: frame[k] for k in ("module", "rva", "digest", "fingerprint")}
+        point["site"] = "0x1007"
+        jobs = await self.call(pid + "/jobs")
+        published = await self.call(pid + "/report")
+        prior_calls = len(self.backend.calls)
+        response = await self.post(pid + "/place", json=dict(point, expected=None))
+        first = response["place"]
+        self.assertEqual(set(first), set(point) | {"token"})
+        self.assertEqual({k: first[k] for k in point}, point)
+        await self.api.deep.close()
+        self.assertEqual(await self.call(pid), dict(before, place=first))
+        self.assertEqual(await self.call(pid + "/jobs"), jobs)
+        self.assertEqual(await self.call(pid + "/report"), published)
+        self.assertEqual(len(self.backend.calls), prior_calls)
+        with self.runner().store.db() as db:
+            self.assertNotIn("export-image", str([tuple(row) for row in db.execute("SELECT * FROM settings")]))
+        next_place = dict(point, site="0x1000", expected=first["token"])
+        await self.post(pid + "/place", json=dict(next_place, label="never saved"), code=422)
+        await self.post(pid + "/place", json=dict(next_place, expected=None), code=409)
+        second = (await self.post(pid + "/place", json=next_place))["place"]
+        self.assertNotEqual(first["token"], second["token"])
+        self.assertEqual(second["site"], "0x1000")
+        await self.post(pid + "/place", json=next_place, code=409)
+        await self.post(pid + "/forget-place", json={"expected":first["token"]}, code=409)
+        self.assertEqual((await self.call(pid))["place"], second)
+        copy = await self.submit([("Renamed", source)], base=pid[1:])
+        self.assertIsNone((await self.finish(copy))["place"])
+        self.assertEqual((await self.call(pid))["place"], second)
+        self.assertEqual(await self.post(pid + "/forget-place", json={"expected":second["token"]}),
+                         {"place":None})
+        self.assertEqual((await self.call(pid))["place"], None)
+        self.assertEqual((await self.call("/recent"))["active"]["id"], copy[1:])
+
+    async def test_recheck_frame_before_remembering_an_instruction(self):
+        from test_deep_addresses import picture, CAPSTONE
+        if not CAPSTONE:
+            self.skipTest("Checked frame navigation uses Capstone")
+        pid = await self.submit([("Editor", picture())])
+        state = await self.finish(pid)
+        module = (await self.call(pid + "/modules"))["items"][0]["id"]
+        frame = await self.call(pid + "/preview", params=dict(module=module, rva="0x1000", unwind=True))
+        point = {k: frame[k] for k in ("module", "rva", "digest", "fingerprint")}
+        point.update(site="0x1007", expected=None)
+        for changes in (dict(site="0x1001"), dict(digest="f"*64), dict(fingerprint="f"*64)):
+            await self.post(pid + "/place", json=dict(point, **changes), code=409)
+        await self.post(pid + "/place", json=dict(point,module="f"*64), code=404)
+        await self.post(pid + "/place", json=dict(point,site="x"), code=422)
+        store = self.runner().store
+        with store.db() as db:
+            blob = store.blob(db.execute("SELECT * FROM modules WHERE mid=?",(module,)).fetchone())
+        with blob.open("r+b") as stream:
+            stream.seek(0x1007)
+            stream.write(b"\x00")
+        await self.post(pid + "/place", json=point, code=409)
+        self.assertEqual(state, await self.call(pid))
+
     async def test_find_a_label_from_the_project_before_selecting_any_function(self):
         from test_deep_addresses import picture, CAPSTONE
         from test_deep_registrations import sample

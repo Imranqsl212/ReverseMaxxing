@@ -5,10 +5,11 @@ from __future__ import annotations
 import json
 import re
 import time
+import uuid
 import zlib
 
 from . import deep_cpp
-from .deep_index import COMPACT_SUFFIX, hexadecimal, pack_cursor, stamp, unpack_cursor
+from .deep_index import COMPACT_SUFFIX, dump, hexadecimal, pack_cursor, stamp, unpack_cursor
 from .deep_store import _active, available, member, one, project
 
 FIELDS = ("known", "successful", "partial", "errors", "skipped", "remaining",
@@ -66,6 +67,34 @@ def status(db, pid):
                 indexed=bool(modules and indexed and pr["ready"]), ready=bool(pr["ready"]),
                 linked=bool(pr["linked"]), grouped=bool(pr["grouped"]), gaps=gaps, selection=selection,
                 resumable=bool(resumable and pr["ready"]))
+
+
+def _place(db, pid):
+    row = db.execute("SELECT value FROM settings WHERE key=?", ("frame-place/1/" + pid,)).fetchone()
+    return json.loads(row[0]) if row else None
+
+
+def workspace(db, pid):
+    # Private navigation state is deliberately absent from reports and analysis snapshots.
+    return dict(status(db, pid), place=_place(db, pid))
+
+
+def change_place(db, pid, expected, point=None):
+    """Commit only the pre-verified position. Never change selection or schedule work."""
+    project(db, pid)
+    previous = _place(db, pid)
+    if expected != (previous["token"] if previous else None):
+        raise Conflict("Another view changed this position. Refresh the project.")
+    key = "frame-place/1/" + pid
+    if point is None:
+        db.execute("DELETE FROM settings WHERE key=?", (key,))
+        return {"place": None}
+    if member(db, pid, point["module"])["sha256"] != point["digest"]:
+        raise Conflict("The selected module changed.")
+    value = {k: point[k] for k in ("module", "digest", "rva", "site", "fingerprint")}
+    value["token"] = uuid.uuid4().hex
+    db.execute("INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)", (key, dump(value)))
+    return {"place": value}
 
 
 def _slice(context, items, limit, start, total):
