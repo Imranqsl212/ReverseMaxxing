@@ -9,6 +9,7 @@ import {labelMatches} from './deep-labels.js'
 import {canRemember,createPlaces,placeStep} from './deep-place.js'
 import {createClasses,supportsClasses} from './deep-classes.js'
 import {createDeclarations,declarationView} from './deep-declarations.js'
+import {createExportLayout,exportLocation} from './deep-export-layout.js'
 import {createReferences} from './deep-references.js'
 import {createFragment} from './deep-fragment.js'
 import {createFrameRoute,frameMatches} from './deep-frame-route.js'
@@ -76,6 +77,8 @@ const previewMessages={
   'No supported native modules.':'Поддерживаемые нативные модули не найдены.',
   'Project relationships are still pending.':'Связи проекта ещё не установлены.',
   'Studio closed during analysis.':'Во время анализа Studio закрылась.',
+  'Low disk space. Free space for working copies plus 8 GiB, then resume.':
+    'Мало места на диске. Освободите место для рабочих копий и ещё 8 ГиБ резерва, затем возобновите разбор.',
   'Only the file prefix was inspected.':'Проверено только начало файла.',
   'Ghidra call instruction':'Ghidra · прежняя модель вызова',
   'Ghidra call flow':'Ghidra · модель вызова',
@@ -875,6 +878,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
     t,api,notify,useRead,button,tag,status,label,number,Failure,busy,unsaved,Reference,Edge,factLabel,ImportDetails,previewText
   })
   const Classes=createClasses(React,{t,button,tag,number,status,useRead,Failure})
+  const ExportLayout=createExportLayout(React,{api,t,button,tag,number,useRead,busy})
   const Declarations=createDeclarations(React,{api,t,button,tag,number,size,status,useRead,Failure,busy})
   const References=createReferences(React,{api,t,button,tag,number,status})
   const {usePlace,SavedPlace,Remember}=createPlaces(React,{api,t,button,tag,unsaved})
@@ -1140,12 +1144,23 @@ export function createDeep(React,{api,download,notify,uiText:t}){
     const {catalog:module,catalogKind:kind,catalogPage:page}=view
     const url=catalogURL(path,module.id,kind,page)
     const missing=kind==='missing'
+    const layout=kind==='exports'&&page.layout
+    const prepared=useRef()
     const read=useRead(url,{revision,
+      first:prepared.current?()=>{
+        const pending=prepared.current
+        prepared.current=null
+        return pending?.url===url&&pending.page===page?pending.reply:null
+      }:undefined,
       poll:data=>!missing&&working&&data.metadata?.status==='queued'?2400:null
     })
     const {loading,retry}=read
-    const mismatch=page.rva&&read.data&&read.data.items[0]?.rva!==page.rva
-    const data=mismatch?null:read.data
+    const source=read.data?.metadata
+    const mismatch=read.data&&(source?.module&&source.module!==module.id||
+      source?.digest&&module.sha256&&source.digest!==module.sha256||
+      page.rva&&read.data.items[0]?.rva!==page.rva||
+      page.exportPoint&&!exportLocation(path,module,kind,page.exportPoint,read.data))
+    const data=mismatch||read.error&&(layout||page.exportPoint)?null:read.data
     const error=mismatch?{deepProblem:'identity'}:read.error
     const [input,type]=useState(page.rva||'')
     const controls=useRef(),heading=useRef(),shown=useRef(),field=useRef()
@@ -1163,7 +1178,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
     }
     useEffect(()=>type(page.rva||''),[kind,page.rva])
     useLayoutEffect(()=>{
-      if(!data||shown.current===page||!(page.rva||page.focus||page.focusFirst))return
+      if(layout||!data||shown.current===page||!(page.rva||page.focus||page.focusFirst))return
       shown.current=page
       const active=typeof document!=='undefined'&&document.activeElement
       if(active&&active.matches('input,select,textarea,[contenteditable=true]')&&
@@ -1178,6 +1193,19 @@ export function createDeep(React,{api,download,notify,uiText:t}){
     const coverage=catalogCoverage(data,kind)
     const reset={catalogUnwind:false,catalogRange:null,catalogSite:null,catalogProposal:null,catalogSource:null}
     const capture=selection=>({catalogPage:{...page,focus:selection||selected}})
+    const layoutPage=state=>({...page,layout:state,focus:selected})
+    function switchLayout(next,previous,mode='push'){
+      check(null)
+      go({...reset,catalogPage:layoutPage(next),catalogPreview:null},mode,
+        previous?{catalogPage:layoutPage(previous)}:capture())
+    }
+    function openExport(receipt){
+      check(null)
+      const {change,saved}=receipt
+      prepared.current={url:receipt.url,reply:receipt.reply,page:change.catalogPage}
+      go({...reset,...change},'push',{catalogPage:layoutPage(saved)})
+      if(receipt.url===url)retry()
+    }
     function openFrame({source,provider,catalog,rva,back},site){
       check(null)
       const previous=capture()
@@ -1321,6 +1349,9 @@ export function createDeep(React,{api,download,notify,uiText:t}){
             coverage.queued?' · '+label('queued'):''),
           (coverage.more||missing)&&button(missing?t('Refresh','Обновить'):t('Show newly indexed entries','Показать новые записи'),
             ()=>page.cursor?change({start:page.start||1}):retry(),tag('catalog-refresh',{className:'dpa-link'}))),
+        kind==='exports'&&h(ExportLayout,{path,module,source:data,view:layout,change:switchLayout,
+          open:openExport,reload:retry})),
+      data&&!layout&&h(Fragment,null,
         h(Pager,{prefix:'catalog-',page:data,start:page,trail:page.trail,allowJump:true,go:change}),
         !data.items.length&&h('p',null,coverage.queued?
           t('No entries available here yet.','Здесь пока нет доступных записей.'):
@@ -1888,7 +1919,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
       focusing(true)
     }
     const catalog=(item,rva=null,site=null,capture)=>{
-      go({panel:'catalog',catalog:{id:item.id,name:item.name,architecture:item.architecture},
+      go({panel:'catalog',catalog:{id:item.id,name:item.name,architecture:item.architecture,sha256:item.sha256},
         catalogKind:'starts',catalogPage:rva?{rva}:{},catalogPreview:rva,catalogUnwind:!!site||!!item.frame,catalogRange:null,
         catalogSite:site,catalogProposal:null,catalogSource:item.labelSource||item.savedPlace||null},
         'push',capture)

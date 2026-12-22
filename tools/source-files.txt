@@ -252,6 +252,7 @@ port/independent/web/deep-call-checks.js
 port/independent/web/deep-call-context.js
 port/independent/web/deep-classes.js
 port/independent/web/deep-declarations.js
+port/independent/web/deep-export-layout.js
 port/independent/web/deep-fragment.js
 port/independent/web/deep-frame-route.js
 port/independent/web/deep-inspector.js
@@ -443,6 +444,7 @@ tools/deep-action-search.test.mjs
 tools/deep-arguments.test.mjs
 tools/deep-call-context.test.mjs
 tools/deep-declarations.test.mjs
+tools/deep-export-layout.test.mjs
 tools/deep-fragment.test.mjs
 tools/deep-frame-route.test.mjs
 tools/deep-labels.test.mjs

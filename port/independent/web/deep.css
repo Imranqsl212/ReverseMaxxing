@@ -728,3 +728,28 @@
   .dpa-action-terms button{flex:1 1 120px}
   .dpa-action .dpa-action-sites button{padding-inline:5px}
 }
+
+/* Optional address neighbourhoods stay inside the export catalog. */
+.dpa-export-map{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:12px}
+.dpa-export-map h3,.dpa-export-map li{scroll-margin-block:14px}
+.dpa-export-map details[open]>*+*{margin-top:8px}
+.dpa-export-map ul{display:grid;grid-template-columns:minmax(0,1fr);list-style:none;margin:0;padding:0}
+.dpa-export-map li{
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;
+  gap:6px 12px;min-width:0;border-top:1px solid var(--line)
+}
+.dpa-export-map li[data-supports]{padding-block:10px}
+.dpa-export-map li>div:first-child{flex:1 1 240px}
+.dpa-export-map :is(button,code,small){white-space:normal;overflow-wrap:anywhere}
+.dpa .dpa-export-region{
+  width:100%;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;
+  gap:2px 12px;text-align:start;padding:11px 8px;border:0;background:transparent
+}
+.dpa .dpa-export-region:hover{background:var(--selected)}
+.dpa-export-region strong{font:600 14px/1.35 var(--mono);color:var(--accent)}
+.dpa-export-region small{grid-column:1/-1}
+.dpa-export-region code{color:var(--secondary)}
+@container dpa-reader (width < 570px){
+  .dpa .dpa-export-region{grid-template-columns:minmax(0,1fr)}
+  .dpa-export-map li>.dpa-actions{width:100%}
+}
