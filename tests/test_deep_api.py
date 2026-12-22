@@ -131,6 +131,34 @@ class API(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(state["status"], status, state)
         return state
 
+    async def test_capacity_is_authenticated_read_only_and_includes_the_creation_guard(self):
+        intake = importlib.import_module(PACKAGE + ".deep_inputs")
+        home = self.home / "library"
+        home.mkdir(exist_ok=True)
+        folder = home / "deep-v1"
+        await self.call("/capacity", headers={"Authorization": ""}, code=401)
+        current = await self.call("/capacity")
+        self.assertTrue(current["free"].isdecimal())
+        self.assertIsNone(self.api.deep._runner)
+        self.assertFalse(folder.exists())
+        folder.mkdir()
+        reserve, overhead = 8 << 30, 16 << 20
+        required = reserve + overhead + 2 * 4096
+        files = [{"path": "image", "size": 12000}, {"path": "empty", "size": 0}]
+        with patch.object(intake.shutil, "disk_usage") as usage, patch.object(intake, "space", self.check_disk):
+            usage.return_value.free = required - 1
+            self.assertEqual(await self.call("/capacity"), dict(
+                free=str(required - 1), reserve=reserve, overhead=overhead, probe=4096, copies=3))
+            usage.assert_called_once_with(folder)
+            self.assertFalse(list(folder.iterdir()))
+            await self.post("", json=dict(name="Small", files=files), code=503)
+            usage.return_value.free = required
+            receipt = await self.post("", json=dict(name="Small", files=files))
+            self.assertEqual((receipt["free"], receipt["estimate"]), (required, 48000))
+            usage.side_effect = OSError("private/path")
+            error = await self.call("/capacity", code=503)
+            self.assertNotIn("private/path", str(error))
+
     async def test_heap_profile_is_pinned_on_creation_and_inherited_only_for_a_compatible_base(self):
         first = await self.submit(memory="compact")
         state = await self.finish(first)

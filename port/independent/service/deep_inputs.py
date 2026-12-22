@@ -18,6 +18,8 @@ PROBE = 4096
 MAX_FILES = 100_000
 MAX_MANIFEST = 16 * 1024 * 1024
 RESERVE = 8 * 1024**3
+INSPECTION_OVERHEAD = 16 << 20
+WORKING_COPIES = 3
 FAT = {bytes.fromhex(key): value for key, value in {
     "cafebabe": (">", False), "bebafeca": ("<", False),
     "cafebabf": (">", True), "bfbafeca": ("<", True),
@@ -73,6 +75,24 @@ def validate_selection(files):
 
 class DiskReserveError(RuntimeError):
     """A resumable capacity limit, independent of parser and engine failures."""
+
+
+def capacity(home: Path) -> dict:
+    """Advisory snapshot. Do not create a store, touch the index or recover jobs."""
+    folder = home / "deep-v1"
+    try:
+        try:
+            mode = folder.lstat().st_mode
+        except FileNotFoundError:
+            folder = home
+        else:
+            if not stat.S_ISDIR(mode):
+                raise OSError()
+        free = shutil.disk_usage(folder).free
+    except OSError:
+        raise RuntimeError("Cannot check free space for the local index.") from None
+    return dict(free=str(free), reserve=RESERVE, overhead=INSPECTION_OVERHEAD,
+                probe=PROBE, copies=WORKING_COPIES)
 
 
 def space(folder: Path, needed: int = 0) -> int:

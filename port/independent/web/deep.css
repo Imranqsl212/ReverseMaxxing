@@ -62,6 +62,10 @@
 .dpa-form{display:grid;gap:14px;border-top:1px solid var(--line);padding-top:18px;font-size:14px}
 .dpa-form :is(input,select){font-size:14px;min-height:38px}
 .dpa-form summary{font-weight:560}
+.dpa-capacity{display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 12px;font-size:13px;color:var(--secondary)}
+.dpa-capacity>div{flex:1 1 315px}
+.dpa-capacity p{margin-top:4px}
+.dpa-capacity button{flex:none}
 .dpa-memory{display:grid;gap:6px;padding-top:10px;border-top:1px solid var(--line)}
 .dpa-memory label{display:flex;align-items:center;justify-content:space-between;gap:6px 14px;flex-wrap:wrap}
 .dpa-memory select{flex:1 1 230px}

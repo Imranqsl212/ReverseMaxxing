@@ -207,6 +207,11 @@ class Service:
         def recent():
             return {"active": self.recent()}
 
+        @api.get("/deep/capacity")
+        def capacity(response: Response):
+            response.headers["Cache-Control"] = "no-store"
+            return deep_inputs.capacity(Path(self.home))
+
         @api.post("/deep")
         async def new_project(request: Request):
             data = await _manifest(request)

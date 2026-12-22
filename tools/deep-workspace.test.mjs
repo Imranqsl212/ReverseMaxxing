@@ -11,6 +11,88 @@ const page={items,next:'next',start:1,start_cursor:'checked'}
 const early={...firstView(),table:'starts',query:'0x9e20'}
 const origin=indexEntry('starts',right)
 
+// Drive the picker and its read effect without a browser or any files on disk.
+function renderPickerComponent(type,props){
+  const slots=[]
+  let index=0,writes=0
+  function slot(init){return slots[index++]??=init()}
+  const hooks={
+    useState(value){
+      const state=slot(()=>({value:typeof value==='function'?value():value}))
+      return [state.value,next=>{state.value=typeof next==='function'?next(state.value):next;writes++}]
+    },
+    useRef:value=>slot(()=>({current:value})),
+    useEffect(fn,deps){
+      const previous=slot(()=>({}))
+      if(previous.deps&&deps.every((v,i)=>v===previous.deps[i]))return
+      previous.cleanup?.()
+      Object.assign(previous,{deps,cleanup:fn()})
+    }
+  }
+  return {render(React){
+    index=0
+    React.current=hooks
+    return type(props)
+  },close:()=>slots.forEach(s=>s.cleanup?.()),writes:()=>writes}
+}
+
+test('The picker can recheck available space and discard a late reply without sending the selection',async()=>{
+  const {createDeep}=await import('../port/independent/web/deep.js')
+  const requests=[]
+  const api=(url,options)=>{
+    if(url==='/deep')return Promise.resolve({projects:[]})
+    return new Promise((resolve,reject)=>requests.push({url,options,resolve,reject}))
+  }
+  const React={Fragment:'fragment',createElement:(type,props,...children)=>({type,props,children}),
+    createContext:()=>({}),useSyncExternalStore:(_,get)=>get()}
+  for(const key of ['useState','useRef','useEffect'])React[key]=(...args)=>React.current[key](...args)
+  const elements=node=>node?.children?[node,...node.children.flatMap(elements)]:[]
+  const by=(root,name)=>elements(root).find(n=>n.props?.['data-deep']===name)
+  const text=n=>n?.children?n.children.map(text).join(''):typeof n==='string'?n:''
+  const tick=()=>new Promise(resolve=>setImmediate(resolve))
+  const workspace=renderPickerComponent(createDeep(React,{api,uiText:(_,ru)=>ru}),{})
+  workspace.render(React)
+  await tick()
+  const pick=elements(workspace.render(React)).find(n=>n.type?.name==='Picker')
+  const form=renderPickerComponent(pick.type,pick.props)
+  const file={name:'private.elf',size:8192,slice:()=>assert.fail('File read before start')}
+  by(form.render(React),'files').props.onChange({target:{files:[file]}})
+  const tree=form.render(React)
+  const panel=elements(tree).find(n=>n.type?.name==='SelectionSpace')
+  assert.equal(panel.props.key,1)
+  const space=renderPickerComponent(panel.type,panel.props)
+  const render=()=>space.render(React)
+  assert.ok(by(render(),'refresh-capacity').props.disabled)
+  const policy={free:String(8*1024**3+16*1024**2+4095),reserve:8*1024**3,probe:4096,overhead:16*1024**2,copies:3}
+  requests[0].resolve(policy)
+  await tick()
+  assert.match(text(render()),/освободите ещё 1 Б/)
+  assert.equal(by(tree,'start').props.disabled,false)
+  by(render(),'refresh-capacity').props.onClick()
+  assert.doesNotMatch(text(render()),/освободите/)
+  requests[1].reject(Error('unavailable'))
+  await tick()
+  assert.match(text(render()),/Свободное место неизвестно/)
+  by(render(),'refresh-capacity').props.onClick()
+  render()
+  const adding=by(tree,'files').props
+  adding.onChange({target:{files:[{...file,name:'more.elf'}]}})
+  assert.equal(elements(form.render(React)).find(n=>n.type===panel.type).props.key,2)
+  space.close()
+  assert.equal(requests.length,3)
+  for(const request of requests){
+    assert.equal(request.url,'/deep/capacity')
+    assert.deepEqual(Object.keys(request.options),['signal'])
+    assert.ok(request.options.signal.aborted)
+  }
+  const writes=space.writes()
+  requests[2].resolve(policy)
+  await tick()
+  assert.equal(space.writes(),writes)
+  workspace.close()
+  form.close()
+})
+
 test('Back restores the caller in the index and never serializes its label or preview',()=>{
   const row=indexEntry('starts',{...right,name:'display',note:'draft',body:{instructions:[]}})
   assert.deepEqual(row,{table:'starts',...right})

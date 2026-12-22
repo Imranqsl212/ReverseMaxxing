@@ -119,7 +119,7 @@ class DeepStore:
         total, largest = intake.validate_selection(files)
         # Inventory-only files may be much larger than all native images combined.
         # Reserve space for inspection, then recheck the actual native sizes.
-        free = intake.space(self.root, min(total, intake.PROBE * len(files)) + (16 << 20))
+        free = intake.space(self.root, min(total, intake.PROBE * len(files)) + intake.INSPECTION_OVERHEAD)
         pid = uuid.uuid4().hex
         now = stamp()
         with self.db(True) as db:
@@ -138,7 +138,7 @@ class DeepStore:
                              "waiting" if f["size"] else "inventory") for i, f in enumerate(files)))
             _active(db, pid)
         return {"id": pid, "bytes": total, "free": free, "chunk": intake.CHUNK,
-                "estimate": total + 3 * largest, "reserve": intake.RESERVE}
+                "estimate": total + intake.WORKING_COPIES * largest, "reserve": intake.RESERVE}
 
     def _publish(self, db, pid, row, draft, kind, profile):
         idx, size = row["idx"], row["size"]

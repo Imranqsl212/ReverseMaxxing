@@ -15,6 +15,26 @@ const GiB=1024**3
 const file=(name,size,path='')=>({name,size,webkitRelativePath:path})
 const tagged=deepProblem=>({deepProblem})
 
+test('Free space before import uses exact bytes and separates inspection from a working estimate',async()=>{
+  const {selectionSpace}=await import('../port/independent/web/deep-model.js')
+  const plan=prepareFiles([file('one',12000),file('zero',0)])
+  const threshold=8*GiB+16*1024**2+8192
+  const disk={free:String(threshold-1),reserve:8*GiB,probe:4096,overhead:16*1024**2,copies:3}
+  const before=selectionSpace(plan,disk)
+  assert.equal(before.shortfall,1n)
+  assert.equal(before.estimate,48000n)
+  assert.equal(before.extra,0n)
+  assert.equal(selectionSpace(plan,{...disk,free:String(threshold)}).shortfall,0n)
+  assert.equal(selectionSpace(prepareFiles([file('tiny',1)]),disk).shortfall,0n)
+  const huge=prepareFiles([file('large',Number.MAX_SAFE_INTEGER)])
+  assert.equal(selectionSpace(huge,disk).estimate,4n*9007199254740991n)
+  assert.equal(selectionSpace(huge,{...disk,free:String(8*GiB+8192)}).extra,4n*9007199254740991n-8192n)
+  for(const bad of [null,{}, {...disk,free:1},{...disk,free:'1e12'},{...disk,free:'1'.repeat(99)},
+    {...disk,copies:-1},{...disk,reserve:1.5},{...disk,overhead:null},{...disk,probe:0}]){
+    assert.equal(selectionSpace(plan,bad),null)
+  }
+})
+
 test('Deep inventory preserves tree-relative identities and exact large sizes',()=>{
   const name='Музей 🍏.app'
   const a=file('core',4*GiB+1,name+'/Contents/A/core')

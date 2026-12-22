@@ -18,6 +18,20 @@ spec.loader.exec_module(inputs)
 
 
 class Inputs(unittest.TestCase):
+    def test_capacity_checks_the_index_volume_without_opening_a_link(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(inputs.shutil, "disk_usage") as usage:
+            root = Path(folder)
+            usage.return_value.free = 2**53 + 1
+            self.assertEqual(inputs.capacity(root)["free"], str(2**53 + 1))
+            usage.assert_called_once_with(root)
+            self.assertEqual(list(root.iterdir()), [])
+            usage.reset_mock()
+            with patch.object(Path, "lstat") as metadata:
+                metadata.return_value.st_mode = inputs.stat.S_IFLNK
+                with self.assertRaisesRegex(RuntimeError, "free space"):
+                    inputs.capacity(root)
+            usage.assert_not_called()
+
     def test_paths_never_escape_the_selection(self):
         for bad in ["", "/tmp/x", "dir//x", "../x", "x/..", "./a", "\\name", "c:/z", "\u202eexe", "\0a"]:
             with self.subTest(bad=bad), self.assertRaises(ValueError):

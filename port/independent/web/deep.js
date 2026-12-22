@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import {prepareFiles,removeAddition,importDeep,queryURL,projectURL,post,firstView,openingView,autoStarts,startQueryError,readStarts,timeline,verifyReport,
+import {prepareFiles,removeAddition,selectionSpace,importDeep,queryURL,projectURL,post,firstView,openingView,autoStarts,startQueryError,readStarts,timeline,verifyReport,
   selections,targetOf,sameTarget,focusIndex,adjacentPage,catalogNavigation,recentViews,canonicalRva,catalogURL,catalogCoverage,previewDetails,
   workspaceMove,indexEntry,indexEntryAt,indexCommand,revisionChoices,rebuildStored,reportProgress,earlyCount,
   loaderImport,routeNodes,validRangePage,symbolNames,comparisonProjects,comparisonPage,bindingEvidence,roleEvidence} from './deep-model.js'
@@ -325,7 +325,8 @@ export function createDeep(React,{api,download,notify,uiText:t}){
       return ()=>{controller.abort();clearTimeout(timer)}
     },[url,revision,attempt])
     const current=url&&result.url===url?result:{}
-    return {...current,loading:!!url&&!current.data&&!current.error,retry:()=>reload(n=>n+1)}
+    return {...current,loading:!!url&&!current.data&&!current.error,retry:()=>reload(n=>n+1),
+      refresh:()=>{set({});reload(n=>n+1)}}
   }
 
   function Meter({name,done,total,bytes,unknown}){
@@ -360,6 +361,31 @@ export function createDeep(React,{api,download,notify,uiText:t}){
           'Авто сохраняет совместимый профиль прошлой сборки. Иначе на Mac с памятью до 8 ГиБ действует лимит 900 МиБ, на остальных системах — 1800 МиБ. '),
         t('The limit applies only to the JVM heap. A different limit uses a separate index.',
           'Лимит относится только к куче JVM. При смене лимита используется отдельный индекс.')))
+  }
+
+  function SelectionSpace({plan}){
+    const {data,loading,error,refresh}=useRead('/deep/capacity')
+    const disk=!error&&selectionSpace(plan,data)
+    const bytes=n=>n.toLocaleString(t('en-GB','ru-RU'))+t(' B',' Б')
+    const amount=n=>h('span',{title:bytes(n)},size(Number(n)))
+    // The service always rechecks space. A stale snapshot must never block a
+    // new attempt, and a large resource may only need a few bytes of probing.
+    return h('div',tag('capacity',{className:'dpa-capacity'}),
+      h('div',{role:'status','aria-atomic':true},
+        loading?t('Checking available space…','Проверяем свободное место…'):
+          !disk?t('Free space unavailable. Studio will check again at import.',
+            'Свободное место неизвестно. Studio проверит его при импорте.'):
+            h(Fragment,null,
+              h('span',null,t('Free ','Свободно '),amount(disk.free),' · ',t('Reserve ','Резерв '),amount(disk.reserve),
+                ' · ',t('Estimated copies ','Оценка копий '),amount(disk.estimate)),
+              disk.shortfall>0n?h('p',{className:'dpa-warn'},
+                t('To start inspection, free another ','Для начала проверки освободите ещё '),
+                amount(disk.shortfall),disk.shortfall>=1024n&&' ('+bytes(disk.shortfall)+')',
+                t('. Analysis may need more.','. Для анализа может потребоваться больше.')):
+              disk.extra>0n&&h('p',{className:'dpa-warn'},
+                t('Enough to inspect. Working copies may need another ','Для проверки места хватает. Для рабочих копий может потребоваться ещё '),
+                amount(disk.extra),t('. Some files only enter the inventory.','. Часть файлов попадёт только в опись.')))),
+      button(t('Check space','Проверить место'),refresh,tag('refresh-capacity',{className:'dpa-link',disabled:loading})))
   }
 
   function Picker({projects,base='',onDone,onClose,open,task}){
@@ -451,6 +477,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
               h('div',{key:path},h('span',null,path),h('code',null,size(n)))),
             show<plan.entries.length&&button(t('Show more','Показать ещё'),()=>more(n=>n+50))),
             h(EngineMemory,{memory,budget})),
+          h(SelectionSpace,{plan,key:plan.files.length}),
           h('p',{className:'dpa-dim'},t('The original files stay unchanged. Each build has its own index and notes.',
             'Исходные файлы останутся без изменений. Для каждой сборки сохраняются отдельный индекс и заметки.')),
           h('div',{className:'dpa-actions'},

@@ -34,7 +34,7 @@ export function prepareFiles(source,previous=null){
   // until the user begins the transfer. Revalidate the combined inventory.
   const selection=previous?previous.files.concat(Array.from(source)):source
   const paths=new Set(),files=[],entries=[]
-  let bytes=0
+  let bytes=0,largest=0
   for(const file of selection){
     const path=file.webkitRelativePath||file.name
     if(!path||path.length>4096||Array.from(path).length>2048||
@@ -46,13 +46,27 @@ export function prepareFiles(source,previous=null){
     paths.add(path)
     if(!Number.isSafeInteger(file.size)||file.size<0||!Number.isSafeInteger(bytes+file.size))throw fail('size')
     bytes+=file.size
+    largest=Math.max(largest,file.size)
     entries.push({path,size:file.size})
     files.push(file)
   }
   if(!bytes)throw fail('empty')
   const name=Array.from(entries[0].path.split('/')[0]).slice(0,120).join('')
   const additions=previous?[...(previous.additions||[]),boundary]:[]
-  return {files,entries,name,bytes,additions}
+  return {files,entries,name,bytes,additions,largest}
+}
+
+// No file names, sizes or contents leave the picker for this check. An
+// inventory-only asset can dominate the estimate without ever being copied.
+export function selectionSpace(plan,disk){
+  if(typeof disk?.free!=='string'||!/^(0|[1-9][0-9]{0,19})$/.test(disk.free)||
+      ![disk.reserve,disk.overhead,disk.probe,disk.copies].every(n=>Number.isSafeInteger(n)&&n>0))return null
+  const total=BigInt(plan.bytes),probe=BigInt(disk.probe)*BigInt(plan.entries.length)
+  const inspection=BigInt(disk.overhead)+(total<probe?total:probe)
+  const estimate=total+BigInt(plan.largest)*BigInt(disk.copies)
+  const free=BigInt(disk.free),reserve=BigInt(disk.reserve)
+  const missing=n=>free<reserve+n?reserve+n-free:0n
+  return {free,reserve,inspection,estimate,shortfall:missing(inspection),extra:missing(estimate)}
 }
 
 export function removeAddition(plan){
