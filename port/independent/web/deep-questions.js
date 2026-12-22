@@ -154,6 +154,13 @@ export function questionStored(session,active,data){
   return digest(data.token)&&record.token===data.token
 }
 
+// A body can finish without changing the project phase or revision. These
+// counters flag possible changes, never prove that a specific answer changed.
+export function questionProgress(summary){
+  return JSON.stringify([summary.known,summary.successful,summary.partial,summary.errors,
+    summary.skipped,summary.links,summary.unresolved,summary.linked,summary.grouped])
+}
+
 // A write can finish after navigation, including after a second question
 // finished saving. Keep pending writes separate from the bounded history.
 export function questionWrites(){
@@ -269,12 +276,14 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
   const scopeFor=view=>view.module?{id:view.module,name:view.moduleName}:
     view.selected?{id:view.selected.module}:view.catalog
 
-  function useAnswer(path,request,revision){
+  function useAnswer(path,request,revision,progress){
     const [snapshot,set]=useState({})
     const [attempt,refresh]=useState(0)
     const json=request&&JSON.stringify(request)
     const token=json?JSON.stringify([path,json,revision,attempt]):null
     const controller=useRef()
+    // Capture progress at dispatch. Don't abort a long search or repeat a
+    // cancelled one just because another batch completed while we were reading.
     useEffect(()=>{
       if(!token)return
       const operation=controller.current=new AbortController()
@@ -284,7 +293,7 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
           const data=await api(path+'/question',{method:'POST',body:json,signal})
           if(signal.aborted)return
           if(!validAnswer(data))throw malformed()
-          set({token,data})
+          set({token,data,progress})
         }catch(error){
           if(!signal.aborted)set({token,error})
         }
@@ -293,7 +302,8 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
       return ()=>operation.abort()
     },[token])
     const current=snapshot.token===token?snapshot:{}
-    return {...current,loading:!!token&&!current.token,retry:()=>refresh(i=>i+1),
+    return {...current,behind:!!current.data&&current.progress!==progress,
+      loading:!!token&&!current.token,retry:()=>refresh(i=>i+1),
       cancel:()=>{controller.current?.abort();set({token,cancelled:true})}}
   }
 
@@ -359,7 +369,7 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
           'data-rva':row.rva,'data-module':row.module,'data-address':step.address})))
   }
 
-  function Answer({path,session,data,pick,visit,save,saving,stored,retry,conflict,review}){
+  function Answer({path,session,data,pick,visit,save,saving,stored,retry,conflict,review,behind}){
     const {request}=session
     const options=[...data.anchors,...data.alternatives]
     return h('section',tag('answer',{className:'dpa-answer','data-status':data.status,'data-kind':request.kind}),
@@ -367,9 +377,15 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
         h('div',{className:'dpa-actions'},status(data.status),h('strong',null,title(request.kind))),
         h('div',{className:'dpa-actions'},
           button(t('Check again','Сверить заново'),retry,tag('repeat-question',{className:'dpa-link',disabled:saving})),
-          button(saving?t('Saving…','Сохраняем…'):stored?t('Saved locally','Сохранено локально'):
+          button(saving?t('Saving…','Сохраняем…'):behind&&stored?t('Saved snapshot','Снимок сохранён'):
+            stored?t('Saved locally','Сохранено локально'):
+            behind?t('Save if still current','Сохранить, если данные актуальны'):
             review?t('Save reviewed result','Сохранить после проверки'):t('Save question','Сохранить вопрос'),
-            save,tag('save-question',{disabled:saving||stored||conflict,'data-stored':stored})))),
+            save,tag('save-question',{disabled:saving||stored||conflict||behind&&!digest(data.token),
+              'data-stored':stored&&!behind})))),
+      behind&&h('p',tag('question-progress',{className:'dpa-warn',role:'status'}),t(
+        'The index changed. This answer reflects an earlier snapshot. Check again to see whether the evidence changed.',
+        'Индекс изменился. Ответ относится к предыдущему снимку. Нажмите «Сверить заново», чтобы проверить, изменились ли свидетельства.')),
       review&&!stored&&h('p',{className:'dpa-warn'},t('This answer is not verified against the saved result. Review the evidence before saving it again.',
         'Совпадение с сохранённым результатом не подтверждено. Сверьте данные перед повторным сохранением.')),
       h('p',{className:'dpa-question-context'},[request.query,request.start&&questionTarget(request.start,options),
@@ -593,7 +609,7 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
               focus:()=>aim(row.key),jump,catalog,visit,capture:()=>({question:{lookup:callPage(lookup,data,'focus',row.key)}})}))))))
   }
 
-  return function Questions({view,path,go,visit,revision,catalog,working,modules,callRevision=revision}){
+  return function Questions({view,path,go,visit,revision,catalog,working,modules,callRevision=revision,progress}){
     const session=view.question
     const request=session?.request
     const lookup=session?.lookup
@@ -606,9 +622,10 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
     const [open,expand]=useState(false)
     const [,update]=useState(0)
     const [library,bump]=useState(0)
+    const [reviewed,review]=useState(0)
     const checksRevision=JSON.stringify([callRevision,revision,library])
     const onSave=renderSave||(({request,data})=>h(Save,{key:data.token,path,request,data,changed:()=>writes.changed(path)}))
-    const answer=useAnswer(path,request,revision)
+    const answer=useAnswer(path,request,revision,progress)
     const anchors=[...(answer.data?.anchors||[]),...(answer.data?.alternatives||[]),...(session?.anchors||[])]
     useEffect(()=>writes.watch(path,saved=>{
       update(n=>n+1)
@@ -619,7 +636,14 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
     const conflict=active.error?.status===409
     const retry=()=>{
       if(active.error)writes.forget(path,request)
+      if(open)review(n=>n+1)
       answer.retry()
+    }
+    const repeat=()=>{
+      // The answer unmounts during a check. Move focus once before dispatch
+      // and respect any subsequent keyboard navigation while waiting.
+      input.current?.focus()
+      retry()
     }
     const choose=(next,id=null,stale=false,anchors=[],token)=>{
       expand(false)
@@ -633,7 +657,7 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
       input.current?.focus()
     }
     async function save(){
-      if(!request||!answer.data||active.saving||conflict)return
+      if(!request||!answer.data||active.saving||conflict||answer.behind&&!digest(answer.data.token))return
       const finish=writes.begin(path,request)
       if(!finish)return
       let task
@@ -659,7 +683,7 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
             const repeat=session?.check===id
             go({question:{check:id,expected,opening:repeat?(session.opening||0)+1:1}},repeat?'replace':'push')
           }}),
-        h(Saved,{path,revision:revision+':'+library,choose,anchors})),
+        h(Saved,{path,revision:JSON.stringify([revision,library,reviewed,progress]),choose,anchors})),
       session?.check?h(Reopen,{key:path+':'+session.check+':'+(session.opening||0),path,id:session.check,
         revision:checksRevision,expected:session.expected,returned:lookup?.context,
         catalog,renderSave:onSave,leave:()=>go({question:{lookup:callLookup('')}})}):
@@ -687,7 +711,7 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
       conflict?h('p',{className:'dpa-warn',role:'alert'},t('The evidence changed before saving. Check again and review the new result.',
         'До сохранения данные успели измениться. Сверьте вопрос заново и проверьте новый результат.')):
         h(Failure,{error:active.error,retry:save}),
-      answer.data&&h(Answer,{path,session,data:answer.data,pick,visit,save,retry,conflict,
+      answer.data&&h(Answer,{path,session,data:answer.data,pick,visit,save,retry:repeat,conflict,behind:answer.behind,
         saving:!!active.saving,review:!!(session.id||active.id),stored:questionStored(session,active,answer.data)})))
   }
 }

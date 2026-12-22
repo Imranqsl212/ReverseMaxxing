@@ -15,6 +15,17 @@ const GiB=1024**3
 const file=(name,size,path='')=>({name,size,webkitRelativePath:path})
 const tagged=deepProblem=>({deepProblem})
 
+test('Question snapshots follow completed work in the same phase, excluding unrelated UI updates',async()=>{
+  const {questionProgress}=await import('../port/independent/web/deep-questions.js')
+  const summary={phase:'bodies',revision:1,known:25,successful:8,partial:0,errors:0,
+    skipped:0,links:5,unresolved:6,linked:false,grouped:false,updated:2,selection:null}
+  const before=questionProgress(summary)
+  assert.equal(questionProgress({...summary,updated:5,selection:target,early:{processed:4}}),before)
+  for(const delta of [{known:26},{successful:16},{partial:1},{errors:1},{skipped:1},{links:8},
+    {unresolved:5},{linked:true},{grouped:true}])assert.notEqual(questionProgress({...summary,...delta}),before)
+  assert.equal(questionProgress({...summary}),before)
+})
+
 test('Saved questions identify one reviewed answer even when the query and status match',async()=>{
   const {questionStored,questionReceipt}=await import('../port/independent/web/deep-questions.js')
   const token='1'.repeat(64),other='2'.repeat(64)

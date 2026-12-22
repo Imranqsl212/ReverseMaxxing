@@ -4,7 +4,7 @@ import {prepareFiles,removeAddition,selectionSpace,importDeep,queryURL,projectUR
   workspaceMove,indexEntry,indexEntryAt,indexCommand,revisionChoices,rebuildStored,reportProgress,earlyCount,
   loaderImport,routeNodes,validRangePage,symbolNames,comparisonProjects,comparisonPage,bindingEvidence,roleEvidence} from './deep-model.js'
 import {createInspector} from './deep-inspector.js'
-import {createQuestions,callLookup} from './deep-questions.js'
+import {createQuestions,callLookup,questionProgress} from './deep-questions.js'
 import {labelMatches} from './deep-labels.js'
 import {canRemember,createPlaces,placeStep} from './deep-place.js'
 import {createClasses,supportsClasses} from './deep-classes.js'
@@ -2057,7 +2057,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
               focusing(true)
             }}),
             panel==='questions'&&h(Questions,{view,path,go,visit,catalog,modules:summary.modules,working:active(summary.status),
-              callRevision:JSON.stringify(summary.early),
+              callRevision:JSON.stringify(summary.early),progress:questionProgress(summary),
               revision:changed+':'+summary.revision}),
             panel==='catalog'&&h(Catalog,{key:view.catalog.id,path,view,go,visit,scope,findCalls,declarations,
               projectStatus:summary.compatible===false?'incompatible':summary.status,place,
