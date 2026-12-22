@@ -44,6 +44,11 @@ class ForgetPlace(Model):
     expected: ProjectID
 
 
+class Rebuild(Model):
+    expected: str = Field(min_length=1, max_length=512)
+    memory: Literal["compact", "standard"]
+
+
 class FrameRoute(Location):
     fingerprint: ModuleID
     q: str = Field(min_length=2, max_length=128)
@@ -185,7 +190,36 @@ class Service:
 
         @api.get("/deep/{pid}")
         def status(pid: ProjectID):
-            return read(deep_views.workspace, pid)
+            store = self.local().store
+            info = read(deep_views.workspace, pid)
+            compatible = info["profile"] in (store.profile, store.compact_profile)
+            return dict(info, compatible=compatible, resumable=compatible and info["resumable"],
+                        profiles={"standard": store.profile, "compact": store.compact_profile})
+
+        @api.post("/deep/{pid}/revision")
+        async def new_revision(pid: ProjectID, item: Rebuild, request: Request, response: Response):
+            from . import deep_revisions
+            response.headers["Cache-Control"] = "no-store"
+            async with self._verifying:
+                if await request.is_disconnected():
+                    raise HTTPException(409, "Revision check stopped.")
+                stop = threading.Event()
+                task = asyncio.create_task(asyncio.to_thread(deep_revisions.rebuild, self.local().store,
+                                                              pid, item.expected, item.memory, stop.is_set))
+                try:
+                    while not task.done():
+                        await asyncio.wait([task], timeout=.15)
+                        if not task.done() and await request.is_disconnected():
+                            stop.set()
+                    return await task
+                except (deep_revisions.Changed, InterruptedError) as exc:
+                    raise HTTPException(409, str(exc)) from None
+                except OSError:
+                    raise HTTPException(422, "The stored images could not be read.") from None
+                finally:
+                    stop.set()
+                    if not task.done():
+                        await asyncio.gather(task, return_exceptions=True)
 
         @api.post("/deep/{pid}/activate")
         def activate(pid: ProjectID):

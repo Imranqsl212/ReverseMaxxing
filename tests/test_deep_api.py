@@ -149,6 +149,41 @@ class API(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(old, [x["id"] for x in modules])
         self.assertEqual((await self.call(first))["memory"], "compact")
 
+    async def test_verified_rebuild_uses_stored_images_in_a_separate_profile(self):
+        first = await self.submit(memory="compact")
+        before = await self.finish(first)
+        old = (await self.call(first + "/modules"))["items"]
+        self.assertTrue(before["compatible"])
+        params = {"expected": before["profile"], "memory": "standard"}
+        await self.post(first + "/revision", json={**params, "expected": "stale"}, code=409)
+        await self.post(first + "/revision", json={**params, "memory": "compact"}, code=422)
+        await self.post(first + "/revision", json={**params, "path": "forbidden"}, code=422)
+        opened = await self.post(first + "/revision", json=params)
+        self.assertEqual(opened["profile"], before["profiles"]["standard"])
+        next_pid = "/" + opened["id"]
+        self.assertNotEqual(first, next_pid)
+        self.assertEqual((opened["base"], opened["created"], opened["modules"]), (first[1:], True, 2))
+        self.assertEqual((await self.call())["active"], first[1:])
+        after = await self.call(next_pid)
+        self.assertEqual((after["memory"], after["loaded"], after["status"]), ("standard", 0, "paused"))
+        self.assertTrue(after["resumable"])
+        self.assertEqual((await self.call(first + "/files"))["items"], (await self.call(next_pid + "/files"))["items"])
+        self.assertEqual((await self.post(first + "/revision", json=params)), dict(opened, created=False))
+        await self.post(next_pid + "/resume")
+        self.assertEqual((await self.finish(next_pid))["successful"], before["successful"])
+        self.assertEqual((await self.call(first))["profile"], before["profile"])
+        self.assertEqual((await self.call(first + "/modules"))["items"], old)
+        self.assertEqual(len((await self.call())["projects"]), 2)
+
+    async def test_rebuild_rechecks_the_actual_content_before_writing_any_new_project(self):
+        source = await self.submit(memory="standard")
+        state = await self.finish(source)
+        copy = self.runner().store.blobs / hashlib.sha256(EDITOR).hexdigest()
+        copy.write_bytes(EDITOR[:-1] + bytes([EDITOR[-1] ^ 1]))
+        rejected = await self.post(source + "/revision", json={"expected": state["profile"], "memory": "compact"}, code=422)
+        self.assertIn("stored image changed", rejected["detail"])
+        self.assertEqual(len((await self.call())["projects"]), 1)
+
     async def test_declaration_index_is_explicit_resumable_and_scoped_to_the_source(self):
         original = self.backend.deep
 

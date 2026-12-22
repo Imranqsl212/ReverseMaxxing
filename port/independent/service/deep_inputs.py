@@ -211,6 +211,28 @@ def normal_file(path: Path, size: int):
         raise ValueError("The staged file no longer matches its size.")
 
 
+def file_identity(info):
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def verify_slice(path: Path, size, digest, stopped, *, expected=None):
+    """Verify the actual local bytes, without trusting a supplied path or catalog."""
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    normal_file(path, size)
+    with os.fdopen(os.open(path, flags), "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_size != size:
+            raise ValueError("The stored image changed.")
+        if expected is not None:
+            kind, architecture = expected
+            if inspect(stream, kind, size) != [Slice(kind, architecture, 0, size)]:
+                raise ValueError("The stored image header does not match the module.")
+        observed = copy_range(stream, 0, size, cancelled=stopped)
+        if digest != observed or file_identity(path.lstat()) != file_identity(info):
+            raise ValueError("The stored image changed.")
+        return file_identity(info)
+
+
 def store_slice(stream: BinaryIO, segment: Slice, folder: Path, cancelled=None) -> str:
     """Publish a verified, immutable slice only after a complete flush."""
     fd, tmp = tempfile.mkstemp(dir=folder, prefix=".publishing-")

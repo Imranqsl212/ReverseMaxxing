@@ -4,13 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
-import stat
 
 from . import deep_compare, deep_graph, deep_views
 from .deep_index import dump, hexadecimal, pack_cursor, unpack_cursor
-from .deep_inputs import MAX_MANIFEST, copy_range
+from .deep_inputs import MAX_MANIFEST, verify_slice
 from .deep_store import member, one, project
 
 FORMAT = "rmx-deep-manifest-v1"
@@ -112,17 +110,7 @@ def verify_local(store, pid, data, stopped):
             raise InterruptedError("Check stopped.")
         try:
             path = store.blob({"sha256": digest, "size": size})
-            flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
-            with os.fdopen(os.open(path, flags), "rb") as stream:
-                info = os.fstat(stream.fileno())
-                if not stat.S_ISREG(info.st_mode) or info.st_size != size:
-                    raise ValueError("The stored image changed.")
-                observed = copy_range(stream, 0, size, cancelled=stopped)
-                current = path.lstat()
-                if (digest != observed or not os.path.samestat(info, current)
-                        or current.st_size != size or current.st_mtime_ns != info.st_mtime_ns
-                        or current.st_ctime_ns != info.st_ctime_ns):
-                    changed.append(digest)
+            verify_slice(path, size, digest, stopped)
         except InterruptedError:
             raise
         except OSError:

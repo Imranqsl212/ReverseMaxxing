@@ -13,7 +13,9 @@ import time
 # Keep the original Reader/Studio database and transfer schema independent.
 # Version the physical schema separately from the interpretation of observations.
 SCHEMA = 1
-PROFILE = "studio-deep/2"
+# Version 3 binds supplemental High calls to the instruction's owning block.
+# Stored v2 bodies stay viewable, but cannot seed a mixed-version pass.
+PROFILE = "studio-deep/3"
 COMPACT_SUFFIX = "/compact-900m-v1"
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
