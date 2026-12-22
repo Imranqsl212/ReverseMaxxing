@@ -206,11 +206,17 @@ class RangeReader:
             self._check()
             began = time.monotonic()
             reader = _File(self.stream, set(), self.stopped)
+            try:
+                frames = unwind.Frames(reader, self.base, self.arm)
+            except _Invalid as exc:
+                if str(exc) == "loader-metadata-budget":
+                    raise Unavailable("Unwind metadata budget exhausted.") from exc
+                frames = None
             items, edges = [], []
             first = after + 1
             for index in range(after, min(self.total, after + limit)):
                 self._cancel()
-                item, observations = self._range(reader, index)
+                item, observations = self._range(reader, frames, index)
                 items.append(item)
                 edges.extend(observations)
                 after += 1
@@ -221,7 +227,7 @@ class RangeReader:
                    "next": after if after < self.total else None, "items": items, "edges": edges,
                    "partial": True, "timings_ms": {"read": _clock(began)}}
 
-    def _range(self, reader, index):
+    def _range(self, reader, frames, index):
         start = self.starts[index]
         address = self.base + start
         row = {"seq": index + 1, "rva": hex(start), "end": None, "size": None, "partial": True,
@@ -233,9 +239,11 @@ class RangeReader:
             row["reason"] = "conflicting-size"
         elif self.arm and address % 4:
             row["reason"] = "unaligned-arm64"
+        elif frames is None:
+            row["reason"] = "unsupported-frame"
         else:
             try:
-                extent = unwind.extent(reader, address, self.base, self.arm)
+                extent = frames.extent(address)
                 offset, _ = unwind._segment(self.loads, address, extent["size"], code=True)
                 length = min(_MAX_BYTES, self.sizes[index] or _MAX_BYTES, extent["size"])
                 if index + 1 < self.total:

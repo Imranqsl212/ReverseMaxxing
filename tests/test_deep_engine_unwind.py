@@ -11,6 +11,7 @@ import test_deep_catalog as fixtures
 import test_deep_preview as sample
 
 catalog, reader = sample.catalog, sample.reader
+from service import deep_engine_unwind as unwind
 CAPSTONE = importlib.util.find_spec("capstone") is not None
 
 
@@ -41,6 +42,41 @@ class DeclaredExtent(unittest.TestCase):
     index = fixtures.ModuleCatalog.index
     read = fixtures.ModuleCatalog.read
     observe = sample.Preview.observe
+
+    def frames(self, data):
+        path = self.home / "image"
+        path.write_bytes(data)
+        source = self.enterContext(path.open("rb"))
+        return unwind.Frames(reader._File(source, set(), None), 0, False)
+
+    def test_only_verified_neighbors_and_forward_cie_reuse(self):
+        frames = self.frames(image(*([b"\xc3"] * 5)))
+        with patch.object(unwind, "_common", wraps=unwind._common) as checked:
+            for offset in range(5):
+                extent = frames.extent(0x1000 + offset)
+                self.assertEqual(extent["fde_rva"], hex(0x220 + 32 * offset))
+            self.assertEqual(checked.call_count, 1)
+        for offset in (3, 0, 2, 4, 1):
+            self.assertEqual(frames.extent(0x1000 + offset)["rva"], hex(0x1000 + offset))
+        with self.assertRaises(unwind._Invalid):
+            frames.extent(0x1005)
+
+    def test_a_later_frame_cannot_validate_an_earlier_overlapping_record(self):
+        data = bytearray(image(b"\xc3", b"\xc3"))
+        # The declared CIE overlaps the first FDE but ends before the second.
+        struct.pack_into("<I", data, 0x200, 40)
+        frames = self.frames(data)
+        self.assertEqual(frames.extent(0x1001)["size"], 1)
+        with self.assertRaises(unwind._Invalid):
+            frames.extent(0x1000)
+
+    def test_reusing_a_neighbor_still_checks_the_following_duplicate(self):
+        data = bytearray(image(b"\xc3", b"\xc3", b"\xc3"))
+        struct.pack_into("<i", data, 0x11c, 0x1001 - 0x100)
+        frames = self.frames(data)
+        self.assertEqual(frames.extent(0x1000)["size"], 1)
+        with self.assertRaises(unwind._Invalid):
+            frames.extent(0x1001)
 
     def test_independent_range_checked_above_javascript_integer_precision(self):
         base = 0x40000000000000

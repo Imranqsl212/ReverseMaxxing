@@ -87,35 +87,6 @@ def _segment(loads, address, size, *, code=False):
     return rows[0]
 
 
-def _lookup(header, address):
-    _require(header.take(1) == 1)
-    pointer, number, encoding = (header.take(1) for _ in range(3))
-    _require(number & 0xf0 == 0 and encoding & 15 in _FIXED)
-    section = header.encoded(pointer, header=True)
-    count = header.encoded(number)
-    table = header.at
-    stride = _FIXED[encoding & 15] * 2
-    _require(0 < count <= 1_000_000 and table + count * stride <= header.end)
-
-    def row(index):
-        header.at = table + index * stride
-        return header.encoded(encoding, header=True), header.encoded(encoding, header=True)
-
-    lo, hi = 0, count
-    while lo < hi:
-        mid = (lo + hi) // 2
-        if row(mid)[0] < address:
-            lo = mid + 1
-        else:
-            hi = mid
-    _require(lo < count)
-    start, frame = row(lo)
-    _require(start == address and section < frame)
-    _require(lo == 0 or row(lo - 1)[0] < address)
-    _require(lo + 1 == count or row(lo + 1)[0] > address)
-    return section, frame
-
-
 def _record(file, loads, va):
     offset, available = _segment(loads, va, 4)
     record = _Fields(file, va, offset, available)
@@ -168,24 +139,88 @@ def _common(file, loads, va, frame):
     return encoding, True
 
 
+class Frames:
+    """Bounded frame lookups within one verified file and one batch."""
+
+    def __init__(self, file, base, arm):
+        self.file = file
+        self.base = base
+        self.header, self.loads = _segments(file, base, base, arm)
+        header = self.header
+        mapped, _ = _segment(self.loads, header.va, header.end - header.offset)
+        _require(mapped == header.offset and header.take(1) == 1)
+        pointer, number, self.encoding = (header.take(1) for _ in range(3))
+        _require(number & 0xf0 == 0 and self.encoding & 15 in _FIXED)
+        self.section = header.encoded(pointer, header=True)
+        self.count = header.encoded(number)
+        self.table = header.at
+        self.stride = _FIXED[self.encoding & 15] * 2
+        _require(0 < self.count <= 1_000_000 and self.table + self.count * self.stride <= header.end)
+        self.following = None
+        self.common = {}
+
+    def _row(self, index):
+        header = self.header
+        header.at = self.table + index * self.stride
+        return header.encoded(self.encoding, header=True), header.encoded(self.encoding, header=True)
+
+    def _lookup(self, address):
+        # The previous lookup already verified the lower neighbor of the
+        # following row. Random seeks and gaps still use a lower-bound search.
+        cached = self.following
+        self.following = None
+        if cached and cached[1] == address:
+            lo, start, frame = cached
+        else:
+            lo, hi = 0, self.count
+            while lo < hi:
+                mid = (lo + hi) // 2
+                if self._row(mid)[0] < address:
+                    lo = mid + 1
+                else:
+                    hi = mid
+            _require(lo < self.count)
+            start, frame = self._row(lo)
+            _require(lo == 0 or self._row(lo - 1)[0] < address)
+        _require(start == address and self.section < frame)
+        if lo + 1 < self.count:
+            following, pointer = self._row(lo + 1)
+            _require(following > address)
+            self.following = (lo + 1, following, pointer)
+        return frame
+
+    def _encoding(self, cie, frame):
+        # A CIE must end before its referring FDE. A previous check for a
+        # later frame alone cannot establish that condition for an earlier one.
+        known = self.common.get(cie)
+        if known is not None and known[0] <= frame:
+            return known[1]
+        encoding = _common(self.file, self.loads, cie, frame)
+        if known is not None or len(self.common) < 128:
+            self.common[cie] = frame, encoding
+        return encoding
+
+    def extent(self, address):
+        """Check the individual FDE even when its CIE was seen earlier."""
+        _require(self.base <= address < 1 << 64)
+        frame = self._lookup(address)
+        fde, width = _record(self.file, self.loads, frame)
+        cie = frame + fde.at - fde.offset - fde.take(width)
+        _require(self.section <= cie < frame)
+        encoding, augmented = self._encoding(cie, frame)
+        _require(fde.encoded(encoding) == address)
+        size = fde.encoded(encoding & 15)
+        _require(0 < size <= (1 << 64) - address)
+        if augmented:
+            extra = fde.variable()
+            _require(fde.at + extra <= fde.end)
+        _segment(self.loads, address, size, code=True)
+        rva = address - self.base
+        return {"origin": "ELF .eh_frame_hdr + .eh_frame CIE/FDE", "rva": hex(rva),
+                "end": hex(rva + size), "size": size, "complete": False,
+                "cie_rva": hex(cie - self.base), "fde_rva": hex(frame - self.base)}
+
+
 def extent(file, address, base, arm):
-    """Return the exact declared range as relative offsets with an exclusive end."""
-    header, loads = _segments(file, address, base, arm)
-    mapped, _ = _segment(loads, header.va, header.end - header.offset)
-    _require(mapped == header.offset)
-    section, frame = _lookup(header, address)
-    fde, width = _record(file, loads, frame)
-    cie = frame + fde.at - fde.offset - fde.take(width)
-    _require(section <= cie < frame)
-    encoding, augmented = _common(file, loads, cie, frame)
-    _require(fde.encoded(encoding) == address)
-    size = fde.encoded(encoding & 15)
-    _require(0 < size <= (1 << 64) - address)
-    if augmented:
-        extra = fde.variable()
-        _require(fde.at + extra <= fde.end)
-    _segment(loads, address, size, code=True)
-    rva = address - base
-    return {"origin": "ELF .eh_frame_hdr + .eh_frame CIE/FDE", "rva": hex(rva),
-            "end": hex(rva + size), "size": size, "complete": False,
-            "cie_rva": hex(cie - base), "fde_rva": hex(frame - base)}
+    """Return one exact declared range with an exclusive RVA end."""
+    return Frames(file, base, arm).extent(address)
