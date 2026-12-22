@@ -170,6 +170,38 @@
 .dpa-preview-code code:first-child{color:var(--secondary)}
 .dpa-preview-code code:nth-child(2){color:var(--muted)}
 .dpa-preview-edges>div{display:flex;gap:3px 12px;align-items:baseline;flex-wrap:wrap}
+
+/* Evidence from the selected frame stays beside its instruction listing. */
+.dpa-references,.dpa-reference-group{display:grid;gap:5px}
+.dpa-references{padding-block:10px;border-block-start:1px solid var(--line)}
+.dpa-references>.dpa-head small{flex:1 1 300px}
+.dpa-reference-group{padding-block:8px;border-top:1px solid var(--line)}
+.dpa-reference-group h4{font:13px/1.5 var(--mono);color:var(--sea)}
+.dpa-reference-group ul{list-style:none;padding:0;margin:0}
+.dpa-reference-line,.dpa-check-label{display:flex;align-items:baseline;gap:2px 14px;flex-wrap:wrap}
+.dpa-check-label{align-items:flex-end;padding-bottom:5px}
+.dpa-check-label label{flex:1 1 230px}
+.dpa-check-label input,.dpa-reference-line button,.dpa-reference-line code{font:12px/1.5 var(--mono)}
+.dpa-reference-line span:first-child{flex:0 0 16ch}
+.dpa-reference-line span:nth-child(2),.dpa-reference-line button:nth-child(2){margin-right:auto}
+.dpa-reference-line code[dir]{white-space:pre-wrap;unicode-bidi:isolate}
+.dpa-reference summary{font-size:12px;padding-block:2px}
+.dpa-reference p{white-space:pre-wrap}
+
+.dpa-calculations,.dpa-calculation-group,.dpa-scale-form{display:grid;gap:6px}
+.dpa-calculations,.dpa-calculation-group{border-block-start:1px solid var(--line);padding-block-start:9px}
+.dpa-calculation-group .dpa-link{font:12px/1.4 var(--mono)}
+.dpa-calculation-group>.dpa-head .dpa-link{font-weight:600}
+.dpa-calculation-input summary{font-size:12px;padding-block:3px}
+.dpa-calculation-input>.dpa-actions strong{min-width:16ch}
+.dpa-scale-form{padding:10px 12px;background:var(--paper);border-inline-start:2px solid var(--line)}
+.dpa-scale-inputs{display:flex;align-items:flex-end;gap:6px 12px;flex-wrap:wrap}
+.dpa-scale-inputs>label{flex:1 1 135px}
+.dpa-scale-inputs input,.dpa-scale-form code{font:13px/1.55 var(--mono)}
+.dpa-scale-form>p{max-width:74ch}
+.dpa-scale-form [role=status] strong{color:var(--text)}
+.dpa-scale-form [data-error]{color:var(--warning)}
+
 .dpa-import{flex:1 1 100%;display:grid;gap:4px;padding:8px 12px;margin:0 0 10px;background:var(--paper);border-left:2px solid var(--line)}
 .dpa-import .dpa-actions{gap:4px 10px}
 .dpa-import summary,.dpa-import li{font-size:12px;line-height:1.6}

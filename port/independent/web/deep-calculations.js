@@ -1,0 +1,163 @@
+// SPDX-License-Identifier: MIT
+import {canonicalRva} from './deep-model.js'
+import {previewSites,referenceScope} from './deep-references.js'
+
+const int32=value=>Number.isInteger(value)&&value>=-2147483648&&value<=2147483647
+const decimal=value=>Object.is(value,-0)?'-0':String(value)
+const stack=offset=>'[rsp'+(offset===0?'':offset>0?' + '+offset:' - '+(-offset))+']'
+const registers=['edi','esi','edx','ecx','r8d','r9d']
+
+export function checkedFactor(bits,value){
+  if(typeof bits!=='string'||!/^0x[0-9a-f]{1,8}$/i.test(bits)||!Number.isFinite(value))return false
+  const view=new DataView(new ArrayBuffer(4))
+  view.setUint32(0,Number(bits))
+  return Object.is(view.getFloat32(0),value)
+}
+
+// An illustrative local calculation under explicit rounding assumptions.
+// Both binary32 significands have at most 24 bits. Their exact product fits
+// in binary64 before the second rounding. No execution or input observation.
+export function checkScale(text,factor){
+  if(!Number.isFinite(factor)||!Object.is(Math.fround(factor),factor))return {error:'factor'}
+  if(typeof text!=='string'||!/^[+-]?[0-9]+$/.test(text)||!int32(Number(text)))return {error:'input'}
+  const input=Number(text)||0
+  const converted=Math.fround(input),multiplied=Math.fround(converted*factor)
+  const result=Math.trunc(multiplied)
+  return int32(result)?{input,converted,multiplied,result:result||0}:{input,converted,multiplied,error:'range'}
+}
+
+export function calculations(preview){
+  const {listing,edges}=previewSites(preview)
+  const mnemonic=(rva,allowed)=>allowed.includes(listing.get(rva)?.mnemonic)
+  const call=at=>at&&mnemonic(at.site,['call'])&&typeof at.symbol==='string'&&!!at.symbol&&
+    edges.get(at.site)?.symbol===at.symbol&&Number.isSafeInteger(at.slot)&&at.slot>=1&&at.slot<=6
+  const validEarlier=(earlier,input)=>{
+    if(!earlier)return true
+    if(!call(earlier)||!mnemonic(earlier.pointer,['lea','mov'])||!Array.isArray(earlier.branches)||
+       !Array.isArray(earlier.calls)||BigInt(earlier.pointer)>=BigInt(earlier.site)||BigInt(earlier.site)>=BigInt(input))return false
+    const between=site=>listing.has(site)&&BigInt(site)>BigInt(earlier.site)&&BigInt(site)<BigInt(input)
+    return earlier.branches.every(site=>between(site)&&/^j[a-z]+$/.test(listing.get(site).mnemonic))&&
+      earlier.calls.every(site=>between(site)&&mnemonic(site,['call']))
+  }
+  const all=new Map(),counts=new Map()
+  let rejected=0
+  const items=preview.calculations
+  const key=row=>row?.via?.site+':'+row?.via?.slot
+  for(const row of items)counts.set(key(row),(counts.get(key(row))||0)+1)
+  for(const row of items){
+    if(row?.kind!=='scale-f32'||counts.get(key(row))!==1||!call(row.via)||registers[row.via.slot-1]!==row.register||
+        !checkedFactor(row.bits,row.factor)||Math.abs(row.factor)<2**-126||
+        !row.data_rva||canonicalRva(row.data_rva)!==row.data_rva||row.data_rva.startsWith('-')||
+        !int32(row.stack_offset)||row.stack_offset<0||row.stack_offset>4096||
+        !mnemonic(row.load,['movss'])||!mnemonic(row.input,['cvtsi2ss'])||
+        !mnemonic(row.multiply,['mulss'])||!mnemonic(row.truncate,['cvttss2si'])||
+        BigInt(row.load)>=BigInt(row.multiply)||BigInt(row.input)>=BigInt(row.multiply)||
+        BigInt(row.multiply)>=BigInt(row.truncate)||BigInt(row.truncate)>=BigInt(row.via.site)||
+        !validEarlier(row.earlier,row.input)){
+      rejected++
+      continue
+    }
+    const {load,bits,factor,data_rva,via}=row
+    const name=[via.site,load,bits,data_rva].join(':')
+    if(!all.has(name))all.set(name,{key:name,load,bits,factor,data_rva,via,provider:edges.get(via.site).status,items:[]})
+    all.get(name).items.push({...row,earlierStatus:row.earlier?edges.get(row.earlier.site).status:null})
+  }
+  for(const group of all.values())group.items.sort((a,b)=>a.via.slot-b.via.slot)
+  return {groups:[...all.values()],rejected}
+}
+
+export function createCalculations(React,{t,number,status,button,tag}){
+  const {createElement:h,useState,useMemo,useId}=React
+  function Check({factor}){
+    const id=useId()
+    const [inputs,type]=useState(['',''])
+    const [rows,show]=useState([])
+    const edit=(index,value)=>{show([]);type(inputs.map((item,i)=>i===index?value:item))}
+    const valid=rows.length>0&&!rows.some(row=>row.error)
+    const same=valid&&rows.length===2&&rows[0].input!==rows[1].input&&rows[0].result===rows[1].result
+    const run=e=>{
+      e.preventDefault()
+      show((inputs[1]===''?inputs.slice(0,1):inputs).map(value=>checkScale(value,factor)))
+    }
+    return h('form',tag('scale-form',{className:'dpa-scale-form',onSubmit:run,autoComplete:'off',noValidate:true}),
+      h('p',{id},t('Illustration only. Assume nearest, ties to even for both float32 operations, then truncate toward zero. The application was not run.',
+        'Пример расчёта без запуска программы. Обе операции float32 округляются к ближайшему, при равенстве к чётному, затем результат усекается к нулю.')),
+      h('div',{className:'dpa-scale-inputs'},
+        ...inputs.map((value,i)=>h('label',{key:i},i?t('Compare with (optional)','Сравнить с числом (необязательно)'):t('Integer · int32','Целое · int32'),
+          h('input',tag(i?'scale-second':'scale-first',{value,onChange:e=>edit(i,e.target.value),required:i===0,
+            autoComplete:'off',spellCheck:false,'aria-describedby':id,'aria-invalid':rows[i]?.error==='input'})))),
+        h('button',tag('scale-check',{type:'submit'}),t('Check number','Проверить число'))),
+      h('div',tag('scale-results',{role:'status','aria-atomic':'true','aria-live':'polite','data-same':same}),
+        ...rows.map((row,i)=>h('p',tag('scale-result',{key:i,'data-error':row.error,'data-output':row.result}),
+          rows.length>1?(i?'B · ':'A · '):'',
+          row.error==='input'?t('Enter a whole number from -2147483648 to 2147483647.',
+            'Введите целое число от -2147483648 до 2147483647.'):
+          row.error==='factor'?t('The multiplier is unavailable.','Коэффициент недоступен.'):
+          h('code',null,row.input,' → ',decimal(row.converted),' × ',decimal(factor),' → ',decimal(row.multiplied),' → ',
+            row.error?t('outside int32','вне int32'):h('strong',null,row.result)))),
+        same&&h('p',null,t('These two inputs give the same calculated integer.',
+          'При этих условиях разные входы дают одно и то же целое.'))))
+  }
+
+  function Site({rva,name,role,jump}){
+    return button(name+' · '+rva,()=>jump(rva,true),tag('calculation-'+role,{
+      className:'dpa-link','data-site':rva,'aria-label':name+' · RVA '+rva}))
+  }
+
+  function Input({row,jump}){
+    const {via,register,earlier}=row
+    const link=(role,rva,name)=>h(Site,{role,rva,name,jump,key:role+rva})
+    const slot=stack(row.stack_offset)
+    return h('div',tag('calculation-input',{className:'dpa-calculation-input','data-slot':via.slot,
+        'data-register':register,'data-offset':row.stack_offset}),
+      h('div',{className:'dpa-actions'},
+        h('strong',null,t('Argument ','Аргумент '),number(via.slot),' · ',register),
+        link('read',row.input,'int32 '+slot+' → float32'),
+        link('multiply',row.multiply,'× float32'),
+        link('truncate',row.truncate,t('Truncate to int32','Усечь до int32'))),
+      earlier&&h('details',tag('calculation-earlier'),
+        h('summary',null,t('Earlier address passed to ','Ранее адрес передан в '),earlier.symbol,' · ',slot),
+        h('p',{className:'dpa-warn'},t('One possible path keeps the same stack offset. It does not establish a write or that the value survived the intervening steps.',
+          'На одном возможном пути смещение в стеке совпадает. Запись в ячейку и сохранность значения не подтверждены.')),
+        h('div',{className:'dpa-actions'},
+          link('pointer',earlier.pointer,t('Address','Адрес')+' '+slot),
+          link('earlier-call',earlier.site,earlier.symbol+' · '+t('argument ','аргумент ')+number(earlier.slot)),
+          h('small',null,t('Supplier','Поставщик'),' · ',status(row.earlierStatus))),
+        h('div',{className:'dpa-actions'},
+          ...earlier.branches.map(site=>link('branch',site,t('Branch','Ветвь'))),
+          ...earlier.calls.map(site=>link('intervening',site,t('Intervening call','Промежуточный вызов'))))))
+  }
+
+  function Group({group,jump}){
+    const {via,factor}=group
+    return h('section',tag('calculation-group',{className:'dpa-calculation-group','data-site':via.site,
+        'data-factor':decimal(factor),'data-bits':group.bits}),
+      h('div',{className:'dpa-head'},
+        h(Site,{rva:via.site,name:via.symbol,role:'call',jump}),
+        h('small',null,t('Supplier','Поставщик'),' · ',status(group.provider))),
+      h('div',{className:'dpa-actions'},
+        h(Site,{rva:group.load,name:t('Load multiplier','Загрузка коэффициента'),role:'load',jump}),
+        h('code',null,decimal(factor),' · ',group.bits,' · ',t('Data','Данные'),' RVA ',group.data_rva)),
+      ...group.items.map(row=>h(Input,{row,jump,key:row.via.slot})),
+      h('details',tag('scale-experiment'),
+        h('summary',null,t('Check number','Проверить число'),' · × ',decimal(factor)),
+        h(Check,{factor})))
+  }
+
+  return function Calculations(input){
+    const {preview,jump}=input
+    const result=useMemo(()=>{
+      if(!referenceScope(input)||!Array.isArray(preview.calculations)||!preview.calculations.length)return null
+      try{return calculations(preview)}
+      catch{return {groups:[],rejected:preview.calculations.length}}
+    },[input.path,input.format,input.architecture,preview])
+    if(!result)return null
+    return h('section',tag('calculations',{className:'dpa-calculations'}),
+      h('h4',null,t('Argument calculations','Расчёт аргументов')),
+      h('small',null,t('The int32 conversion to float32 and the multiplication can each round. The last step truncates toward zero within int32. The input and rounding mode at runtime are unknown.',
+        'Преобразование int32 в float32 и умножение могут округлить результат на каждом шаге. В конце дробная часть отбрасывается в пределах int32. Вход и режим округления при выполнении неизвестны.')),
+      result.rejected>0&&h('p',{className:'dpa-warn'},t('Some calculations lacked matching evidence.',
+        'Часть расчётов скрыта из-за несовпадения данных.'),' · ',number(result.rejected)),
+      ...result.groups.map(group=>h(Group,{key:preview.fingerprint+':'+group.key,group,jump})))
+  }
+}

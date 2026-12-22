@@ -968,3 +968,116 @@ test('API keyboard paging focuses a new page and restores the exact prior call s
   assert.equal(previous.focusFirst,false)
   assert.equal(callPage(next,{},'focus','b:0x20:0x28').focusFirst,false)
 })
+
+function drawingFrame(){
+  const instructions=[
+    ['0x1000','lea','48 8d 35 f9 10 00 00'],['0x1007','call','e8 f4 00 00 00'],
+    ['0x100c','lea','4c 8d 05 ed 0f 00 00'],['0x1013','call','e8 f8 00 00 00'],
+    ['0x1018','mov','48 89 e6'],['0x101b','call','e8 00 01 00 00'],
+    ['0x1020','test','85 c0'],['0x1022','je','74 02'],['0x1024','nop','66 90'],
+    ['0x1026','movss','f3 0f 10 0d d2 11 00 00'],['0x102e','cvtsi2ss','f3 0f 2a 04 24'],
+    ['0x1033','mulss','f3 0f 59 c1'],['0x1037','cvttss2si','f3 0f 2c f0'],
+    ['0x103b','call','e8 f0 00 00 00']
+  ].map(([rva,mnemonic,bytes])=>({rva,address:rva,mnemonic,bytes,text:mnemonic}))
+  const edges=[['0x1007','check_name'],['0x1013','register_tool'],['0x101b','read_box'],['0x103b','draw_box']]
+    .map(([site,symbol],i)=>({site,source:'0x1000',kind:'import',target:null,import:{
+      symbol,origin:'ELF',status:'possible',thunk:'0x11'+i+'0',slot:'0x30'+i+'0'}}))
+  const ref=(index,kind,rva,register,edge,slot)=>({
+    site:instructions[index].rva,address:instructions[index].address,bytes:instructions[index].bytes,
+    origin:'Test',kind,rva,register,via:{site:edge.site,symbol:edge.import.symbol,slot}
+  })
+  const code=ref(2,'code-address','0x2000','r8',edges[1],5)
+  const label={...ref(0,'checked-label','0x2100','rsi',edges[0],2),label:'draw'}
+  const scale={kind:'scale-f32',factor:0.800000011920929,bits:'0x3f4ccccd',load:'0x1026',data_rva:'0x2200',
+    input:'0x102e',multiply:'0x1033',truncate:'0x1037',register:'esi',stack_offset:0,
+    via:{site:'0x103b',symbol:'draw_box',slot:2},
+    earlier:{site:'0x101b',symbol:'read_box',slot:2,pointer:'0x1018',branches:['0x1022'],calls:[]}}
+  const preview={module:moduleA,rva:'0x1000',address:'0x1000',imagebase:'0x0',
+    status:'preview',partial:true,unwind:true,extent:{rva:'0x1000',end:'0x1040'},limits:[],
+    digest:'3'.repeat(64),fingerprint:'4'.repeat(64),instructions,edges,references:[code],calculations:[scale]}
+  return {preview,code,label,scale}
+}
+
+test('An exact label stays local to its own address and call in the checked frame',async()=>{
+  const {referenceScope,referenceGroups,exactLabel}=await import('../port/independent/web/deep-references.js')
+  const {preview,code,label}=drawingFrame()
+  const args={path:projectURL(id),format:'ELF',architecture:'x86-64',preview}
+  for(const bad of [{architecture:'arm64'},{format:'PE'},{preview:{...preview,unwind:false}},{path:'/unknown'}]){
+    assert.equal(referenceScope({...args,...bad}),null)
+  }
+  assert.ok(referenceScope(args))
+  assert.equal(exactLabel('я'.repeat(48)),96)
+  assert.equal(exactLabel('🍊'.repeat(24)),96)
+  for(const text of ['я'.repeat(49),'','\ud800','x\n','a\0b','\u200b',null])assert.equal(exactLabel(text),null)
+  assert.equal(referenceGroups(preview).matches,0)
+  const reply={...preview,references:[label,code]}
+  const evidence=referenceGroups(preview,reply,'draw')
+  assert.equal(evidence.matches,1)
+  assert.equal(evidence.rejected,0)
+  assert.equal(evidence.separate,true)
+  assert.deepEqual(evidence.groups.map(group=>group.via.symbol),['check_name','register_tool'])
+  assert.equal(evidence.groups[1].items[0].rva,'0x2000')
+  assert.equal(evidence.groups[0].items[0].checked,true)
+  assert.equal(referenceGroups(preview,reply,'DRAW').matches,0)
+  assert.equal(referenceGroups(preview,reply).matches,0)
+  for(const key of ['digest','fingerprint','module','address','rva','imagebase']){
+    assert.throws(()=>referenceGroups(preview,{...reply,[key]:'other'},'draw'),tagged('identity'))
+  }
+})
+
+test('A different instruction, symbol, slot or address cannot be followed as preview evidence',async()=>{
+  const {referenceGroups}=await import('../port/independent/web/deep-references.js')
+  const {preview,code}=drawingFrame()
+  for(const change of [{site:'0x1000'},{bytes:'00'},{address:'0x100d'},{rva:'0x2001'},{register:'rdi'},
+      {via:{...code.via,slot:1}},{via:{...code.via,symbol:'draw_box'}},{via:{...code.via,site:'0x103b'}}]){
+    const checked=referenceGroups(preview,{...preview,references:[{...code,...change}]},'draw')
+    assert.equal(checked.groups.length,0)
+    assert.equal(checked.rejected,1)
+  }
+  const stale=structuredClone(preview)
+  stale.instructions[0].bytes='00'
+  assert.throws(()=>referenceGroups(preview,stale,'draw'),tagged('identity'))
+  assert.equal(referenceGroups({...preview,references:[code,code]}).groups.length,0)
+  assert.equal(referenceGroups({...preview,limits:['Additional address observations were omitted.']}).clipped,true)
+})
+
+test('A scalar argument calculation requires matching imports, operations and float32 bits',async()=>{
+  const {calculations,checkedFactor}=await import('../port/independent/web/deep-calculations.js')
+  const {preview,scale}=drawingFrame()
+  assert.ok(checkedFactor(scale.bits,scale.factor))
+  for(const value of [0.8,1,NaN,Infinity])assert.equal(checkedFactor(scale.bits,value),false)
+  const result=calculations(preview)
+  assert.equal(result.groups.length,1)
+  assert.equal(result.rejected,0)
+  assert.equal(result.groups[0].provider,'possible')
+  assert.equal(result.groups[0].items[0].earlierStatus,'possible')
+  for(const change of [{bits:'0x40000000'},{truncate:scale.multiply},{multiply:scale.input},{load:'0x0'},
+      {via:{...scale.via,symbol:'other'}},{via:{...scale.via,slot:3}},{earlier:{...scale.earlier,symbol:'other'}},
+      {earlier:{...scale.earlier,branches:[scale.multiply]}},{earlier:{...scale.earlier,calls:['0x1022']}}]){
+    const record=calculations({...preview,calculations:[{...scale,...change}]})
+    assert.equal(record.rejected,1)
+    assert.equal(record.groups.length,0)
+  }
+  assert.equal(calculations({...preview,calculations:[scale,scale]}).groups.length,0)
+  assert.equal(calculations({...preview,calculations:[{...scale,earlier:null}]}).groups.length,1)
+})
+
+test('Local illustration rounds at two binary32 steps, truncates toward zero and handles int32 boundaries',async()=>{
+  const {checkScale}=await import('../port/independent/web/deep-calculations.js')
+  const {factor}=drawingFrame().scale
+  assert.deepEqual(checkScale('10',factor),{input:10,converted:10,multiplied:8,result:8})
+  assert.deepEqual(checkScale('11',factor),{input:11,converted:11,multiplied:8.800000190734863,result:8})
+  assert.equal(checkScale('-11',factor).result,-8)
+  assert.equal(checkScale('-1',factor).result,0)
+  assert.equal(checkScale('16777217',factor).converted,16777216)
+  assert.equal(checkScale('16777219',factor).converted,16777220)
+  assert.equal(checkScale('2147483647',factor).result,1717986944)
+  assert.equal(checkScale('-2147483648',1).result,-2147483648)
+  for(const [input,multiplier] of [['2147483647',1],['-2147483648',-1],['2147483647',Math.fround(3e38)]]){
+    const value=checkScale(input,multiplier)
+    assert.equal(value.error,'range')
+    assert.equal(value.result,undefined)
+  }
+  for(const input of ['2147483648','-2147483649','','-',' 10','1.5','1e9',null])assert.equal(checkScale(input,1).error,'input')
+  for(const value of [0.8,Infinity,NaN])assert.equal(checkScale('10',value).error,'factor')
+})

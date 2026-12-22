@@ -5,6 +5,8 @@ import {prepareFiles,importDeep,queryURL,projectURL,post,firstView,timeline,move
 import {createInspector} from './deep-inspector.js'
 import {createQuestions,callLookup} from './deep-questions.js'
 import {createClasses,supportsClasses} from './deep-classes.js'
+import {createReferences} from './deep-references.js'
+import {createCalculations} from './deep-calculations.js'
 
 const unsaved=new Set()
 export const pendingDeep=()=>unsaved.size
@@ -120,6 +122,9 @@ const previewMessages={
   'An unsupported or incomplete instruction ended one path.':'Один путь прерывается на неполной или неподдерживаемой инструкции.',
   'Overlapping instruction boundaries. Call observations withheld.':'Границы инструкций перекрываются. Сведения о вызовах исключены.',
   'The branch traversal limit was reached.':'Достигнут предел обхода ветвей.',
+  'Too many copies of this label. Additional matches were not examined.':'Слишком много копий метки. Остальные совпадения не проверены.',
+  'Additional address observations were omitted.':'Часть ссылок на адреса пропущена.',
+  'Additional scalar calculations were omitted.':'Часть арифметических расчётов пропущена.',
   'All declared bytes decoded. Function identity remains unconfirmed.':'Все заявленные байты декодированы. Принадлежность функции не подтверждена.',
   'Part of the declared extent remains undecoded.':'Часть заявленного диапазона осталась неразобранной.',
   'No supported instruction at the verified start.':'В начале диапазона не удалось прочитать поддерживаемую инструкцию.'
@@ -737,6 +742,8 @@ export function createDeep(React,{api,download,notify,uiText:t}){
     t,api,notify,useRead,button,tag,status,label,number,Failure,busy,unsaved,Reference,Edge,factLabel,ImportDetails,previewText
   })
   const Classes=createClasses(React,{t,button,tag,number,status,useRead,Failure})
+  const References=createReferences(React,{api,t,button,tag,number,status})
+  const Calculations=createCalculations(React,{t,button,tag,number,status})
 
   function RangeCalls({path,module,candidate,view,change,locate,working}){
     const {direction='out',trail=[]}=view
@@ -788,7 +795,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
             tag('range-next',{disabled:!data.next})))))
   }
 
-  function CandidatePreview({module,candidate,path,format,unwind=false,extend,locate,visit,range,change,working,site}){
+  function CandidatePreview({module,candidate,path,format,architecture,unwind=false,extend,locate,follow,visit,range,change,working,site}){
     const declared=format==='ELF'&&candidate.origins?.includes('ELF .eh_frame_hdr')
     const extended=!!declared&&unwind
     return h('div',{className:'dpa-preview-region'},
@@ -798,7 +805,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         button(t('Direct calls in ranges','Прямые вызовы в диапазонах'),()=>change(range?null:{}),
           tag('range-open',{'aria-expanded':!!range}))),
       range&&h(RangeCalls,{module,candidate,path,view:range,change,locate,working}),
-      h(CandidateBody,{key:String(extended)+site,module,candidate,path,unwind:extended,locate,visit,site}))
+      h(CandidateBody,{key:String(extended)+site,module,candidate,path,format,architecture,unwind:extended,locate,follow,visit,site}))
   }
 
   function ImportEvidence({info,visit,locate}){
@@ -853,46 +860,66 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         t('Import details do not match this destination.','Сведения об импорте не соответствуют этому адресу.')))
   }
 
-  function CandidateListing({preview,locate,visit,site}){
+  function CandidateListing({preview,path,format,architecture,locate,follow,visit,site}){
     const {instructions:rows,edges,returns=[]}=preview
     const visibleEdges=edges.filter(edge=>edge.target).concat(edges.filter(edge=>!edge.target))
     const limit=96
     const initial=site?rows.findIndex(row=>row.rva===site):-1
     const [start,page]=useState(initial>=0?initial-initial%limit:0),[selected,point]=useState(initial>=0?site:'')
     const end=Math.min(rows.length,start+limit)
-    const pane=useRef(null)
-    const jump=address=>{
+    const pane=useRef(null),origin=useRef(null),requested=useRef(false)
+    function reveal(focus){
+      const current=pane.current?.querySelector('[data-current=true]')
+      if(!current){if(pane.current)pane.current.scrollTop=0;return}
+      current.scrollIntoView({block:'nearest'})
+      if(focus)current.focus({preventScroll:true})
+    }
+    const jump=(address,focus=false)=>{
       const i=rows.findIndex(row=>row.rva===address)
-      if(i!==-1){page(i-i%limit);point(address)}
+      if(i===-1)return
+      origin.current=focus?document.activeElement:null
+      if(address===selected){reveal(focus);return}
+      requested.current=focus
+      page(i-i%limit)
+      point(address)
     }
     useLayoutEffect(()=>{
-      if(!pane.current)return
-      if(selected)pane.current.querySelector('[data-current=true]')?.scrollIntoView({block:'nearest'})
-      else pane.current.scrollTop=0
+      reveal(requested.current)
+      requested.current=false
     },[start,selected])
     return h(Fragment,null,
       site&&initial<0&&h('p',{className:'dpa-warn'},
-        t('The selected call site is outside this partial listing.','Место вызова отсутствует в этом частичном листинге.'),' RVA ',site),
+        t('The selected site is outside this partial listing.','Выбранное место отсутствует в этом частичном листинге.'),' RVA ',site),
       rows.length>limit&&h('div',{className:'dpa-head'},
         button(t('Previous','Назад'),()=>{point('');page(start-limit)},{disabled:!start}),
         h('span',null,number(start+1),'–',number(end),' / ',number(rows.length)),
         button(t('Next','Далее'),()=>{point('');page(end)},{disabled:end>=rows.length})),
       h('div',tag('preview-code',{className:'dpa-preview-code',tabIndex:0,role:'region',ref:pane,
+        onKeyDown:event=>{
+          if(event.key==='Escape'&&origin.current?.isConnected){
+            event.preventDefault()
+            origin.current.focus()
+            origin.current=null
+          }
+        },
         'aria-label':t('Preview instructions','Предварительные инструкции')}),
         ...rows.slice(start,end).map(row=>h('div',{key:row.rva,'data-address':row.address,
+          tabIndex:row.rva===selected?-1:undefined,'aria-current':row.rva===selected?'location':undefined,
           'data-rva':row.rva,'data-current':row.rva===selected},
           h('code',null,row.address),h('code',null,row.bytes),h('code',null,row.text||row.mnemonic)))),
       preview.unwind&&h('div',{className:'dpa-actions'},
         h('h4',null,t('Return sites','Места возврата'),' · ',number(returns.length)),
         ...returns.map(rva=>button('RVA '+rva,()=>jump(rva),tag('preview-return',{
           className:'dpa-link',key:rva,'data-rva':rva})))),
+      h(Calculations,{preview,path,format,architecture,jump}),
+      h(References,{preview,path,format,architecture,jump,follow}),
       !!edges.length&&h('div',{className:'dpa-preview-edges'},
         h('h4',null,t('Possible transfers','Возможные переходы'),' · ',number(edges.length)),
         h('small',null,t('Known destinations first','Сначала показаны переходы с известным адресом')),
         ...visibleEdges.map((edge,i)=>h(PreviewTransfer,{key:i,edge,module:preview.module,jump,locate,visit}))))
   }
 
-  function CandidateBody({module,candidate,path,unwind,locate,visit,site}){
+  function CandidateBody({module,candidate,path,format,architecture,unwind,locate,follow,visit,site}){
     const {data,error,loading,retry}=useRead(queryURL(path+'/preview',{module,rva:candidate.rva,unwind:unwind||''}))
     if(error)return h(Failure,{error,retry})
     if(loading)return h('p',{role:'status'},t('Reading the local candidate…','Читаем локальный фрагмент…'))
@@ -928,7 +955,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
           t('Only part of this declared range decoded.','Декодирована только часть указанного диапазона.'))):
         h('p',{className:'dpa-warn'},t('No reliable unwind range here.','Надёжный диапазон по таблице не установлен.'))),
       preview.reason&&h('p',{className:'dpa-warn',title:preview.reason},previewText(preview.reason)),
-      !!preview.instructions.length&&h(CandidateListing,{preview,locate,visit,site}),
+      !!preview.instructions.length&&h(CandidateListing,{preview,path,format,architecture,locate,follow,visit,site}),
       !!preview.limits.length&&h('ul',{className:'dpa-dim'},
         ...preview.limits.map((limit,i)=>h('li',{key:i,title:limit},previewText(limit)))))
   }
@@ -1001,6 +1028,14 @@ export function createDeep(React,{api,download,notify,uiText:t}){
       else go({catalogKind:'starts',catalogPage:{rva},catalogPreview:rva,catalogUnwind:!!site,
         catalogSite:site,catalogRange:null},'push',capture())
     }
+    function follow(rva,from){
+      if(!canonicalRva(rva)||!canonicalRva(from))return
+      check(null)
+      // Restore the actual source instruction on Back. Never store label
+      // input or partial results in the project history.
+      go({catalogKind:'starts',catalogPage:{rva},catalogPreview:rva,catalogUnwind:true,
+        catalogSite:null,catalogRange:null},'push',{...capture(),catalogSite:from})
+    }
     const found=match.data?.items?.find(row=>row.module===module.id&&row.rva===wanted)
     const kinds=['starts','missing','exports','imports','dependencies']
     function entry(item,i){
@@ -1044,7 +1079,8 @@ export function createDeep(React,{api,download,notify,uiText:t}){
                 ...action('check',checkName)})),
           wanted===item.rva&&!found&&h(Fragment,null,match.loading&&busy(),h(Failure,{error:match.error}),
             match.data&&h('p',{className:'dpa-warn'},t('No indexed function here yet.','Здесь пока нет функции в индексе.')))),
-        expanded&&h(CandidatePreview,{path,module:module.id,candidate:item,format:meta?.format,locate,visit,
+        expanded&&h(CandidatePreview,{path,module:module.id,candidate:item,format:meta?.format,
+          architecture:meta?.architecture||module.architecture,locate,follow,visit,
           working,site:view.catalogSite,range:view.catalogRange,change:catalogRange=>go({catalogRange},'replace'),
           unwind:view.catalogUnwind,extend:catalogUnwind=>go({catalogUnwind},'replace')}))
     }

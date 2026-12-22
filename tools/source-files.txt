@@ -212,10 +212,12 @@ port/independent/web/arithmetic.js
 port/independent/web/boot.js
 port/independent/web/debug.css
 port/independent/web/debug.js
+port/independent/web/deep-calculations.js
 port/independent/web/deep-classes.js
 port/independent/web/deep-inspector.js
 port/independent/web/deep-model.js
 port/independent/web/deep-questions.js
+port/independent/web/deep-references.js
 port/independent/web/deep.css
 port/independent/web/deep.js
 port/independent/web/desktop.js
