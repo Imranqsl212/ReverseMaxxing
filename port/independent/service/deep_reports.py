@@ -197,8 +197,8 @@ def _match(db, pid, other, fn, support=None, details=False):
         elif not project(db, pid)["linked"] or not project(db, other)["linked"]:
             row["limits"] = ["Bindings are still pending."]
         else:
-            row.update(status="stable", limits=["Only this function and its direct import bindings were checked."])
-        return row
+            row.update(status="stable", limits=[deep_compare.DIRECT_SCOPE])
+        return deep_compare.with_dependencies(db, pid, other, row) if details else row
     if not details:
         row.update(status="review", evidence=["One candidate shares the symbol, namespace and architecture."],
                    limits=["Open the pair for the body and data-flow comparison."])

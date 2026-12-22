@@ -156,6 +156,7 @@ port/independent/service/deep_calls.py
 port/independent/service/deep_catalog.py
 port/independent/service/deep_compare.py
 port/independent/service/deep_cpp.py
+port/independent/service/deep_dependencies.py
 port/independent/service/deep_engine.py
 port/independent/service/deep_engine_cpp.py
 port/independent/service/deep_engine_fragment.py
@@ -320,6 +321,7 @@ tests/test_deep_calls.py
 tests/test_deep_catalog.py
 tests/test_deep_compare.py
 tests/test_deep_cpp.py
+tests/test_deep_dependencies.py
 tests/test_deep_engine.py
 tests/test_deep_engine_cpp.py
 tests/test_deep_engine_plt.py

@@ -55,7 +55,7 @@ REQUIRED = {
         "reversemaxxing/" + name + ".py" for name in (
             "app", "components", "engine", "engine_worker", "copilot", "program", "mac_ai",
             "deep_addresses", "deep_api", "deep_calculations", "deep_calls", "deep_catalog", "deep_compare",
-            "deep_cpp", "deep_engine", "deep_engine_fragment",
+            "deep_cpp", "deep_dependencies", "deep_engine", "deep_engine_fragment",
             "deep_engine_cpp", "deep_engine_plt", "deep_engine_ranges", "deep_engine_symbols", "deep_engine_unwind",
             "deep_facts", "deep_facts_flow", "deep_facts_layout", "deep_facts_observations",
             "deep_facts_pcode", "deep_facts_results", "deep_facts_trace",

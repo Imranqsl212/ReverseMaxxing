@@ -12,6 +12,7 @@ import re
 from .deep_facts_flow import Flow, transform
 
 
+DIRECT_SCOPE = "Only this function and its direct import bindings were checked."
 _MAX_DEPTH = 12
 _MAX_TERMS = 4096
 _MAX_EXAMPLES = 3
@@ -421,3 +422,37 @@ def compare(before, after, *, support=None, replay=None):
         if {"conversions", "branches", "returns"}.intersection(changes) else
         "Record the input and output of the same operation and verify its caller in each build.")
     return report
+
+
+def with_dependencies(db, pid, other, row):
+    """Extend an open shared-image detail with bounded static target checks.
+
+    The local comparison and its exact scope remain available. A changed
+    binding warrants review but cannot establish a difference in behavior.
+    Run inside the same database read snapshot as the local comparison.
+    """
+    left, right = row.get("before"), row.get("after")
+    if (pid == other or not left or not right or row.get("alternatives") or row.get("truncated")
+            or "dependencies" in row or row.get("status") not in {"stable", "review"}
+            or any(not left.get(k) or left[k] != right.get(k) for k in ("module", "rva", "address"))):
+        return row
+    from .deep_dependencies import bindings
+    links = bindings(db, pid, other, left["module"], left["rva"], address=left["address"])
+    links.update(local_status=row["status"], local_limits=list(row["limits"]))
+    limits = [message for message in row["limits"] if message != DIRECT_SCOPE]
+    conflicts = list(row["conflicts"])
+    status = row["status"]
+    suggestion = row["suggestion"]
+    if links["status"] == "review":
+        status = "review"
+        conflicts.append("A recorded call leads to different provider locations in these builds.")
+        suggestion = "Open both destinations and compare the same inputs at the recorded call site."
+    elif links["status"] == "unknown":
+        if status == "stable":
+            status = "unknown"
+        suggestion = "Check unresolved calls and confirm both provider locations."
+    if links["limit_keys"]:
+        limits.append("Some call paths or destinations could not be checked completely.")
+    limits.append("Up to two calls and an explicit import thunk were checked. Runtime effects are unknown.")
+    return dict(row, status=status, conflicts=conflicts, limits=limits, dependencies=links,
+                suggestion=suggestion)
