@@ -170,10 +170,16 @@ _SEARCH_MODULES = 256
 def early(db, pid):
     """Sum published counters. Do not read symbols, instructions or engine bodies."""
     from . import deep_calls, deep_engine_ranges
-    result = dict(_ZERO, catalogs=0, incomplete=0, frames=0, direct=0, sites=0, limited=0)
+    profile = deep_engine_ranges.RANGE_PROFILE
+    result = dict(_ZERO, catalogs=0, incomplete=0, frames=0, direct=0, sites=0, limited=0,
+                  range_modules=0, import_modules=0, foreign_modules=0, catalog_profile=Catalog.profile,
+                  decoder_profile=profile if re.fullmatch(r"deep-ranges/1/Capstone-[\w.+-]{1,32}", profile) else None)
     for row in db.execute("""SELECT c.indexed,c.status,coalesce(r.processed,l.processed,0) AS frames,
             coalesce(r.edges,l.edges,0) AS direct,coalesce(a.sites,0) AS sites,
-            coalesce(r.limited,l.limited,0) AS limited
+            coalesce(r.limited,l.limited,0) AS limited,a.status AS imports_status,
+            coalesce(r.status,l.status) AS range_status,
+            r.rid IS NULL AND l.rid IS NULL AND EXISTS(
+                SELECT 1 FROM range_state other WHERE other.cid=c.cid) AS foreign_only
             FROM members s JOIN catalog_state c ON c.mid=s.mid AND c.profile=?
             LEFT JOIN range_state r ON r.cid=c.cid AND r.profile=?
             LEFT JOIN range_state l ON l.cid=c.cid AND l.profile=?
@@ -184,6 +190,10 @@ def early(db, pid):
             result[field] += counts[field]
         result["catalogs"] += row["status"] in ("ready", "partial")
         result["incomplete"] += row["status"] != "ready"
+        result["foreign_modules"] += row["foreign_only"]
+        if row["frames"] or row["range_status"] == "indexed":
+            result["range_modules"] += 1
+            result["import_modules"] += row["imports_status"] in ("available", "partial")
         for field in ("frames", "direct", "sites", "limited"):
             result[field] += row[field]
     return result

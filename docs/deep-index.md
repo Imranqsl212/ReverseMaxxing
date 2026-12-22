@@ -175,6 +175,8 @@ With the same images, local bytes and analysis profile, expand **Differences in 
 
 New v1 reports add `summary.early` for loader information. The verifier accepts older files without this section. It returns comparable counters as pairs of decimal strings in the optional `progress` field. Invalid or missing groups are omitted. The body outcomes must sum to the number of known functions, and the assigned and unassigned byte counts must sum to the size of the executable ranges.
 
+Read `early.range_modules` and `early.import_modules` before interpreting direct and imported calls. A zero denominator means the counter is unavailable. Studio displays a dash in that case. `early.foreign_modules` counts modules whose saved range observations require another decoder profile. The loader catalog may still be usable. Range comparisons require the same decoder profile and observations on both sides. Opening the report preserves the old index. To inspect an earlier pass, use the corresponding offline decoder build on a project copy.
+
 ## Local API map
 
 The [authenticated Studio router](../port/independent/service/deep_api.py) uses `/api/deep`. List projects with `GET /api/deep`, preview the active project with `GET /api/deep/recent`, and create a selection with `POST /api/deep`. The table gives paths relative to `/api/deep/{pid}`.

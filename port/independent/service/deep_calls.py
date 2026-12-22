@@ -10,6 +10,7 @@ from .deep_index import dump, hexadecimal, pack_cursor, unpack_cursor
 from .deep_store import member, project
 
 PROFILE = reader.IMPORT_PROFILE
+FOREIGN_PROFILE = "A saved range index uses another decoder profile. Its calls are excluded."
 TABLES = """
 CREATE TABLE IF NOT EXISTS api_state(
     rid INTEGER PRIMARY KEY REFERENCES range_state(rid), status TEXT NOT NULL, stubs INTEGER NOT NULL,
@@ -122,19 +123,22 @@ def _scope(db, pid, module):
         member(db, pid, module)
     rows = db.execute("""SELECT s.mid,s.name,m.sha256,m.format,m.architecture,c.cid,c.status AS catalog,
             r.rid,r.status AS state,a.sites,a.status,a.omitted,a.clipped,a.reason,
-            old.rid AS legacy FROM members s JOIN modules m USING(mid)
+            old.rid AS legacy, EXISTS(SELECT 1 FROM range_state alt WHERE alt.cid=c.cid) AS has_index
+            FROM members s JOIN modules m USING(mid)
             LEFT JOIN catalog_state c ON c.mid=s.mid AND c.profile=?
             LEFT JOIN range_state r ON r.cid=c.cid AND r.profile=?
             LEFT JOIN api_state a USING(rid)
             LEFT JOIN range_state old ON old.cid=c.cid AND old.profile=?
             WHERE s.pid=? AND (? IS NULL OR s.mid=?) ORDER BY r.rid""",
                       (catalog.Catalog.profile, PROFILE, reader.RANGE_PROFILE, pid, module, module))
-    processed = total = pending = skipped = clipped = legacy = 0
+    processed = total = pending = skipped = clipped = legacy = foreign = 0
     ready = []
     for row in rows:
         total += 1
         if row["legacy"] and row["rid"] is None:
             legacy += 1
+        elif row["rid"] is None and row["has_index"]:
+            foreign += 1
         elif (row["format"] != "ELF" or row["architecture"] != "x86-64" or row["catalog"] in ("skipped","partial")
               or row["status"] == "unavailable" or row["state"] == "unavailable" or
               row["catalog"] == "ready" and not row["rid"] and not reader.supported(db, pid, row["mid"])):
@@ -150,6 +154,8 @@ def _scope(db, pid, module):
     reasons = []
     if pending:
         reasons.append("Background indexing is still in progress.")
+    if foreign:
+        reasons.append(FOREIGN_PROFILE)
     if legacy:
         reasons.append("A previous direct-call index did not record imported call sites.")
     if skipped:
@@ -160,7 +166,7 @@ def _scope(db, pid, module):
         status = "pending"
     elif not processed and not ready:
         status = "unavailable"
-    elif skipped or clipped or legacy:
+    elif skipped or clipped or legacy or foreign:
         status = "partial"
     else:
         status = "indexed"

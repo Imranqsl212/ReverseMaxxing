@@ -492,6 +492,13 @@ export async function verifyReport(api,id,file,signal){
   return result
 }
 
+export function earlyCount(early,key){
+  if((key==='direct'||key==='frames'||key==='limited')&&early?.range_modules===0)return null
+  if(key==='sites'&&early?.import_modules===0)return null
+  const value=early?.[key]
+  return Number.isSafeInteger(value)&&value>=0?value:null
+}
+
 export function reportProgress(data){
   if(data?.matches!==true||data.profile_matches!==true||!data.progress)return []
   const rows=[]

@@ -92,6 +92,7 @@
 .dpa-early>div>div{display:grid;gap:3px;align-content:start;overflow-wrap:anywhere}
 .dpa-early>div strong{font-size:19px;font-weight:540;line-height:1.2}
 .dpa-early>p{font-size:12.5px;color:var(--secondary)}
+.dpa-early>.dpa-warn{color:var(--warning)}
 .dpa-early>small{color:var(--warning)}
 .dpa-work{flex:1;min-height:340px;display:grid;grid-template-columns:clamp(250px,21vw,344px) minmax(0,1fr);overflow:hidden}
 .dpa-work[data-collapsed=true]{grid-template-columns:minmax(0,1fr)}

@@ -179,6 +179,8 @@ def page(db, pid, mid, rva=None, direction="out", cursor=None, limit=60):
                 reason="" if pending else "The local decoder requires a complete, supported ELF unwind table.",
                 origin="", source=None, items=[], next=None)
     if not state:
+        if cat and db.execute("SELECT 1 FROM range_state WHERE cid=? LIMIT 1", (cat["cid"],)).fetchone():
+            base.update(status="unavailable", reason=deep_calls.FOREIGN_PROFILE)
         return base
     for key in ("status","total","processed","edges","skipped","limited","reason","origin"):
         base[key]=state[key]

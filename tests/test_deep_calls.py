@@ -48,6 +48,48 @@ class Calls(unittest.TestCase):
                      edges=[],snapshot=meta["snapshot"],timings_ms={},imports=[site],imports_omitted=0)
         return ranges._commit(self.store, pid, mid, current, batch, monotonic())
 
+    def test_different_decoder_never_reports_a_pending_or_empty_call_index_as_current(self):
+        from service import deep_reports
+        pid, (app,) = self.ingest(supplier=False)
+        self.assertTrue(self.page(pid, app))
+        previous = self.read(deep_reports.report, pid)["summary"]
+        self.assertEqual(previous["early"]["sites"], 1)
+        with patch.object(calls, "PROFILE", "deep-ranges/1/Capstone-test/plt-1"), \
+                patch.object(ranges.reader, "RANGE_PROFILE", "deep-ranges/1/Capstone-test"):
+            changed = self.read(calls.page, pid)
+            self.assertEqual(changed["status"], "unavailable")
+            self.assertIn("decoder profile", changed["reason"])
+            self.assertEqual(changed["items"], [])
+            frame = self.read(ranges.page, pid, app)
+            self.assertEqual(frame["status"], "unavailable")
+            self.assertIn("decoder profile", frame["reason"])
+            now = self.read(views.workspace, pid)
+            early = now["early"]
+            self.assertEqual((early["foreign_modules"], early["range_modules"], early["import_modules"]), (1, 0, 0))
+            comparison = deep_reports._progress(previous, now, early)
+            self.assertEqual(comparison["starts"], ["1", "1"])
+            for key in ("sites", "frames", "direct", "limited"):
+                self.assertNotIn(key, comparison)
+        after = self.read(views.workspace, pid)
+        self.assertEqual(after["early"], previous["early"])
+        self.assertEqual(deep_reports._progress(previous, after, after["early"])["sites"], ["1", "1"])
+        self.assertEqual(self.read(calls.page, pid)["total"], 1)
+
+    def test_matching_and_other_profiles_are_counted_once_per_module(self):
+        pid, (app, lib) = self.ingest()
+        self.assertTrue(self.page(pid, app))
+        self.assertTrue(self.page(pid, lib))
+        with self.store.db(True) as db:
+            db.execute("""INSERT INTO range_state(cid,profile,snapshot,origin,total,status,reason)
+                          SELECT cid,'other','snapshot','unused',1,'indexed','' FROM range_state""")
+            db.execute("UPDATE range_state SET profile='earlier' WHERE cid=? AND profile=?",
+                       (fixture.catalog._state(db, lib)["cid"], calls.PROFILE))
+        current = self.read(views.workspace, pid)["early"]
+        self.assertEqual((current["catalogs"], current["range_modules"], current["import_modules"]), (2, 1, 1))
+        self.assertEqual((current["foreign_modules"], current["sites"]), (1, 1))
+        result = self.read(calls.page, pid)
+        self.assertEqual((result["status"], result["processed"], result["total"]), ("partial", 1, 1))
+
     def test_paged_refresh_and_shared_module_never_share_provider_choice(self):
         pid, (app, lib) = self.ingest()
         self.assertTrue(self.page(pid, app))

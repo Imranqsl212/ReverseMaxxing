@@ -121,8 +121,13 @@ def _progress(recorded, local, early):
     if all(all(count(d.get(k)) for k in coverage) and d["covered"] + d["unknown"] == d["executable"]
            for d in (recorded, local)):
         include(recorded, local, coverage)
-    if isinstance(recorded.get("early"), dict):
-        include(recorded["early"], early, ("starts", "frames", "direct", "sites", "limited"))
+    prior = recorded.get("early")
+    if isinstance(prior, dict) and prior.get("catalog_profile") == early["catalog_profile"]:
+        include(prior, early, ("starts",))
+        if early["decoder_profile"] and prior.get("decoder_profile") == early["decoder_profile"]:
+            for key, fields in (("range_modules", ("frames", "direct", "limited")), ("import_modules", ("sites",))):
+                if all(count(d.get(key)) and d[key] > 0 for d in (prior, early)):
+                    include(prior, early, fields)
     return result
 
 

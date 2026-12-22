@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import {prepareFiles,removeAddition,importDeep,queryURL,projectURL,post,firstView,openingView,autoStarts,startQueryError,readStarts,timeline,verifyReport,
   selections,targetOf,sameTarget,focusIndex,adjacentPage,catalogNavigation,recentViews,canonicalRva,catalogURL,catalogCoverage,previewDetails,
-  workspaceMove,indexEntry,indexEntryAt,indexCommand,revisionChoices,rebuildStored,reportProgress,
+  workspaceMove,indexEntry,indexEntryAt,indexCommand,revisionChoices,rebuildStored,reportProgress,earlyCount,
   loaderImport,routeNodes,validRangePage,symbolNames,comparisonProjects,comparisonPage,bindingEvidence,roleEvidence} from './deep-model.js'
 import {createInspector} from './deep-inspector.js'
 import {createQuestions,callLookup} from './deep-questions.js'
@@ -100,6 +100,7 @@ const previewMessages={
   'Both bodies must be available.':'Нужны тела обеих функций.',
   'Background indexing is still in progress.':'Фоновая индексация ещё идёт.',
   'A previous direct-call index did not record imported call sites.':'В предыдущей версии индекса места вызова импорта не сохранялись.',
+  'A saved range index uses another decoder profile. Its calls are excluded.':'Индекс сохранён с другим профилем декодера. Его вызовы не учтены.',
   'Some images have no supported ELF x86-64 import table or frame index.':'В части образов нет поддерживаемой таблицы импорта ELF x86-64 или индекса кадров.',
   'Some declarations or sites were omitted or could not be verified.':'Часть объявлений или мест вызова пропущена либо не подтверждена.',
   'Only direct calls through verified import stubs in decoded ELF frames are included.':'Учитываются только прямые вызовы через проверенные переходники импорта в разобранных кадрах ELF.',
@@ -652,7 +653,15 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         h('div',null,
           ...[['catalogs',t('Modules','Модули')],['starts',t('Possible starts','Начала диапазонов')],
             ['direct',t('Direct calls','Прямые вызовы')],['sites',t('Import call sites','Вызовы импорта')]]
-          .map(([key,name])=>h('div',{key},h('small',null,name),h('strong',null,number(data.early[key]))))),
+          .map(([key,name])=>h('div',{key},h('small',null,name),
+            h('strong',{'data-counter':key},number(earlyCount(data.early,key)))))),
+        data.early.foreign_modules>0&&h('p',tag('early-foreign',{className:'dpa-warn','data-modules':data.early.foreign_modules}),
+          t('Modules indexed only with another decoder profile','Модули с индексом только для другого профиля декодера'),
+          ' · ',number(data.early.foreign_modules),'. ',
+          t('Their calls are excluded. The saved index is intact.','Их вызовы не учтены. Сохранённый индекс остаётся в проекте.')),
+        (data.early.range_modules===0||data.early.import_modules===0)&&h('p',null,
+          t('A dash means no observations are available for this profile.',
+            'Прочерк означает, что для этого профиля нет наблюдений.')),
         h('p',null,t('Browse addresses under Functions. A declared start may be a fragment. Engine totals appear below.',
           'Откройте адреса на вкладке «Функции». Начало диапазона может вести к фрагменту. Ниже показан разбор движка.')),
         data.early.limited>0&&h('small',null,t('Ranges with limited decoding','Диапазоны с неполным чтением'),

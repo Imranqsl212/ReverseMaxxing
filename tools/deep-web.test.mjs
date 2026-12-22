@@ -434,6 +434,19 @@ test('Verification distinguishes unreadable copies and changed digests, withhold
   assert.equal(mixed.profile_matches,false)
 })
 
+test('Early counts distinguish an observed zero from unavailable calls',async()=>{
+  const {earlyCount}=await import('../port/independent/web/deep-model.js')
+  const data={sites:0,direct:0,starts:120,range_modules:0,import_modules:0,foreign_modules:4}
+  assert.equal(earlyCount(data,'starts'),120)
+  assert.equal(earlyCount(data,'direct'),null)
+  assert.equal(earlyCount(data,'sites'),null)
+  const partial={...data,range_modules:1}
+  assert.equal(earlyCount(partial,'direct'),0)
+  assert.equal(earlyCount(partial,'sites'),null)
+  assert.equal(earlyCount({...partial,import_modules:1},'sites'),0)
+  assert.equal(earlyCount({sites:55},'sites'),55)
+})
+
 test('Report progress compares exact counts only for the same images and analysis profile',async()=>{
   const {reportProgress}=await import('../port/independent/web/deep-model.js')
   const data={matches:true,profile_matches:true,progress:{
