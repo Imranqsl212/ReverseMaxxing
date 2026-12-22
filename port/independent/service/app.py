@@ -15,7 +15,8 @@ from fastapi.responses import JSONResponse
 from pydantic import Field, ValidationError
 
 from . import components, pipeline_store, editor_runs, debug_compat, copilot, engine, mac_ai, project_io, scripts, debug_session, text_search, listing
-from .config import TOKEN
+from .config import DATA_DIR, TOKEN
+from .deep_api import Service as DeepService
 from . import evidence
 from . import note_exchange, source_check
 from .models import Annotation, Model, SavedPipeline, DraftSource15, DraftStep15
@@ -32,6 +33,7 @@ ANALYSIS_ENGINE = evidence.engine_id()
 FUNCTION_SCHEMA_VERSION = "rmx-studio-v11:" + ANALYSIS_ENGINE
 _detail_locks = WeakValueDictionary()
 store = Store()
+deep = DeepService(DATA_DIR, ANALYSIS_ENGINE)
 tasks = {}
 subscribers: set[asyncio.Queue] = set()
 
@@ -86,6 +88,7 @@ async def lifespan(app):
         for task in pending:
             task.cancel()
         await asyncio.gather(*pending, return_exceptions=True)
+        await deep.close()
         await engine.close()
 
 
@@ -1209,4 +1212,5 @@ async def chat(spec: copilot.ChatRequest):
     return response
 
 
+deep.mount(api)
 app.include_router(api)

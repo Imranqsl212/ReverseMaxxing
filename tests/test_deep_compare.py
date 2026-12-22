@@ -162,6 +162,66 @@ class CrossBuild(unittest.TestCase):
         empty.update(status="ok", name="pixel_width")
         self.assertEqual(compare(size(), empty)["status"], "unknown")
 
+    def test_store_order_survives_equal_multisets(self):
+        def writes(order):
+            b = Body((32, False), (64, None))
+            b.update(name="write_width", status="ok")
+            for n in order:
+                op = b.op("STORE", None, number(0), p(0, 64), number(n))
+                b.field(op, "write", width=4, offset=0)
+            b["facts"] = refine(b)
+            return b
+
+        result = compare(writes([3, 4]), writes([4, 3]))
+        self.assertEqual(result["status"], "review")
+        self.assertIn("effects", [d["kind"] for d in result["differences"]])
+
+    def test_branch_outcomes_keep_their_direction(self):
+        def branches(values):
+            b = Body((32, False), (32, False))
+            b.update(name="fit", status="ok")
+            condition = b.op("INT_LESS", 8, p(0), number(20))
+            b.op("CBRANCH", None, {"bits": 64}, condition)
+            b["cfg"] = {"edges": []}
+            for i, label in enumerate(("true", "false")):
+                b.returns(number(values[i]))
+                b["high_operations"][-1]["block"] = str(i+1)
+                b["cfg"]["edges"].append(dict(source="0", target=str(i+1), label=label))
+            b["facts"] = refine(b)
+            return b
+
+        left, right = branches([1, 0]), branches([0, 1])
+        result = compare(left, right)
+        self.assertEqual(result["status"], "review")
+        self.assertIn("branch-results", [d["kind"] for d in result["differences"]])
+        del right["cfg"]
+        self.assertEqual(compare(left, right)["status"], "review")
+        del left["cfg"]
+        self.assertNotEqual(compare(left, right)["status"], "stable")
+
+    def test_matched_neighbor_is_separate_from_a_shared_generated_name(self):
+        left = size(name="FUN_100")
+        right = size(name="FUN_200", version="b")
+        self.assertEqual(compare(left, right)["status"], "unknown")
+        for b in (left, right):
+            b["correspondence"] = {"callers": ["known-layout-operation"]}
+        result = compare(left, right)
+        self.assertEqual(result["status"], "stable")
+        self.assertIn("caller-context", result["evidence_keys"])
+
+    def test_extra_input_must_be_a_distinct_build(self):
+        first, second = size(), size(version="b", bias=1)
+        alias = size(position="0x1234")
+        report = compare(first, second, support=alias)
+        self.assertEqual(report["support"]["status"], "unknown")
+        self.assertIn("support-identity", report["limit_keys"])
+
+    def test_repeated_output_disagreement_for_one_image_needs_review(self):
+        a, b = size(), size()
+        report = compare(a, b, replay=replay(a, b))
+        self.assertEqual(report["status"], "review")
+        self.assertIn("same-image", report["limit_keys"])
+
     def test_finite_output_and_cycles(self):
         a = size()
         b = size(version="b")

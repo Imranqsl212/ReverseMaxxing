@@ -16,6 +16,7 @@ import {ReviewNotes,SearchNotes} from './review.js'
 import {readingList} from './reading.js'
 import {analysisPending,analysisReadable,followAnalysis,importBuildPair} from './analysis-recovery.js'
 import {createExtensions} from './extensions.js'
+import {createDeep,pendingDeep} from './deep.js'
 import {createReviews,pendingReviews} from './review-panel.js'
 import * as studio from './studio.js'
 const {mountStudio}=studio
@@ -56,7 +57,7 @@ const saved=key=>{try{return JSON.parse(localStorage.getItem(key))||{}}catch{ret
 const uiText=(en,ru)=>document.documentElement.lang==='en'?en:ru
 const locale=document.documentElement.lang==='ru'?'ru':'en'
 let prefs={intro:false,motion:true,navigation:locale,codeSize:13,...saved('rmx-display-v1'),locale}
-const sessionViews=new Set(['playground','notes','bytes','translate','emulate','extensions'])
+const sessionViews=new Set(['playground','notes','bytes','translate','emulate','extensions','deep'])
 const titles=new Map(),titleCounts=new Map(),lastFiles=new Map()
 let indexedProjects
 function indexProjects(projects){
@@ -179,6 +180,7 @@ const reviews=createReviews(React,{api,download,notify,openFile:(id,address,tab,
   set({binaryId:id,functionAddress:address,view:'workspace',initial:{resumeTab:tab,target},guideOpen:false})
 }})
 const Extensions=createExtensions(React,{api,download,notify,reviews})
+const Deep=createDeep(React,{api,download,notify,uiText})
 const canMove=()=>prefs.motion&&!matchMedia('(prefers-reduced-motion: reduce)').matches
 const ui=createInterface(React,store,{getState:()=>prefs},invoke,api,canMove,guide)
 const show=modal=>set({modal,palette:false,noteQuery:''})
@@ -1164,6 +1166,7 @@ function pendingChanges() {
   const counts=[
     [uiText("Notes",'Заметки'),studio.unsavedNotes?.(api)||0],
     [uiText("Build reviews",'Разборы сборок'),pendingReviews()],
+    [uiText("Deep Analysis",'Глубокий анализ'),pendingDeep()],
     [uiText("Draft questions",'Текстовые вопросы'),guide.unsavedQuestions()+functionDrafts.size],
     [uiText("Pipeline drafts",'Черновики конвейера'),unsavedPipelines().length],
     [uiText("Listings",'Листинги'),unsavedArithmetic().length]
@@ -1228,7 +1231,9 @@ window.rmBeforeClose=()=>{
 if(window.rmxDesktop)window.addEventListener('beforeunload',e=>{
   if(!window.rmxDesktop.closing()&&pendingChanges().length){e.preventDefault();e.returnValue=''}
 })
-function Footer({item,notice,displaying,statusError}){
+function Footer({item,notice,displaying,statusError,deep}){
+  // The classic document may still be open, but it is not this workspace.
+  if(deep){item=null;statusError=null}
   const policy=guide.usePrivacy()
   const status=policy.saving?uiText("Changing mode…",'Меняем режим…'):!policy.ready?policy.error?uiText("Mode unknown",'Режим неизвестен'):uiText("Checking privacy…",'Проверяем режим…'):
     policy.local_only?uiText("Local only",window.rmxDesktop?'Только локально':'Только на Mac'):uiText("Models allowed",'Модели разрешены')
@@ -1274,6 +1279,7 @@ function App(){
       onImport:actions.import,review:()=>show('review'),findNotes:()=>show('findNotes'),restore:{isPending:s.restoring,mutate:restore},bytes,
       Status:({value})=>h('span',null,ui.label(value)),Loading:({children})=>h('div',{className:'rm-center'},children),Problem:ReadError});break
     case 'workspace':page=h(Workspace,{document});break
+    case 'deep':page=h(Deep);break
     case 'extensions':page=h(Extensions,{key:s.projectId||'none',files:all,projectId:s.projectId,binaryId:s.binaryId,
       selection:s.initial?.comparison,initialPair:s.initial?.pair,openLibrary:()=>set({view:'projects'}),addFile:actions.import});break
     case 'copilot':page=h(guide.Copilot,null,h(FunctionChat,{key:s.binaryId+'-'+s.functionAddress}));break
@@ -1296,7 +1302,7 @@ function App(){
       const file=e.target.files[0];e.target.value=''
       if(file)add(file,s.view==='home'?null:s.projectId).catch(notify)
     }}),h(guide.Intake),
-    h(Footer,{item:document.data,notice:s.notice,displaying:s.modal==='display',statusError:document.statusError}),
+    h(Footer,{item:document.data,notice:s.notice,displaying:s.modal==='display',statusError:document.statusError,deep:s.view==='deep'}),
     modal&&h(popups[modal]))
 }
 ui.intro()

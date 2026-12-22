@@ -1,0 +1,237 @@
+# SPDX-License-Identifier: MIT
+"""End-to-end local REST and worker scheduling with deterministic, inert PE metadata."""
+import asyncio
+import hashlib
+import importlib
+import json
+import os
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+import httpx
+from isolated_service import stage
+from test_deep_catalog import declaration
+from test_deep_graph import edge
+from test_deep_store import function, response
+
+PACKAGE = "_deep_studio_local"
+EDITOR = declaration("editor.dll", "save", supplier="paint.dll", symbol="paint")
+LIB = declaration("paint.dll", "paint")
+DEFAULT = (("Editor/bin/editor.dll", EDITOR), ("Editor/bin/paint.dll", LIB))
+
+
+def setUpModule():
+    workspace = Path(unittest.enterModuleContext(TemporaryDirectory()))
+    stage(workspace)
+    (workspace/"reversemaxxing").rename(workspace/PACKAGE)
+    sys.path.insert(0, str(workspace))
+    unittest.addModuleCleanup(sys.path.remove, str(workspace))
+
+
+def unload():
+    for name in list(sys.modules):
+        if name == PACKAGE or name.startswith(PACKAGE + "."):
+            del sys.modules[name]
+
+
+class LocalEngine:
+    """Synthetic function, call and body pages. Only the scheduler is real."""
+
+    def __init__(self):
+        self.calls = []
+        self.started = asyncio.Event()
+        self.block = self.fail = None
+        self.cancelled = 0
+
+    async def deep(self, path, digest, action, **kwargs):
+        data = path.read_bytes()
+        assert hashlib.sha256(data).hexdigest() == digest
+        caller = data == EDITOR
+        name = "save" if caller else "paint"
+        self.calls.append((name, action))
+        if self.block == self.calls[-1]:
+            self.started.set()
+            try:
+                await asyncio.Future()
+            except asyncio.CancelledError:
+                self.cancelled += 1
+                raise
+        if self.fail == self.calls[-1]:
+            raise TimeoutError()
+        if action == "open":
+            return response(loaded=True)
+        if action == "functions":
+            return response([function(256, name), function(257, name + "_details")])
+        if action == "edges":
+            items = [edge(256, 257)]
+            if caller:
+                items.append(edge(257, kind="import", symbol="paint", library="paint.dll"))
+            return response(items)
+        if action == "bodies":
+            return response([dict(status="ok", rva=r, pseudocode="/* sample */", name=name,
+                                  instructions=[], parameters=[], line_map=[], calls=[]) for r in kwargs["rvas"]])
+        raise AssertionError(action)
+
+    async def deep_close(self):
+        pass
+
+
+class API(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        asyncio.get_running_loop().slow_callback_duration = 3
+        self.home = Path(self.enterContext(TemporaryDirectory()))
+        self.enterContext(patch.dict(os.environ, dict(
+            HOME=str(self.home), RMX_USER_HOME=str(self.home), RMX_DATA_DIR=str(self.home/"library"),
+            RMX_TOKEN="local-test")))
+        self.addCleanup(unload)
+        self.api = importlib.import_module(PACKAGE + ".app")
+        self.addAsyncCleanup(self.api.deep.close)
+        self.addAsyncCleanup(self.api.guide.close)
+        intake = importlib.import_module(PACKAGE + ".deep_inputs")
+        self.enterContext(patch.object(intake, "space", return_value=20 << 30))
+        self.backend = LocalEngine()
+        self.client = await self.enterAsyncContext(httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=self.api.app), trust_env=False, base_url="http://local.test/api/deep",
+            headers={"Authorization": "Bearer local-test"}))
+
+    def runner(self):
+        runner = self.api.deep.local()
+        runner.backend = self.backend
+        return runner
+
+    async def call(self, path="", *, code=200, method="GET", **kwargs):
+        result = await self.client.request(method, str(self.client.base_url).rstrip("/") + path, **kwargs)
+        self.assertEqual(result.status_code, code, result.text[:500])
+        return result.json()
+
+    async def post(self, path, **kwargs):
+        return await self.call(path, method="POST", **kwargs)
+
+    async def submit(self, files=DEFAULT, base=None):
+        self.runner()
+        selection = dict(name="Local drawing board", files=[dict(path=k, size=len(b)) for k, b in files], base=base)
+        pid = "/" + (await self.post("", json=selection))["id"]
+        for idx, (_, content) in enumerate(files):
+            if content:
+                uploaded = await self.post(pid + f"/chunks/{idx}?offset=0", content=content)
+                self.assertTrue(uploaded["done"])
+        await self.post(pid + "/start")
+        return pid
+
+    async def finish(self, pid, status="complete"):
+        await asyncio.wait_for(asyncio.shield(self.runner().worker), 5)
+        state = await self.call(pid)
+        self.assertEqual(state["status"], status, state)
+        return state
+
+    async def test_lazy_authenticated_and_bounded(self):
+        self.assertIsNone(self.api.deep._runner)
+        await self.call(headers={"Authorization": ""}, code=401)
+        self.assertIsNone(self.api.deep._runner)
+        self.assertEqual((await self.call())["projects"], [])
+        await self.post("", json={"name": "test", "files": [dict(path="x", size=4)], "unused": True}, code=422)
+        await self.post("", content=b"{}", code=422)
+        pid = "/" + (await self.post("", json=dict(name="project", files=[dict(path="art", size=100)])))["id"]
+        await self.post(pid + "/chunks/0?offset=0", content=b"x", headers={"Content-Length": "4194305"}, code=413)
+        await self.post(pid + "/start", code=422)
+        await self.call(pid + "/files?limit=201", code=422)
+        await self.call(pid + "/functions?start=0", code=422)
+        await self.call("/" + "1" * 32, code=404)
+        self.assertEqual(self.backend.calls, [])
+
+    async def test_save_reload_verify_and_changed_module(self):
+        pid = await self.submit()
+        summary = await self.finish(pid)
+        self.assertEqual((summary["links"], summary["successful"], summary["known"]), (3, 4, 4))
+        first, second = (await self.call(pid + "/modules"))["items"]
+        ref = dict(module=first["id"], rva="0x1010")
+        detail = await self.post(pid + "/select", json=ref)
+        self.assertEqual(detail["outgoing"][0]["target"]["module"], second["id"])
+        self.assertIn("facts", detail["body"])
+        self.assertEqual((await self.call(pid + "/function", params=dict(ref, refine="false")))["function"]["name"],
+                         "save_details")
+        data = dict(ref, text="private memo", group="private group", revision=0)
+        self.assertEqual((await self.post(pid + "/note", json=data))["revision"], 1)
+        await self.post(pid + "/note", json=data, code=409)
+        report = await self.call(pid + "/report")
+        for value in ("private memo", "private group", "Local drawing board", "paint.dll", "/* sample */"):
+            self.assertNotIn(value, json.dumps(report))
+        self.assertTrue((await self.post(pid + "/verify", json=report))["matches"])
+        await self.api.deep.close()
+        self.assertEqual((await self.call(pid))["selection"], ref)
+        self.assertEqual((await self.call(pid + "/function", params=ref))["note"]["text"], data["text"])
+        changed = declaration("paint.dll", "paint", tag=2)
+        next_pid = await self.submit((DEFAULT[0], (DEFAULT[1][0], changed)), pid[1:])
+        self.assertEqual((await self.finish(next_pid))["reused"], 1)
+        self.assertEqual(self.backend.calls.count(("save", "open")), 1)
+        self.assertTrue((await self.call(next_pid + "/function", params=ref))["note"]["inherited"])
+        self.assertFalse((await self.post(next_pid + "/verify", json=report))["matches"])
+        comparison = await self.call(pid + "/compare", params=dict(ref, other=next_pid[1:]))
+        self.assertEqual(comparison["status"], "review")
+        self.assertEqual((await self.call(pid + "/compare", params=dict(other=next_pid[1:], limit=1)))
+                         ["items"][0]["status"], "stable")
+        self.assertEqual((await self.post(pid + "/activate"))["active"], pid[1:])
+
+    async def test_pause_restart_cancel_resume_do_not_repeat_saved_pages(self):
+        self.backend.block = ("save", "bodies")
+        pid = await self.submit()
+        await asyncio.wait_for(self.backend.started.wait(), 5)
+        self.assertEqual((await self.post(pid + "/pause"))["status"], "paused")
+        await self.finish(pid, "paused")
+        self.assertEqual(self.backend.cancelled, 1)
+        first = (await self.call(pid + "/functions?limit=1"))["items"][0]
+        self.assertEqual(first["status"], "pending")
+        point = {k: first[k] for k in ("module", "rva")}
+        self.assertIsNone((await self.post(pid + "/select", json=point))["body"])
+        await self.api.deep.close()
+        self.runner()
+        self.backend.started.clear()
+        await self.post(pid + "/resume")
+        await asyncio.wait_for(self.backend.started.wait(), 5)
+        await self.post(pid + "/cancel")
+        await self.finish(pid, "cancelled")
+        self.backend.block = None
+        await self.post(pid + "/resume")
+        self.assertEqual((await self.finish(pid))["successful"], 4)
+        self.assertEqual(self.backend.cancelled, 2)
+        for phase in ("open", "functions", "edges"):
+            self.assertEqual(self.backend.calls.count(("save", phase)), 1)
+        self.assertEqual((await self.call(pid + "/function", params=point))["body"]["status"], "ok")
+
+    async def test_retry_supplier_rebuilds_links_without_reopening_caller(self):
+        self.backend.fail = ("paint", "open")
+        pid = await self.submit()
+        first = await self.finish(pid, "partial")
+        self.assertEqual((first["blocked"], first["unresolved"]), (1, 1))
+        self.backend.fail = None
+        await self.post(pid + "/resume")
+        result = await self.finish(pid)
+        self.assertEqual((result["links"], result["unresolved"]), (3, 0))
+        self.assertEqual(self.backend.calls.count(("save", "open")), 1)
+        self.assertEqual(self.backend.calls.count(("paint", "open")), 2)
+        self.assertTrue(any("timed out" in row["reason"] for row in (await self.call(pid + "/jobs"))["items"]))
+
+    async def test_shared_supplier_retry_marks_the_other_project_for_relinking(self):
+        self.backend.fail = ("paint", "functions")
+        first = await self.submit()
+        await self.finish(first, "partial")
+        second = await self.submit()
+        await self.finish(second, "partial")
+        self.backend.fail = None
+        await self.post(first + "/resume")
+        self.assertEqual((await self.finish(first))["links"], 3)
+        pending = await self.call(second)
+        self.assertFalse(pending["linked"])
+        self.assertTrue(pending["resumable"])
+        count = len(self.backend.calls)
+        await self.post(second + "/resume")
+        self.assertEqual((await self.finish(second))["links"], 3)
+        self.assertEqual(count, len(self.backend.calls))
+
+    async def test_inventory_only_selection_is_not_complete(self):
+        pid = await self.submit([("notes.txt", b"art work"), ("empty", b"")])
+        self.assertEqual((await self.finish(pid, "partial"))["modules"], 0)
+        self.assertEqual(self.backend.calls, [])

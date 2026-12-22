@@ -110,17 +110,19 @@ def _public_row(kind, record, base):
             "origin": record["origin"]}
 
 
-def page(db, pid, mid, kind, cursor=None, limit=60):
-    if kind not in _KINDS or type(limit) is not int or not 1 <= limit <= 1024:
-        raise ValueError("Choose a catalog view and a page of 1 to 1024 items.")
+def page(db, pid, mid, kind, cursor=None, limit=60, start=1):
+    if (kind not in _KINDS or type(limit) is not int or not 1 <= limit <= 1024
+            or type(start) is not int or not 1 <= start < (1 << 63)):
+        raise ValueError("Choose a catalog view, first row and a page of 1 to 1024 items.")
     module = _member(db, pid, mid)
     state = _state(db, mid)
     metadata = _summary(module, state)
     context = (pid, mid, Catalog.profile, metadata["snapshot"], kind)
     visible = metadata["indexed"][kind]
-    end, last = unpack_cursor(context, cursor, 2) if cursor is not None else (visible, 0)
+    end, last = unpack_cursor(context, cursor, 2) if cursor is not None else (visible, min(start - 1, visible))
     if not 0 <= last <= end <= visible:
         raise ValueError("The catalog page is outside this snapshot.")
+    first = last + 1
     items = []
     if last < end:
         if kind == "starts":
@@ -144,7 +146,7 @@ def page(db, pid, mid, kind, cursor=None, limit=60):
                 break
         if not items:
             raise ValueError("The saved catalog page is unavailable.")
-    return {"metadata": metadata, "items": items,
+    return {"metadata": metadata, "items": items, "start": first, "total": end,
             "next": pack_cursor(context, end, last) if last < end else None}
 
 
@@ -410,3 +412,9 @@ def providers(db, pid, mid, symbol, library="", version="", ordinal=None):
                   (Catalog.profile, pid, module["format"], module["architecture"])).fetchone():
         return answer("possible", "Additional modules are awaiting their declaration catalogs.")
     return answer("linked", "A declared supplier and one compatible export agree.")
+
+
+async def preview(store, pid, mid, rva):
+    """Show an exact committed start using an optional lightweight decoder."""
+    from .deep_preview import preview as observe
+    return await observe(store, pid, mid, rva)

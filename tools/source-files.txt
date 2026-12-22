@@ -139,6 +139,7 @@ port/independent/service/copilot.py
 port/independent/service/core15.py
 port/independent/service/debug_compat.py
 port/independent/service/debug_session.py
+port/independent/service/deep_api.py
 port/independent/service/deep_catalog.py
 port/independent/service/deep_compare.py
 port/independent/service/deep_engine.py
@@ -152,6 +153,9 @@ port/independent/service/deep_graph.py
 port/independent/service/deep_groups.py
 port/independent/service/deep_index.py
 port/independent/service/deep_inputs.py
+port/independent/service/deep_preview.py
+port/independent/service/deep_reports.py
+port/independent/service/deep_runner.py
 port/independent/service/deep_store.py
 port/independent/service/deep_views.py
 port/independent/service/dwarf_info.py
@@ -185,6 +189,10 @@ port/independent/web/arithmetic.js
 port/independent/web/boot.js
 port/independent/web/debug.css
 port/independent/web/debug.js
+port/independent/web/deep-inspector.js
+port/independent/web/deep-model.js
+port/independent/web/deep.css
+port/independent/web/deep.js
 port/independent/web/desktop.js
 port/independent/web/editor.css
 port/independent/web/editor.js
@@ -276,6 +284,7 @@ tests/test_assembly.py
 tests/test_components.py
 tests/test_copilot_policy.py
 tests/test_debug.py
+tests/test_deep_api.py
 tests/test_deep_catalog.py
 tests/test_deep_compare.py
 tests/test_deep_engine.py
@@ -286,6 +295,7 @@ tests/test_deep_facts_pcode.py
 tests/test_deep_graph.py
 tests/test_deep_index.py
 tests/test_deep_inputs.py
+tests/test_deep_preview.py
 tests/test_deep_store.py
 tests/test_desktop.py
 tests/test_dwarf_info.py
@@ -321,6 +331,7 @@ tools/capture-demo.cjs
 tools/check-lessons.mjs
 tools/claims.test.mjs
 tools/compare-function.test.mjs
+tools/deep-web.test.mjs
 tools/demo-ui.cjs
 tools/desk-review-ui.cjs
 tools/desktop-ui.cjs

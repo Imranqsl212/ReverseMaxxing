@@ -21,9 +21,11 @@ _GROUPS = {
     "roles": "Different inputs reach an observed use.",
     "conversions": "The conversion, division or rounding evidence differs.",
     "branches": "The branch conditions differ in the recorded representation.",
+    "branch-results": "An immediate branch arm has different recorded results.",
     "returns": "The dependencies of a returned value differ.",
     "fields": "Observed memory accesses differ in position, width or direction.",
     "stores": "A stored value has different recorded dependencies.",
+    "effects": "The recorded order or values of memory operations and calls differ.",
     "calls": "The number, width or source of observed call arguments differs.",
 }
 _ANCHORS = {
@@ -45,6 +47,8 @@ _LIMITS = {
     "partial": "A clipped or unresolved dependency limits this comparison.",
     "indirect": "A call or memory operation leaves part of the data flow unknown.",
     "same-image": "Repeated measurements of one image cannot establish a change between builds.",
+    "support-identity": "The supporting body lacks a verified distinct image identity.",
+    "branch-unresolved": "The immediate branch arms could not both be tied to results.",
     "replay-rejected": "The supplied observations do not match the required paired format and identities.",
     "expression-limit": "A bounded expression could not cover every dependency.",
     "limited-examples": "Only the first few differing locations are listed.",
@@ -56,9 +60,10 @@ _OFFSET = re.compile(r"(?:0x0|-?0x[1-9a-f][0-9a-f]{0,15})")
 _DECIMAL = re.compile(r"(?:0|-?[1-9][0-9]{0,19})")
 
 
-def _same_site_id(left, right):
-    return (left.get("module_sha256") == right.get("module_sha256")
-            and left.get("rva") == right.get("rva") and bool(left.get("module_sha256")))
+def _distinct_image(left, right, extra):
+    digests = [v.get("module_sha256") for v in (left, right, extra)]
+    return (all(isinstance(d, str) and _DIGEST.fullmatch(d) for d in digests)
+            and digests[2] not in digests[:2])
 
 
 def _vector(values):
@@ -153,6 +158,9 @@ class _Profile:
         self.sites = {}
         self.scales = defaultdict(set)
         self.memory = {}
+        self.results = defaultdict(list)
+        self.conditions = []
+        self.effect_count = 0
         self.visits = 0
         self.available = (self.body.get("status") != "error" and
                           any("inputs" in op for op in self.flow.operations.values()))
@@ -208,9 +216,43 @@ class _Profile:
 
     def _sink(self, kind, label, op, arg):
         value, params = self._term(arg)
-        self._put(kind, f"{label} {value}", op)
+        token = f"{label} {value}"
+        self._put(kind, token, op)
+        if kind == "branches":
+            self.conditions.append((op["block"], value))
+        else:
+            self.results[op["block"]].append((op, token))
         for index in sorted(params):
             self._put("roles", f"p{index} {label}", op)
+        return token
+
+    def _effect(self, op, token):
+        # This is the order in the recorded High function. Branches can make
+        # the dynamic order differ. Preserve it even for identical regions.
+        self.effect_count += 1
+        self._put("effects", f"{self.effect_count} {token}", op)
+
+    def _arms(self):
+        if not self.conditions:
+            return
+        cfg = self.body.get("cfg")
+        arms = defaultdict(list)
+        if isinstance(cfg, dict):
+            for edge in self.flow.rows(cfg.get("edges", []), 4096):
+                if edge.get("label") in ("true", "false"):
+                    arms[str(edge.get("source"))].append((edge["label"], str(edge.get("target"))))
+        for block, condition in self.conditions:
+            outgoing = arms[block]
+            if len(outgoing) != 2 or {a[0] for a in outgoing} != {"true", "false"}:
+                self.limits.add("branch-unresolved")
+                continue
+            for direction, target in outgoing:
+                if not self.results[target]:
+                    self.limits.add("branch-unresolved")
+                for op, token in self.results[target]:
+                    if not self.flow.visit():
+                        return
+                    self._put("branch-results", f"{condition} {direction} {token}", op)
 
     def _collect(self):
         facts = self.body.get("facts")
@@ -260,14 +302,22 @@ class _Profile:
                 self._sink("branches", "condition", op, args[1])
             elif code == "STORE" and len(args) == 3:
                 label = self.memory.get(op["id"], ("store",))[0]
-                self._sink("stores", label, op, args[2])
+                self._effect(op, self._sink("stores", label, op, args[2]))
+                if op["id"] not in self.memory:
+                    self.limits.add("indirect")
+            elif code == "LOAD":
+                self._effect(op, self.memory.get(op["id"], ("load",))[0])
+                if op["id"] not in self.memory:
+                    self.limits.add("indirect")
             elif code in ("CALL", "CALLIND"):
                 self._put("calls", f"{code} {len(args)-1} {op['width']}", op)
+                self._effect(op, f"{code} {len(args)-1}")
                 self.limits.add("indirect")
                 for n, arg in enumerate(args[1:]):
                     self._sink("calls", f"argument {n}", op, arg)
             elif code in ("BRANCHIND", "INDIRECT"):
                 self.limits.add("indirect")
+        self._arms()
 
     def examples(self, kind, other):
         difference = self.records[kind] - other.records[kind]
@@ -350,9 +400,9 @@ def compare(before, after, *, support=None, replay=None):
     if support is not None:
         extra = _Profile(support)
         qualifier = _pair(left, extra)
-        if (_same_site_id(left.body, extra.body) or _same_site_id(right.body, extra.body)
-                or extra.body is left.body or extra.body is right.body):
+        if not _distinct_image(left.body, right.body, extra.body):
             qualifier.update(status="unknown", correspondence="unknown")
+            limits.add("support-identity")
         identified = qualifier["correspondence"] == "plausible"
         review = {}
         for key in changes:

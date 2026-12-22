@@ -1,0 +1,214 @@
+# SPDX-License-Identifier: MIT
+"""Authenticated Studio routes for large local projects. No remote model access."""
+import asyncio
+import json
+import threading
+from typing import Annotated, Literal
+
+from fastapi import HTTPException, Request
+from pydantic import Field
+
+from . import deep_catalog, deep_graph, deep_groups, deep_inputs, deep_reports, deep_views
+from .deep_runner import Runner
+from .deep_store import DeepStore, project
+from .models import Model
+
+ProjectID = Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")]
+ModuleID = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+RVA = Annotated[str, Field(pattern=r"^-?0x[0-9a-fA-F]{1,16}$")]
+PageSize = Annotated[int, Field(ge=1, le=200)]
+RowNumber = Annotated[int, Field(ge=1, le=2**53-1)]
+
+
+class Selection(Model):
+    module: ModuleID
+    rva: RVA | None = None
+
+
+class Note(Model):
+    module: ModuleID
+    rva: RVA
+    revision: int = Field(strict=True, ge=0)
+    text: str = Field(max_length=16000)
+    group: str = Field(default="", max_length=120)
+
+
+async def _bytes(request, limit):
+    length = request.headers.get("content-length")
+    if length is not None and (not length.isdecimal() or len(length) > 12 or int(length) > limit):
+        raise HTTPException(413, "This block exceeds the upload limit.")
+    data = bytearray()
+    async for chunk in request.stream():
+        if len(data) + len(chunk) > limit:
+            raise HTTPException(413, "This block exceeds the upload limit.")
+        data.extend(chunk)
+    if not data or (length is not None and len(data) != int(length)):
+        raise ValueError("Incomplete local transfer.")
+    return data
+
+
+async def _manifest(request):
+    try:
+        data = json.loads(await _bytes(request, deep_inputs.MAX_MANIFEST))
+    except (ValueError, RecursionError, UnicodeError):
+        raise ValueError("Invalid Deep Analysis manifest.") from None
+    if not isinstance(data, dict):
+        raise ValueError("Expected a Deep Analysis manifest.")
+    return data
+
+
+class Service:
+    """Initialize on first use so ordinary Studio launches do not migrate any data."""
+
+    def __init__(self, home, engine_id):
+        self.home = home
+        self.engine_id = engine_id
+        self._init = threading.Lock()
+        self._runner = None
+
+    def local(self):
+        with self._init:
+            if self._runner is None:
+                store = DeepStore(self.home, self.engine_id)
+                store.recover()
+                self._runner = Runner(store)
+            return self._runner
+
+    async def close(self):
+        if self._runner:
+            await self._runner.close()
+            self._runner = None
+
+    def read(self, method, *args, **kwargs):
+        with self.local().store.db() as db:
+            db.execute("BEGIN")
+            return method(db, *args, **kwargs)
+
+    def mount(self, api):
+        read = self.read
+
+        @api.get("/deep")
+        def projects():
+            return read(deep_views.projects)
+
+        @api.post("/deep")
+        async def new_project(request: Request):
+            data = await _manifest(request)
+            if set(data) - {"name", "files", "base"}:
+                raise ValueError("Unknown fields in selection.")
+            base = data.get("base")
+            if base is not None and not isinstance(base, str):
+                raise ValueError("Choose a previous project.")
+            return await asyncio.to_thread(self.local().store.create, data.get("name"), data.get("files"), base)
+
+        @api.post("/deep/{pid}/chunks/{index}")
+        async def file_block(pid: ProjectID, index: int, offset: int, request: Request):
+            data = await _bytes(request, deep_inputs.CHUNK)
+            return await asyncio.to_thread(self.local().store.chunk, pid, index, offset, data)
+
+        @api.get("/deep/{pid}")
+        def status(pid: ProjectID):
+            return read(deep_views.status, pid)
+
+        @api.post("/deep/{pid}/activate")
+        def activate(pid: ProjectID):
+            return self.local().store.activate(pid)
+
+        @api.get("/deep/{pid}/modules")
+        def modules(pid: ProjectID, cursor: str | None = None, limit: PageSize = 60):
+            return read(deep_views.inventory, pid, "modules", cursor, limit)
+
+        @api.get("/deep/{pid}/files")
+        def files(pid: ProjectID, cursor: str | None = None, limit: PageSize = 60):
+            return read(deep_views.inventory, pid, "files", cursor, limit)
+
+        @api.get("/deep/{pid}/catalog")
+        def catalog(pid: ProjectID, module: ModuleID, kind: Literal["dependencies", "starts", "exports", "imports"],
+                    cursor: str | None = None, limit: PageSize = 60, start: RowNumber = 1):
+            params = {} if start == 1 else {"start": start}
+            return read(deep_catalog.page, pid, module, kind, cursor=cursor, limit=limit, **params)
+
+        @api.get("/deep/{pid}/functions")
+        def functions(pid: ProjectID, module: ModuleID | None = None, q: str = "", status: str = "", group: str = "",
+                      cursor: str | None = None, limit: PageSize = 60, start: RowNumber = 1):
+            return read(deep_views.functions, pid, module, q, status, group, cursor, limit, start)
+
+        @api.get("/deep/{pid}/preview")
+        async def preview(pid: ProjectID, module: ModuleID, rva: RVA):
+            return await deep_catalog.preview(self.local().store, pid, module, rva)
+
+        @api.get("/deep/{pid}/function")
+        def function(pid: ProjectID, module: ModuleID, rva: RVA, refine: bool = True):
+            return read(deep_views.detail, pid, module, rva, refine)
+
+        @api.post("/deep/{pid}/select")
+        def select(pid: ProjectID, change: Selection):
+            with self.local().store.db(True) as db:
+                selection = deep_views.select(db, pid, change.module, change.rva)
+            if change.rva is None:
+                return selection
+            return read(deep_views.detail, pid, change.module, change.rva)
+
+        @api.post("/deep/{pid}/note")
+        def note(pid: ProjectID, change: Note):
+            try:
+                with self.local().store.db(True) as db:
+                    return deep_views.save_note(db, pid, **change.model_dump())
+            except deep_views.Conflict as exc:
+                raise HTTPException(409, str(exc)) from None
+
+        @api.get("/deep/{pid}/edges")
+        def calls(pid: ProjectID, module: ModuleID, rva: RVA, direction: Literal["in", "out"] = "out",
+                  cursor: str | None = None, limit: PageSize = 60):
+            return read(deep_graph.edges, pid, module, rva, direction, cursor, limit)
+
+        @api.get("/deep/{pid}/call")
+        def call(pid: ProjectID, edge: RowNumber):
+            return read(deep_graph.compare_call, pid, edge)
+
+        @api.get("/deep/{pid}/route")
+        def route(pid: ProjectID, module: ModuleID, rva: RVA, to_module: ModuleID | None = None,
+                  to_rva: RVA | None = None):
+            return read(deep_graph.route, pid, module, rva, to_module, to_rva)
+
+        @api.get("/deep/{pid}/trace")
+        def trace(pid: ProjectID, module: ModuleID, rva: RVA, parameter: int | None = None,
+                  operation: str | None = None, direction: Literal["both", "forward", "backward"] = "both"):
+            from .deep_facts import trace_value
+            record = read(deep_views.body, pid, module, rva)
+            if record is None:
+                raise HTTPException(409, "This function is still pending.")
+            return trace_value(record, operation=operation, parameter=parameter, direction=direction, limit=64)
+
+        @api.get("/deep/{pid}/groups")
+        def groups(pid: ProjectID, cursor: str | None = None, limit: PageSize = 60):
+            return read(deep_groups.groups, pid, cursor, limit)
+
+        @api.get("/deep/{pid}/compare")
+        def compare(pid: ProjectID, other: ProjectID, module: ModuleID | None = None,
+                    rva: RVA | None = None, support: ProjectID | None = None,
+                    cursor: str | None = None, limit: PageSize = 60):
+            return read(deep_reports.comparison, pid, other, module, rva, support, cursor, limit)
+
+        @api.get("/deep/{pid}/report")
+        def report(pid: ProjectID):
+            return read(deep_reports.report, pid)
+
+        @api.post("/deep/{pid}/verify")
+        async def verify(pid: ProjectID, request: Request):
+            data = await _manifest(request)
+            return await asyncio.to_thread(read, deep_reports.verify, pid, data)
+
+        @api.get("/deep/{pid}/jobs")
+        def jobs(pid: ProjectID, after: int = 0, limit: PageSize = 60):
+            with self.local().store.db() as db:
+                project(db, pid)
+                rows = db.execute("""SELECT * FROM jobs WHERE pid=? AND jid>? ORDER BY jid LIMIT ?""",
+                                  (pid, max(0, min(after, 2**63-1)), limit + 1)).fetchall()
+                return {"items": [dict(x, timings=json.loads(x["timings"])) for x in rows[:limit]],
+                        "next": rows[limit-1]["jid"] if len(rows) > limit else None}
+
+        @api.post("/deep/{pid}/{action}")
+        async def control(pid: ProjectID, action: Literal["start", "pause", "resume", "cancel"]):
+            await self.local().control(pid, action)
+            return await asyncio.to_thread(status, pid)

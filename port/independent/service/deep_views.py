@@ -57,7 +57,8 @@ def status(db, pid):
     selection = ({"module": pr["selected_module"], "rva": pr["selected_rva"]} if pr["selected_module"] else None)
     result = {k: pr[k] for k in ("id", "name", "base", "profile", "status", "phase", "reason",
                                   "files", "bytes", "updated", "revision")}
-    resumable = pr["status"] in ("paused", "error", "cancelled") or bool(blocked)
+    resumable = (pr["status"] in ("paused", "error", "cancelled") or bool(blocked)
+                 or (pr["status"] == "partial" and not pr["grouped"]))
     return dict(result, **totals, modules=modules, loaded=loaded, blocked=blocked, reused=reused,
                 indexed=bool(modules and indexed and pr["ready"]), ready=bool(pr["ready"]),
                 linked=bool(pr["linked"]), grouped=bool(pr["grouped"]), gaps=gaps, selection=selection,

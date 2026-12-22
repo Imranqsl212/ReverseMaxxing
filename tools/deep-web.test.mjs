@@ -1,0 +1,393 @@
+// SPDX-License-Identifier: MIT
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {prepareFiles,manifest,importDeep,queryURL,projectURL,siteAddress,codeIndex,locate,markedText,
+  firstView,timeline,move,selections,noteDraft,verifyReport,focusIndex,recentViews,
+  catalogURL,catalogCoverage,previewDetails} from '../port/independent/web/deep-model.js'
+
+const id='a'.repeat(32),moduleA='1'.repeat(64),moduleB='2'.repeat(64)
+const target={module:moduleA,rva:'0x1ff'}
+const GiB=1024**3
+const file=(name,size,path='')=>({name,size,webkitRelativePath:path})
+const tagged=deepProblem=>({deepProblem})
+
+test('Deep inventory preserves tree-relative identities and exact large sizes',()=>{
+  const name='Музей 🍏.app'
+  const a=file('core',4*GiB+1,name+'/Contents/A/core')
+  const b=file('core',4*GiB+2,name+'/Contents/B/core')
+  const plan=prepareFiles([a,b,file('zero',0,name+'/zero')])
+  assert.equal(plan.name,name)
+  assert.deepEqual(JSON.parse(manifest(plan,' '+name+' ',id)),{
+    name,base:id,files:[{path:name+'/Contents/A/core',size:a.size},
+      {path:name+'/Contents/B/core',size:b.size},{path:name+'/zero',size:0}]})
+  assert.equal(plan.bytes,8*GiB+3)
+  assert.throws(()=>manifest(plan,' ',null),tagged('name'))
+  assert.throws(()=>manifest(plan,'x'.repeat(121)),tagged('name'))
+  assert.throws(()=>manifest(plan,'valid','..'),tagged('identity'))
+  assert.throws(()=>prepareFiles([a,a]),tagged('duplicate'))
+  assert.throws(()=>prepareFiles([file('empty',0)]),tagged('empty'))
+  assert.throws(()=>prepareFiles([file('x\u202ey',100)]),tagged('path'))
+  for(const bad of ['','/private','..','a//b','../a','a/../b','a/./b','C:\\tmp\\a','a\nb','x'.repeat(2049)]){
+    assert.throws(()=>prepareFiles([file(bad,1)]),tagged('path'))
+  }
+  for(const bad of [NaN,Infinity,0.1,-1,Number.MAX_SAFE_INTEGER]){
+    assert.throws(()=>prepareFiles([file('x',bad),file('y',1)]),tagged('size'))
+  }
+  assert.throws(()=>prepareFiles({length:100001}),tagged('count'))
+  assert.throws(()=>projectURL(id+'/other'),tagged('identity'))
+  assert.equal(queryURL('/deep',{q:'../a b!',cursor:'h+1&',limit:60,status:'',empty:null}),
+    '/deep?q=%2E%2E%2Fa+b%21&cursor=h%2B1%26&limit=60')
+})
+
+function fakeFile(path,size){
+  return {...file(path,size),slice(from,to,type){
+    assert.equal(type,'application/octet-stream')
+    return {from,to,size:to-from}
+  }}
+}
+
+test('Deep file transport probes once, skips inventory-only tails and streams beyond 128 MiB',async()=>{
+  const files=[fakeFile('app',GiB/8+1),fakeFile('art',4*GiB+1),fakeFile('empty',0)]
+  const chunk=4*1024*1024,plan=prepareFiles(files)
+  let manifestCount=0,startCount=0,requests=0
+  const offsets=[0,0],progress=[]
+  const api=async(path,{body,method,headers})=>{
+    assert.equal(method,'POST')
+    if(path==='/deep'){
+      manifestCount++
+      assert.deepEqual(JSON.parse(body).files,plan.entries)
+      return {id,chunk,bytes:plan.bytes,free:3*GiB}
+    }
+    if(path==='/deep/'+id+'/start'){
+      assert.equal(body,'{}')
+      assert.equal(offsets[0],files[0].size)
+      assert.equal(offsets[1],4096)
+      startCount++
+      return {id,status:'queued'}
+    }
+    assert.equal(headers['Content-Type'],'application/octet-stream')
+    const [,index,offset]=/\/chunks\/(\d+)\?offset=(\d+)$/.exec(path)
+    assert.equal(Number(offset),offsets[index])
+    assert.equal(body.from,Number(offset))
+    assert.ok(body.size<=chunk)
+    if(!body.from)assert.equal(body.size,4096)
+    offsets[index]=body.to
+    requests++
+    return {offset:body.to,done:index==='1'||body.to===files[index].size}
+  }
+  const result=await importDeep({api,plan,title:'Sample',signal:new AbortController().signal,update:x=>progress.push(x)})
+  assert.equal(result.received,files[0].size+4096)
+  assert.equal(result.processed,plan.bytes)
+  assert.equal(result.status.status,'queued')
+  assert.equal(progress.at(-1).index,files.length)
+  assert.equal(manifestCount,1)
+  assert.equal(requests,34)
+  assert.equal(startCount,1)
+})
+
+test('Stop waits for the current write and cancels only its own new project',async()=>{
+  for(const mode of ['initial','create','write','bad-offset','truncated','start','unavailable']){
+    const signal=new AbortController(),plan=prepareFiles([fakeFile('image',8000)]),paths=[]
+    if(mode==='initial')signal.abort()
+    const api=async(path,opts)=>{
+      paths.push(path)
+      if(path==='/deep'){
+        if(mode==='create')signal.abort()
+        return {id,bytes:8000,chunk:4096}
+      }
+      if(path.endsWith('/cancel')){
+        assert.equal(opts.body,'{}')
+        if(mode==='unavailable')throw Error('cancel unavailable')
+        return {id,status:'cancelled'}
+      }
+      if(path.endsWith('/start')){
+        signal.abort()
+        return {id,status:'queued'}
+      }
+      if(['write','unavailable'].includes(mode))signal.abort()
+      const end=opts.body.to
+      return {offset:mode==='bad-offset'?0:end,done:mode!=='truncated'&&end===8000}
+    }
+    await assert.rejects(importDeep({api,plan,title:'test',signal:signal.signal,update:()=>{}}),e=>{
+      assert.equal(e.deepProblem,['bad-offset','truncated'].includes(mode)?'receipt':'cancelled')
+      if(mode!=='initial')assert.equal(e.project,id)
+      if(mode==='unavailable')assert.equal(e.cancelError.message,'cancel unavailable')
+      return true
+    })
+    if(mode==='initial')assert.deepEqual(paths,[])
+    else assert.equal(paths.at(-1),'/deep/'+id+'/cancel')
+    if(mode!=='start')assert.equal(paths.some(p=>p.endsWith('/start')),false)
+  }
+})
+
+test('The page cursor, search, position and full function identity survive a cross-module visit',()=>{
+  let trail=timeline(firstView(target))
+  trail=move(trail,{change:{query:'round',cursor:'past-60000',module:moduleA}})
+  const next={module:moduleB,rva:target.rva}
+  trail=move(trail,{position:928,change:{selected:next,panel:'function'}})
+  trail=move(trail,{change:{panel:'route',cursor:'',query:''}})
+  trail=move(move(trail,{mode:'back'}),{mode:'back'})
+  assert.deepEqual(trail.current.selected,target)
+  assert.equal(trail.current.cursor,'past-60000')
+  assert.equal(trail.current.query,'round')
+  assert.equal(trail.current.position,928)
+  assert.deepEqual(move(trail,{mode:'forward'}).current.selected,next)
+  assert.deepEqual(move(trail,{change:{panel:'overview'}}).forward,[])
+  for(let i=0;i<1000;i++)trail=move(trail,{change:{cursor:String(i)}})
+  assert.equal(trail.back.length,50)
+})
+
+test('A late save cannot replace the last selection and a response from another module is refused',async()=>{
+  const order=[]
+  let release
+  const choose=selections(async(path,{body})=>{
+    assert.equal(path,'/deep/'+id+'/select')
+    const row=JSON.parse(body)
+    order.push(row)
+    if(order.length===1)await new Promise(resolve=>{release=resolve})
+    return {function:row.rva==='0xf'?target:row}
+  })
+  const first=choose(id,target)
+  await Promise.resolve()
+  const skipped=choose(id,{...target,rva:'0x7'})
+  const next={...target,module:moduleB}
+  const last=choose(id,next)
+  release()
+  assert.deepEqual((await first).function,target)
+  assert.equal(await skipped,null)
+  assert.deepEqual((await last).function,next)
+  assert.deepEqual(order,[target,next])
+  await assert.rejects(choose(id,{...next,rva:'0xf'}),tagged('identity'))
+  await assert.rejects(choose(id,{module:'other',rva:'0xa'}),tagged('identity'))
+  assert.deepEqual((await choose(id,target)).function,target)
+})
+
+test('Pseudocode maps in both directions across several instructions and overlapping UTF-16 spans',()=>{
+  const instructions=[{address:'0x20000000000001'},{address:'0x20000000000002'}]
+  const text='🍃 = width + 1;'
+  const body={pseudocode:text+'\nreturn width;',instructions,line_map:[
+    {line:1,column:6,end_column:11,text:'width',address:'0x0020000000000001'},
+    {line:1,column:8,end_column:15,text:'dth + 1',address:'0x20000000000002'},
+    {line:2,column:8,end_column:13,text:'width',address:'0x20000000000002'},
+    {line:3,column:9,end_column:12,address:'0x2'},
+    {line:2,column:8,end_column:13,text:'width',address:null}
+  ]}
+  const before=structuredClone(body),model=codeIndex(body)
+  assert.equal(model.unmapped,1)
+  const fromLine=locate(model,'source',0)
+  assert.deepEqual([...fromLine.instructions],[0,1])
+  const pieces=markedText(text,fromLine.lines.get(0))
+  assert.equal(pieces.map(x=>x.text).join(''),text)
+  assert.equal(pieces.filter(x=>x.marked).map(x=>x.text).join(''),'width + 1')
+  const fromSite=locate(model,'address','0x20000000000002')
+  assert.deepEqual([...fromSite.lines.keys()],[0,1])
+  assert.deepEqual([...locate(model,'listing',0).lines.keys()],[0])
+  assert.equal(locate(model,'address','0x20000000000003').instructions.size,0)
+  assert.equal(siteAddress({address:'0x20000000000001',rva:'0x1'},'0x2'),'0x20000000000002')
+  assert.equal(siteAddress({address:'0xff',rva:'-0x1'},'-0x2'),'0xfe')
+  assert.equal(siteAddress({address:'0xffffffffffffffff',rva:'0x0'},'0x1'),null)
+  assert.equal(siteAddress({address:'0x0',rva:'0x3'},'0x1'),null)
+  assert.equal(siteAddress({address:'0x1',rva:'0x1'},3),null)
+  assert.deepEqual(body,before)
+})
+
+test('A delayed note acknowledgement keeps the newer edit dirty until it has its own revision',async()=>{
+  let release
+  const writes=[]
+  const note=noteDraft({revision:2},async draft=>{
+    writes.push(draft)
+    if(writes.length===1)await new Promise(resolve=>{release=resolve})
+    return {...draft,revision:draft.revision+1}
+  })
+  note.change({text:'A'})
+  const first=note.write()
+  note.change({text:'B',group:'print'})
+  release()
+  await first
+  assert.equal(note.get().status,'pending')
+  assert.equal(note.get().text,'B')
+  await note.write()
+  assert.equal(note.get().status,'saved')
+  assert.deepEqual(writes,[{text:'A',group:'',revision:2},{text:'B',group:'print',revision:3}])
+  note.receive({text:'stale',revision:3})
+  assert.equal(note.get().text,'B')
+})
+
+test('A concurrent note revision is never overwritten without an explicit decision',async()=>{
+  const initial={text:'initial',group:'',revision:2}
+  const writes=[]
+  const note=noteDraft(initial,async draft=>{
+    writes.push(draft)
+    if(writes.length===1)throw Object.assign(Error('collision'),{status:409})
+    return {...draft,revision:draft.revision+1}
+  })
+  note.change({text:'local'})
+  await note.write()
+  assert.equal(note.get().status,'conflict')
+  note.receive({text:'remote',group:'other',revision:3})
+  await note.write()
+  assert.equal(writes.length,1)
+  assert.equal(note.get().text,'local')
+  assert.equal(note.get().remote.text,'remote')
+  await note.resolve(true)
+  assert.equal(writes[1].revision,3)
+  assert.equal(note.get().text,'local')
+  assert.equal(note.get().status,'saved')
+  note.change({text:'unsaved'})
+  note.receive({text:'edited elsewhere',revision:5})
+  note.resolve(false)
+  assert.equal(writes.length,2)
+  assert.equal(note.get().text,'edited elsewhere')
+  assert.equal(note.get().status,'saved')
+})
+
+test('Stale tokens and duplicate listing addresses do not become evidence',()=>{
+  const body={pseudocode:'return w;',instructions:[{address:'0x1'},{address:'0x2'},{address:'0x02'}],
+    line_map:[
+      {line:1,column:8,end_column:9,text:'stale',address:'0x1'},
+      {line:1,column:8,end_column:9,text:'w',address:'0x2'}
+    ]}
+  const index=codeIndex(body)
+  assert.equal(index.unmapped,2)
+  assert.equal(locate(index,'source',0).instructions.size,0)
+  assert.equal(locate(index,'address','0x2').instructions.size,0)
+})
+
+test('Back captures a first-page snapshot without forcing another read on every click',()=>{
+  const initial=timeline({...firstView(),status:'pending',start:60001})
+  const visited=move(initial,{change:{selected:target,panel:'function'},snapshot:'first-at-60001',position:380})
+  assert.equal(visited.current.cursor,'')
+  assert.equal(visited.current.start,60001)
+  const prior=move(visited,{mode:'back',snapshot:'later'})
+  assert.equal(prior.current.cursor,'first-at-60001')
+  assert.equal(prior.current.status,'pending')
+  assert.equal(prior.current.position,380)
+  assert.equal(move(prior,{mode:'forward'}).current.cursor,'later')
+})
+
+test('An acknowledged no-op group edit does not alter the note text',async()=>{
+  const original={text:'  original  ',group:'Color',revision:3}
+  const note=noteDraft(original,async draft=>{
+    assert.deepEqual(draft,original)
+    return original
+  })
+  note.change({group:'  Color  '})
+  await note.write()
+  assert.equal(note.get().status,'saved')
+  assert.equal(note.get().text,original.text)
+  assert.equal(note.get().revision,3)
+})
+
+test('Manifest verification preserves raw JSON bytes and never submits over-limit reports',async()=>{
+  const text='{"end":18446744073709551615,"module":"test"}',file=new Blob([text])
+  const signal=new AbortController().signal
+  let calls=0
+  const api=async (url,request)=>{
+    calls++
+    assert.equal(url,'/deep/'+id+'/verify')
+    assert.equal(request.body,file)
+    assert.equal(request.headers['Content-Type'],'application/json')
+    assert.equal(await request.body.text(),text)
+    assert.equal(request.signal,signal)
+    return {matches:false,profile_matches:true,matched:1,modules:2,missing:['B'],extra:[]}
+  }
+  const result=await verifyReport(api,id,file,signal)
+  assert.equal(result.matches,false)
+  for(const size of [0,16*1024*1024+1])await assert.rejects(verifyReport(api,id,{size}),tagged('report'))
+  assert.equal(calls,1)
+  await assert.rejects(verifyReport(async()=>({matches:true}),id,file),tagged('receipt'))
+})
+
+test('Keyboard navigation stays on the visible page and leaves other keys to the host',()=>{
+  assert.equal(focusIndex('ArrowUp',0,60),0)
+  assert.equal(focusIndex('ArrowDown',59,60),59)
+  assert.equal(focusIndex('Home',4,60),0)
+  assert.equal(focusIndex('End',0,60),59)
+  assert.equal(focusIndex('PageUp',5,60),0)
+  assert.equal(focusIndex('PageDown',63,345,100),163)
+  assert.equal(focusIndex('Tab',4,60),null)
+  assert.equal(focusIndex('constructor',4,60),null)
+  assert.equal(focusIndex('End',60,60),null)
+  assert.equal(focusIndex('Home',0,0),null)
+})
+
+test('Inherited notes require local review even if the original words stay unchanged',async()=>{
+  const initial={text:'Local export.',group:'Print',revision:4}
+  const writes=[]
+  const note=noteDraft({...initial,inherited:true},async draft=>{
+    writes.push(draft)
+    return {...draft,revision:5,inherited:false}
+  })
+  assert.equal(note.get().inherited,true)
+  await note.write()
+  assert.equal(writes.length,0)
+  await note.acknowledge()
+  assert.deepEqual(writes,[initial])
+  assert.equal(note.get().inherited,false)
+  assert.equal(note.get().revision,5)
+  assert.equal(note.get().status,'saved')
+  await note.acknowledge()
+  assert.equal(writes.length,1)
+})
+
+test('A mismatched note receipt preserves the local edit and its original revision',async()=>{
+  const initial={text:'Local export.',group:'Print',revision:4}
+  for(const invalid of [{text:'Other',revision:7},{revision:4},{revision:5,inherited:true}]){
+    const note=noteDraft(initial,async draft=>({...draft,...invalid}))
+    note.change({text:'Fresh review.'})
+    await note.write()
+    assert.equal(note.get().status,'failed')
+    assert.equal(note.get().revision,4)
+    assert.equal(note.get().text,'Fresh review.')
+    assert.equal(note.get().error.deepProblem,'receipt')
+  }
+})
+
+test('Only the least recently viewed project loses navigation history on overflow',()=>{
+  const cache=recentViews(2)
+  const first=timeline(firstView(target))
+  cache.set('1',first)
+  cache.set('2',timeline(firstView()))
+  assert.equal(cache.get('1'),first)
+  cache.set('3',timeline(firstView()))
+  assert.equal(cache.get('2'),undefined)
+  assert.equal(cache.get('1'),first)
+  assert.ok(cache.get('3'))
+})
+
+test('Catalog seeks by exact one-based row and keeps cursor snapshots separate',()=>{
+  const path=projectURL(id)
+  const seek=catalogURL(path,moduleA,'starts',{start:60001})
+  assert.equal(seek,path+'/catalog?module='+moduleA+'&kind=starts&limit=60&start=60001')
+  assert.equal(catalogURL(path,moduleA,'starts',{start:60061,cursor:'x+y.Z'}),
+    path+'/catalog?module='+moduleA+'&kind=starts&cursor=x%2By%2EZ&limit=60')
+  assert.throws(()=>catalogURL(path,id,'starts'),tagged('identity'))
+  assert.throws(()=>catalogURL(path,moduleA,'anything'),tagged('identity'))
+  const page={metadata:{status:'queued',counts:{starts:90000},indexed:{starts:74231},partial:true},total:70403}
+  assert.deepEqual(catalogCoverage(page,'starts'),{
+    parsed:90000,indexed:74231,visible:70403,queued:true,partial:true,more:true
+  })
+  assert.equal(catalogCoverage({...page,total:74231},'starts').more,false)
+})
+
+test('A candidate preview stays partial and bound to the exact loader address',()=>{
+  const candidate={status:'candidate',rva:'0x1000',address:'0x100001000'}
+  const data={candidate,module:moduleA,rva:candidate.rva,address:candidate.address,
+    status:'preview',partial:true,limits:['Only the available extent was decoded.'],
+    instructions:[{address:'0x100001004',rva:'0x1004',mnemonic:'ret',text:'ret',bytes:'c3'}],
+    edges:[{kind:'direct',source:'0x1000',site:'0x1004',target:'0x2000'}]}
+  const before=structuredClone(data)
+  assert.equal(previewDetails(moduleA,candidate,data),data)
+  assert.deepEqual(data,before)
+  const check=(patch,reason='receipt')=>assert.throws(()=>previewDetails(moduleA,candidate,{...data,...patch}),tagged(reason))
+  check({module:moduleB},'identity')
+  check({rva:'0x1004'},'identity')
+  check({candidate:{...candidate,address:'0x200001000'}},'identity')
+  check({status:'ok',partial:false})
+  check({status:'unavailable'})
+  check({partial:false})
+  check({instructions:[{...data.instructions[0],rva:'0x2004'}]})
+  check({edges:[{...data.edges[0],kind:'computed'}]})
+  const absent={...data,status:'unavailable',instructions:[],edges:[],reason:'Unsupported processor.'}
+  assert.equal(previewDetails(moduleA,candidate,absent).status,'unavailable')
+})

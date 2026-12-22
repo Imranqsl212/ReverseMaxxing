@@ -1,0 +1,625 @@
+// SPDX-License-Identifier: MIT
+import {codeIndex,locate,markedText,siteAddress,targetOf,queryURL,post,noteDraft,focusIndex} from './deep-model.js'
+import {pointerEvidence,typeRows,sourceParts,commentStarts,tokenFacts} from './flow.js'
+
+const names={
+  observed:['Observed use','Наблюдаемое использование'],mixed:['Mixed uses','Разные трактовки'],
+  candidate:['Hypothesis','Гипотеза'],declared:['Declared','Объявлено'],unknown:['Unknown','Неизвестно'],
+  engine:['Engine','Движок'],symbols:['Symbols','Символы'],manual:['Manual','Вручную'],
+  imported:['Imported','Импортировано'],user:['User','Пользователь'],inferred:['Inferred','Вывод движка'],
+  analysis:['Engine analysis','Анализ движка'],integer:['Integer','Целое'],address:['Address','Адрес'],
+  parameter:['Parameter','Параметр'],return:['Return','Результат'],local:['Local','Локальная переменная'],
+  read:['Read','Чтение'],write:['Write','Запись'],input:['Input','Вход'],cast:['Conversion','Преобразование'],
+  derived:['Derived value','Производное значение'],arithmetic:['Arithmetic','Вычисление'],
+  argument:['Argument','Аргумент'],flow:['Flow','Переход'],true:['True','Да'],false:['False','Нет'],
+  stored:['Stored value','Записанное значение'],model:['Model suggestion','Предложение модели'],
+  'sign-extend':['Sign extension','Знаковое расширение'],'zero-extend':['Zero extension','Расширение нулём'],
+  divide:['Division','Деление'],remainder:['Remainder','Остаток'],
+  'arithmetic-right':['Arithmetic shift right','Арифметический сдвиг вправо'],
+  'logical-right':['Logical shift right','Логический сдвиг вправо'],
+  truncate:['Truncation','Усечение'],slice:['Bit slice','Часть битов'],
+  concatenate:['Concatenation','Объединение битов'],mask:['Mask','Маска'],
+  'float-to-integer':['Float to integer','Из вещественного в целое'],
+  'float-round':['Float rounding','Округление вещественного'],
+  'integer-to-float':['Integer to float','Из целого в вещественное'],
+  'toward-zero':['Toward zero','К нулю'],floor:['Round down','Вниз'],
+  'toward-negative':['Toward −∞','К −∞'],'toward-positive':['Toward +∞','К +∞'],
+  nearest:['Nearest','К ближайшему'],scalar:['Scalar','Скаляр'],pointer:['Pointer','Указатель'],
+  array:['Array','Массив'],struct:['Structure','Структура'],union:['Union','Объединение'],
+  alias:['Alias','Псевдоним'],enum:['Enumeration','Перечисление'],
+  exact:['Exact layout','Точная разметка'],indexed:['Indexed access','Доступ по индексу'],
+  relative:['Relative offset','Относительное смещение'],consistent:['Consistent','Согласуется'],
+  different:['Different','Различается'],call:['Call boundary','Граница вызова'],
+  merge:['Multiple inputs','Несколько источников'],overlap:['Overlapping ranges','Перекрывающиеся диапазоны'],
+  'mixed-usage':['Different uses','Разные трактовки'],
+  'engine-sign':['Sign differs from the engine','Знак отличается от вывода движка'],
+  'declared-sign':['Sign differs from the declaration','Знак отличается от объявления'],
+  'field-sign':['Sign differs from the field','Знак отличается от типа поля'],
+  'field-mixed':['Different field uses','Разные трактовки поля'],
+  saved:['Saved locally','Сохранено локально'],pending:['Unsaved','Не сохранено'],
+  saving:['Saving…','Сохраняем…'],failed:['Save failed','Сохранить не удалось'],
+  conflict:['A newer revision exists','Есть более новая версия']
+}
+
+const pageSize=100
+export function createInspector(React,{t,api,notify,useRead,button,tag,status,label,number,size,Failure,busy,unsaved}){
+  const {createElement:h,useState,useMemo,useRef,useEffect,useLayoutEffect,useSyncExternalStore,Fragment}=React
+  const name=value=>Object.hasOwn(names,value)?t(...names[value]):label(value)
+  const bits=value=>Number.isInteger(value)?number(value)+t(' bit',' бит'):'?'
+  const sign=value=>value===true?t('signed','со знаком'):value===false?t('unsigned','без знака'):t('sign unknown','знак неизвестен')
+  const signed=value=>[value?.name,value?.kind&&name(value.kind),value?.bits>0&&bits(value.bits),sign(value?.signed)].filter(Boolean).join(' · ')
+  const small=text=>h('p',{className:'dpa-dim'},text)
+  const hint=text=>h('p',{className:'dpa-warn'},text)
+
+  function Reference({row,visit,action='reference',site=null}){
+    if(!row)return null
+    const ref=targetOf(row)
+    const caption=h(Fragment,null,
+      h('span',null,row.name||row.rva||name('unknown')),
+      h('small',null,[row.module_name||row.module?.slice(0,10),row.rva&&'RVA '+row.rva].filter(Boolean).join(' · ')))
+    return ref?button(caption,()=>visit(row,site),tag(action,{
+      className:'dpa-ref','data-module':row.module,'data-rva':row.rva,
+      title:[row.module_name,row.name,row.rva].filter(Boolean).join(' · ')})):
+      h('span',{className:'dpa-ref'},caption)
+  }
+
+  function CompareCall({path,id}){
+    const {data,loading,error,retry}=useRead(queryURL(path+'/call',{edge:id}))
+    if(loading)return busy()
+    if(error)return h(Failure,{error,retry})
+    const result=data?.comparison
+    if(result?.status!=='compared')return small(t('Both bodies need matching evidence at this call site.',
+      'Нужны свидетельства из обеих функций для этого места вызова.'))
+    return h(Fragment,null,
+      small(t('Caller → callee. Different widths or signs can reflect a conversion.',
+        'Вызывающая функция → вызываемая. Различие в ширине или знаке может объясняться преобразованием.')),
+      ...[...result.arguments,result.return].map((value,i)=>h('div',{className:'dpa-fact',key:i},
+        h('strong',null,value.index!=null?name('argument')+' '+(value.index+1):name('return'),
+          ' · ',name(value.status)),
+        h('p',null,bits(value.caller_bits),' · ',sign(value.caller_signed),
+          ' → ',bits(value.callee_bits),' · ',sign(value.callee_signed)))))
+  }
+
+  function Edge({edge,visit,full,incoming,point,path}){
+    const {source,target,site,kind,origin,library,symbol,reason,candidates}=edge
+    return h('article',{className:'dpa-edge','data-link':edge.status,'data-edge':edge.id,'data-site':site},
+      h('div',{className:'dpa-head'},h('span',null,label(kind)),status(edge.status)),
+      (full||incoming)&&h(Reference,{row:source,visit,site,action:'caller'}),
+      (full||!incoming)&&(target?h(Reference,{row:target,visit,action:'callee'}):
+        h('p',{className:'dpa-warn'},symbol||t('Target unavailable','Цель неизвестна'))),
+      !!(library||symbol&&target)&&h('code',null,[library,symbol].filter(Boolean).join(' · ')),
+      h('div',{className:'dpa-provenance'},
+        site&&(point?button('RVA '+site,()=>point(site),tag('call-site',{className:'dpa-link'})):h('code',null,'RVA ',site)),
+        origin&&h('span',null,origin)),
+      edge.declaration&&small([edge.declaration,edge.version,edge.ordinal!=null&&'#'+edge.ordinal].filter(Boolean).join(' · ')),
+      reason&&(edge.status==='linked'?small(reason):hint(reason)),
+      edge.truncated&&hint(t('Only the first alternatives are shown.','Показана часть вариантов.')),
+      !!edge.conflicts?.length&&h('details',null,
+        h('summary',null,t('Rejected candidates','Отклонённые варианты'),' · ',number(edge.conflicts.length)),
+        ...edge.conflicts.map((row,i)=>h('p',{key:i},[row.library||row.name,row.symbol,row.version,
+          row.mismatches?.join(', ')].filter(Boolean).join(' · ')))),
+      path&&edge.status==='linked'&&edge.id!=null&&h(Fold,{
+        tagName:'compare-call',title:t('Compare data at this call','Сверить данные вызова')},
+        ()=>h(CompareCall,{path,id:edge.id})),
+      !!candidates?.length&&h('details',null,
+        h('summary',null,t('Candidates','Кандидаты'),' · ',number(candidates.length)),
+        ...candidates.map((row,i)=>h(Reference,{row,visit,key:i,action:'candidate'}))))
+  }
+
+  function Edges({path,detail,visit,jump,refine}){
+    const [direction,show]=useState('out')
+    const [trail,remember]=useState([])
+    const incoming=direction==='in',cursor=trail.at(-1)
+    const {data,loading,error,retry}=useRead(cursor&&queryURL(path+'/edges',{
+      ...targetOf(detail.function),direction,cursor,limit:30
+    }))
+    const page=cursor?data:{items:incoming?detail.incoming:detail.outgoing,next:incoming?detail.more_incoming:detail.more_outgoing}
+    return h(Fragment,null,
+      h('div',{className:'dpa-tabs',role:'group','aria-label':t('Call direction','Направление вызовов')},
+        ...['out','in'].map(dir=>button(dir==='in'?t('Incoming','Входящие'):t('Outgoing','Исходящие'),
+          ()=>{show(dir);remember([])},tag('edges-'+dir,{key:dir,'aria-pressed':direction===dir})))),
+      loading&&busy(),h(Failure,{error,retry}),
+      page&&!page.items?.length&&small(t('No links of this kind in the current index.','В готовой части индекса таких связей нет.')),
+      ...page?.items?.map((edge,i)=>h(Edge,{edge,visit,incoming,key:direction+'-'+(edge.id??i),path:refine?path:'',
+        point:incoming?null:
+        site=>jump('address',siteAddress(detail.function,site))}))||[],
+      (trail.length>0||page?.next)&&h('div',{className:'dpa-actions'},
+        button(t('Previous','Назад'),()=>remember(trail.slice(0,-1)),{disabled:!trail.length}),
+        button(t('Next','Далее'),()=>remember([...trail,page.next]),{disabled:!page?.next})))
+  }
+
+  function Fold({title,children,open=false,tagName}){
+    const [shown,set]=useState(open)
+    return h('details',{className:'dpa-fold',open:shown,'data-deep':tagName,onToggle:e=>set(e.currentTarget.open)},
+      h('summary',null,title),shown&&children())
+  }
+
+  function Rows({items,render,limit=25}){
+    const [position,list]=useState(0)
+    const start=position>=items.length?0:position,end=Math.min(start+limit,items.length)
+    return h(Fragment,null,
+      ...items.slice(start,end).map((row,i)=>h(Fragment,{key:start+i},render(row,start+i))),
+      items.length>limit&&h('div',{className:'dpa-head'},
+        button(t('Previous','Назад'),()=>list(start-limit),{disabled:start===0}),
+        h('span',null,number(start+1),'–',number(end),' / ',number(items.length)),
+        button(t('Next','Далее'),()=>list(end),{disabled:end===items.length})))
+  }
+
+  function Source({index,i,links,comments}){
+    const text=index.source[i]
+    const ranges=links.lines.get(i)
+    if(ranges?.length)return markedText(text,ranges).map(({text,marked},k)=>
+      marked?h('mark',{key:k},text):text)
+    return sourceParts(text,index.spans.get(i+1),comments[i]).parts.map((part,k)=>
+      part.kind?h('span',{key:k,'data-kind':part.kind},part.text):part.text)
+  }
+
+  function Listing({index,side,links,jump,comments}){
+    const source=side==='source'
+    const caption=source?t('Engine pseudocode','Псевдокод движка'):t('Instructions','Инструкции')
+    const rows=source?index.source:index.listing
+    const selected=source?links.lines:links.instructions
+    const [focus,at]=useState(0),host=useRef(),byKey=useRef(false)
+    const start=Math.floor(focus/pageSize)*pageSize,end=Math.min(start+pageSize,rows.length)
+    useLayoutEffect(()=>{
+      if(selected.size)at(selected.keys().next().value)
+    },[selected])
+    useLayoutEffect(()=>{
+      const box=host.current
+      if(!box)return
+      const row=box.children[focus-start]
+      if(!row)return
+      if(byKey.current){row.focus({preventScroll:true});byKey.current=false}
+      if(row.offsetTop<box.scrollTop||row.offsetTop+row.offsetHeight>box.scrollTop+box.clientHeight){
+        box.scrollTop=Math.max(0,row.offsetTop-box.clientHeight*.35)
+      }
+    },[focus,start,selected])
+    function keyboard(e,i){
+      if(e.altKey||e.metaKey||e.ctrlKey)return
+      if(e.key==='Enter'||e.key===' '){e.preventDefault();jump(side,i);return}
+      const next=focusIndex(e.key,i,rows.length,pageSize)
+      if(next==null)return
+      e.preventDefault()
+      byKey.current=next!==focus
+      at(next)
+    }
+    const title=h('h4',null,caption)
+    if(!rows.length)return h('section',{className:'dpa-empty'},title,
+      small(t('Unavailable for this function.','Для этой функции данных нет.')))
+    return h('section',{className:'dpa-listing'},
+      h('div',{className:'dpa-head'},title,
+        selected.size>1&&button(t('Next match','Дальше')+' · '+number(selected.size),()=>{
+          const keys=[...selected.keys()]
+          at(keys[(keys.indexOf(focus)+1)%keys.length])
+        },{className:'dpa-link'}),
+        rows.length>pageSize&&h('div',{className:'dpa-actions'},
+          button('‹',()=>at(start-pageSize),{'aria-label':t('Previous page','Предыдущая страница'),disabled:start===0}),
+          h('small',null,number(start+1),'–',number(end),' / ',number(rows.length)),
+          button('›',()=>at(end),{'aria-label':t('Next page','Следующая страница'),disabled:end===rows.length}))),
+      h('div',{ref:host,role:'listbox','aria-multiselectable':true,'aria-label':caption,className:'dpa-code',...tag(side)},
+        ...rows.slice(start,end).map((row,offset)=>{
+          const i=start+offset
+          const line=source?String(i+1):row.address
+          return h('div',{key:i,role:'option',tabIndex:focus===i?0:-1,'aria-selected':selected.has(i),
+            'aria-posinset':i+1,'aria-setsize':rows.length,'data-address':source?undefined:line,
+            'data-line':source?line:undefined,onClick:()=>{at(i);jump(side,i)},onKeyDown:e=>keyboard(e,i),
+            title:source?undefined:row.bytes},
+            h('span',null,line),h('code',null,source?h(Source,{index,i,links,comments}):row.text))
+        })))
+  }
+
+  function Code({index,links,jump,point,body}){
+    const [mode,change]=useState('both')
+    const comments=useMemo(()=>commentStarts(index.source,index.spans),[index])
+    useEffect(()=>{if(point?.side==='address')change('both')},[point])
+    const linked=links.instructions.size&&links.lines.size
+    const note=linked?number(links.lines.size)+t(' lines ↔ ',' строк ↔ ')+number(links.instructions.size)+t(' instructions',' инструкций'):
+      !point?t('Choose a line or instruction to see its matches.','Выберите строку или инструкцию, чтобы увидеть соответствия.'):
+        point.side==='address'&&!links.instructions.size?t('This address is outside the available listing.','Этот адрес отсутствует в доступном листинге.'):
+          t('No exact mapping at this location.','Для этой позиции нет точной привязки.')
+    return h('section',{className:'dpa-code-view','data-mode':mode},
+      h('div',{className:'dpa-head'},
+        h('div',{className:'dpa-tabs',role:'group','aria-label':t('Code view','Отображение кода')},
+          ...[['both',t('Both','Оба')],['source',t('Code','Код')],['listing','ASM']].map(([key,title])=>
+            button(title,()=>change(key),tag('view-'+key,{key,'aria-pressed':mode===key})))),
+        h('small',{role:'status'},note)),
+      mode!=='listing'&&h(Listing,{key:'source',side:'source',index,links,jump,comments}),
+      mode!=='source'&&h(Listing,{key:'listing',side:'listing',index,links,jump}),
+      !!(index.unmapped||body.skipped_lines||body.clipped||body.listing_clipped||body.evidence_limits?.length)&&
+        h('details',{className:'dpa-warn'},
+          h('summary',null,t('Evidence limits','Ограничения данных')),
+          h('p',null,t('Unverified mappings','Неподтверждённые привязки'),' · ',number(index.unmapped),
+            ' / ',t('Skipped lines','Пропущено строк'),' · ',number(body.skipped_lines||0)),
+          body.clipped&&h('p',null,t('Pseudocode truncated.','Псевдокод сокращён.')),
+          body.listing_clipped&&h('p',null,t('Listing truncated.','Листинг сокращён.')),
+          ...body.evidence_limits?.map((reason,i)=>h('p',{key:i},reason))||[]))
+  }
+
+  function Site({row,jump,ops}){
+    const label=[row.opcode,row.address].filter(Boolean).join(' · ')
+    return h('div',{className:'dpa-site'},
+      row.address?button(label,()=>jump('address',row.address),tag('site',{className:'dpa-link','data-address':row.address})):
+        h('code',null,label),
+      row.block!=null&&h('small',null,t('Block','Блок'),' ',row.block),
+      !!row.lines?.length&&h('small',null,'L',row.lines.join(' · L')),
+      !!row.via?.length&&h('div',null,...row.via.map((id,i)=>{
+        const operation=ops.get(id)
+        return operation?button(operation.opcode+' · '+operation.address,()=>jump('address',operation.address),
+          {key:i,className:'dpa-link'}):h('small',{key:i},id)
+      })))
+  }
+
+  const TraceAction=React.createContext(null)
+  function Explore({parameter,operation}){
+    const trace=React.useContext(TraceAction)
+    if(!trace||parameter==null&&!operation)return null
+    return button(t('Trace value','Проследить значение'),
+      e=>trace({query:operation?{operation}:{parameter},trigger:e.currentTarget}),
+      tag('trace-value',{className:'dpa-link','data-operation':operation,'data-parameter':parameter}))
+  }
+
+  function Value({item,jump,ops}){
+    const evidence=item.status==='observed'||item.status==='candidate'
+    return h('article',{className:'dpa-fact','data-result':item.status},
+      h('div',{className:'dpa-head'},h('strong',null,name(item.role),item.index>=0?' '+number(item.index+1):'',
+        item.name?' · '+item.name:''),h('span',null,name(item.status))),
+      h('p',null,name(item.source),' · ',signed(item.baseline)),
+      evidence&&h('p',{className:item.status==='candidate'?'dpa-warn':'dpa-good'},
+        t('Use','Использование'),' · ',signed(item.inferred)),
+      item.index>=0&&h(Explore,{parameter:item.index}),
+      item.status==='mixed'&&hint(t('These uses disagree. Check each conversion.','Трактовки расходятся. Сверьте каждое преобразование.')),
+      !!item.sites?.length&&h(Fold,{title:t('Uses','Использования')+' · '+number(item.sites.length),open:item.sites.length<=2},()=>
+        h(Rows,{items:item.sites,render:row=>h('div',null,
+          h(Site,{row,jump,ops}),
+          h('small',null,name(row.relation),' · ',bits(row.bits),' · ',sign(row.signed)))})))
+  }
+
+  function Transformation({row,jump,ops}){
+    return h('article',{className:'dpa-fact'},
+      h('strong',null,name(row.effect)),
+      h('p',null,bits(row.input_bits),' → ',bits(row.output_bits),row.signed!=null&&' · '+sign(row.signed)),
+      row.rounding&&h('p',{className:'dpa-good'},t('Rounding','Округление'),' · ',name(row.rounding)),
+      row.range&&h('code',null,'[',row.range[0],', ',row.range[1],']'),
+      row.constant!=null&&h('p',null,t('Constant','Константа'),' · ',h('code',null,row.constant)),
+      row.distance!=null&&h('p',null,t('Shift','Сдвиг'),' · ',bits(row.distance)),
+      row.bit_offset!=null&&h('p',null,t('Offset','Смещение'),' · ',bits(row.bit_offset)),
+      row.low_bits!=null&&h('p',null,t('Low bits','Младшие биты'),' · ',number(row.low_bits)),
+      h(Site,{row,jump,ops}),
+      ...row.operands?.map((arg,i)=>h(Argument,{key:i,arg,jump,ops}))||[],
+      ...row.consumers?.map(({target},i)=>{
+        const op=ops.get(target)
+        return op&&button('→ '+op.opcode+' · '+op.address,()=>jump('address',op.address),
+          {key:'use-'+i,className:'dpa-link'})
+      })||[],
+      h(Explore,{operation:row.operation}))
+  }
+
+  function MemoryField({row,jump,ops}){
+    return h('article',{className:'dpa-fact'},
+      h('strong',null,name(row.kind),' · ',name('parameter'),' ',number(row.parameter+1),' + ',number(row.offset)),
+      h('p',null,size(row.size),' · ',sign(row.signed),row.scale!=null&&
+        t(' · stride ',' · шаг ')+size(row.scale)),
+      row.overlap&&hint(t('This access overlaps a different range.','Участок пересекается с другим диапазоном.')),
+      row.layout&&h('div',null,
+        h('p',null,name(row.layout.status),' · ',name(row.layout.source)),
+        h('code',null,...row.layout.path?.map(entry=>entry.kind==='member'?'.'+entry.name:
+          '['+(entry.dynamic?'?':entry.index)+']')||[]),
+        row.layout.reason&&hint(row.layout.reason)),
+      row.read_write&&small(t('Both read and written here.','Обнаружены чтение и запись по тому же смещению.')),
+      h(Site,{row,jump,ops}),
+      ...row.uses?.map((use,i)=>h(Site,{key:i,row:use,jump,ops}))||[],
+      row.written&&h(Argument,{arg:row.written,ops,jump}),
+      h(Explore,{operation:row.operation}))
+  }
+
+  function Argument({arg,jump,ops}){
+    const source=ops.get(arg.source)
+    return h('div',{className:'dpa-arg'},
+      arg.index!=null&&h('span',null,'#',arg.index+1,' · '),
+      bits(arg.bits),' · ',arg.parameter!=null?name('parameter')+' '+number(arg.parameter+1):
+        source?button(source.opcode+' · '+source.address,()=>jump('address',source.address),{className:'dpa-link'}):
+        arg.raw||name('unknown'),
+      arg.cast&&h('span',null,' · ',name('cast')))
+  }
+
+  function Calls({row,jump,ops}){
+    return h('article',{className:'dpa-fact'},
+      h(Site,{row,jump,ops}),
+      ...row.arguments.map((arg,i)=>h(Argument,{key:i,arg,jump,ops})),
+      row.output_bits&&h('p',null,name('return'),' · ',bits(row.output_bits)),
+      ...row.uses?.map((use,i)=>h(Site,{key:i,row:use,jump,ops}))||[],
+      h(Explore,{operation:row.operation}))
+  }
+
+  function Declaration({item,info}){
+    const type=info.types[item.ref]
+    const qualifiers=pointerEvidence(info,item)
+    const detail=type&&[type.name,name(type.kind),type.size>=0&&size(type.size),
+      type.signed!=null&&sign(type.signed)].filter(Boolean).join(' · ')
+    const fields=typeRows(type)
+    return h('article',{className:'dpa-fact'},
+      h('strong',null,item.name||name(item.role)),small(name(item.role)+' · '+name(item.source)),
+      h('p',null,detail||name('unknown')),
+      !!qualifiers&&small(qualifiers.marks.join(' · ')),
+      !!fields.length&&h(Fold,{title:t('Fields and gaps','Поля и пропуски')+' · '+number(fields.length)},
+        ()=>h(Rows,{items:fields,render:({field,gap,offset})=>h('div',null,h('code',null,'+',offset,' '),
+          gap?t('Unknown range','Неизвестный участок'):field.name||info.types[field.ref]?.name||name('unknown'),
+          ' · ',size((field||gap).size))})))
+  }
+
+  function Declarations({info}){
+    const [query,search]=useState('')
+    const rows=info?.variables||[]
+    const term=query.toLocaleLowerCase()
+    const found=term?rows.filter(row=>[row.name,row.role,info.types[row.ref]?.name].join(' ').toLocaleLowerCase().includes(term)):rows
+    return h(Fragment,null,
+      info?.partial&&hint(t('The type catalog is incomplete.','Каталог типов неполный.')),
+      !rows.length?small(t('No recovered declarations.','Восстановленных объявлений нет.')):
+        h(Fragment,null,h('label',null,t('Variable or type','Переменная или тип'),
+          h('input',tag('type-search',{type:'search',value:query,onChange:e=>search(e.target.value)}))),
+        small(t('Matches','Совпадений')+' · '+number(found.length)),
+        h(Rows,{items:found,render:item=>h(Declaration,{item,info})})))
+  }
+
+  function Conflict({row,jump,ops}){
+    return h('article',{className:'dpa-fact'},
+      h('strong',null,name(row.kind)),
+      h('p',null,row.index<0?name('return'):name('parameter')+' '+number(row.index+1),
+        row.offset!=null&&' + '+number(row.offset)),
+      (row.baseline!=null||row.observed!=null)&&h('p',null,sign(row.baseline),' → ',sign(row.observed)),
+      small(t('Review the conversion before changing a declaration.',
+        'Сверьте преобразование перед изменением объявления.')),
+      h(Site,{row:{...row,via:row.operations?.filter(id=>id!==row.operation)},jump,ops}))
+  }
+
+  function ValueTrace({path,row,query,jump,close}){
+    const [direction,show]=useState('both')
+    const {data,error,loading,retry}=useRead(queryURL(path+'/trace',{...targetOf(row),...query,direction}))
+    const head=useRef()
+    useLayoutEffect(()=>{head.current?.focus()},[])
+    const nodes=new Map(data?.nodes?.map(n=>[n.operation,{...n,links:[],bounds:[]}]))
+    for(const link of data?.links||[])nodes.get(link.source)?.links.push(link)
+    for(const boundary of data?.boundaries||[])nodes.get(boundary.operation)?.bounds.push(boundary.reason)
+    function render(item){
+      return h('article',{className:'dpa-fact'},
+        item.address?button(item.opcode+' · '+item.address,()=>jump('address',item.address),
+          tag('trace-site',{className:'dpa-link','data-address':item.address})):
+          h('strong',null,item.parameter!=null?name('parameter')+' '+(item.parameter+1):item.opcode),
+        h('small',null,[item.width&&bits(item.width),item.block!=null&&t('Block ','Блок ')+item.block,
+          item.lines?.length?'L'+item.lines.join(' · L'):''].filter(Boolean).join(' · ')),
+        ...item.links.map((link,i)=>{
+          const next=nodes.get(link.target)
+          if(!next)return null
+          return button('→ '+next.opcode+' · '+bits(link.bits)+(next.address?' · '+next.address:''),
+            ()=>jump('address',next.address),{key:i,className:'dpa-link',disabled:!next.address})
+        }),...item.bounds.map((reason,i)=>h('p',{className:'dpa-warn',key:'b'+i},name(reason))))
+    }
+    return h('section',{className:'dpa-value-trace'},
+      h('div',{className:'dpa-head'},
+        h('h4',{tabIndex:-1,ref:head},t('Value flow','Путь значения')),
+        button(t('Back to types','К типам'),close,tag('close-trace'))),
+      h('code',null,query.operation||name('parameter')+' '+number(query.parameter+1)),
+      h('div',{className:'dpa-tabs',role:'group','aria-label':t('Flow direction','Направление')},
+        ...[['backward',t('Inputs','Истоки')],['both',t('Both','Оба')],['forward',t('Uses','Применение')]].map(([id,title])=>
+          button(title,()=>show(id),tag('trace-'+id,{key:id,'aria-pressed':id===direction})))),
+      small(t('Dependencies inside this function. Calls and merges can limit what follows from one value.',
+        'Зависимости внутри этой функции. Вызовы и слияния ограничивают выводы об отдельном значении.')),
+      loading&&busy(),h(Failure,{error,retry}),
+      data?.partial&&hint(t('Incomplete trace. ','Неполный путь. ')+data.reasons.join(' · ')),
+      data&&!nodes.size&&small(t('No verified dependencies in this direction.','В этом направлении подтверждённых зависимостей нет.')),
+      h(Rows,{items:[...nodes.values()],render}))
+  }
+
+  function Uses({body,jump,ops,refine,toggle,path,row}){
+    const [trace,explore]=useState(null)
+    const origin=useRef(null)
+    useLayoutEffect(()=>{
+      if(trace)origin.current=trace.trigger
+      else if(origin.current?.isConnected)origin.current.focus()
+    },[trace])
+    const {facts,type_info:info}=body||{}
+    const enabled=refine&&facts?.enabled
+    const groups=[
+      ['transforms',t('Conversions and rounding','Преобразования и округление'),Transformation],
+      ['fields',t('Reads and writes','Чтение и запись'),MemoryField],
+      ['conflicts',t('Differences to review','Расхождения для проверки'),Conflict],
+      ['calls',t('Call arguments','Аргументы вызовов'),Calls]
+    ]
+    return h(TraceAction.Provider,{value:explore},
+      trace&&h(ValueTrace,{path,row,query:trace.query,jump,close:()=>explore(null)}),
+      h('div',{className:'dpa-uses',hidden:!!trace},
+      h('label',{className:'dpa-check'},
+        h('input',tag('refine',{type:'checkbox',checked:refine,onChange:e=>toggle(e.target.checked)})),
+        t('Show usage evidence','Показать факты использования')),
+      enabled?h(Fragment,null,
+        small(t('A use describes an operation at a specific address. The original declaration can remain unknown.',
+          'Операции видны по конкретным адресам. Исходное объявление может оставаться неизвестным.')),
+        facts.partial&&hint(t('Evidence is incomplete. ','Данные неполны. ')+facts.reasons.join(' · ')),
+        ...groups.map(([key,title,Component])=>facts[key]?.length?
+          h(Fold,{key,title:title+' · '+number(facts[key].length),tagName:key},()=>
+            h(Rows,{items:facts[key],render:row=>h(Component,{row,jump,ops})})):null),
+        facts.unresolved>0&&hint(t('Unresolved accesses','Неустановленные обращения')+' · '+number(facts.unresolved)),
+        !!facts.values?.length&&h(Rows,{items:facts.values,render:item=>h(Value,{item,jump,ops})})):
+        small(refine?t('Usage evidence is unavailable for this body.','Для этого тела нет сведений об использовании.'):
+          t('Only the engine catalog is shown.','Показан только каталог движка.')),
+      h(Fold,{title:t('Engine declarations','Объявления движка'),open:!enabled,key:enabled?'plus':'engine',tagName:'declarations'},
+        ()=>h(Declarations,{info}))))
+  }
+
+  function Blocks({body,links,index,jump}){
+    const blocks=useMemo(()=>{
+      const items=body?.cfg?.nodes||[],nodes=new Map(items.map(row=>[row.id,{...row,targets:[]}]))
+      for(const edge of body?.cfg?.edges||[])nodes.get(edge.source)?.targets.push(edge)
+      return nodes
+    },[body?.cfg])
+    const focus=new Set([...links.instructions].map(i=>index.listing[i]?.address))
+    const rows=[],rest=[]
+    for(const row of blocks.values()){
+      if(row.instructions?.some(address=>focus.has(address)))rows.push(row)
+      else rest.push(row)
+    }
+    if(!blocks.size)return small(t('No blocks recorded.','Блоки не найдены.'))
+    return h(Fragment,null,
+      small(t('Blocks with a selected instruction appear first.','Сначала показаны блоки с выделенной инструкцией.')),
+      h(Rows,{key:rows[0]?.id||'all',items:[...rows,...rest],render:(row,i)=>
+        h('article',{className:'dpa-fact','data-current':i<rows.length},
+          h('strong',null,t('Block','Блок'),' ',row.id),
+          button(row.address+' – '+row.end,()=>jump('address',row.address),{className:'dpa-link'}),
+          ...row.targets.map(({target,label},k)=>{
+            const next=blocks.get(target)
+            return button(name(label)+' → '+target,()=>jump('address',next.address),{
+              key:k,disabled:!next,className:'dpa-link'})
+          }))}))
+  }
+
+  const drafts=new Map(),watchers=new Set()
+  let failed=[]
+  const observe=fn=>{watchers.add(fn);return ()=>watchers.delete(fn)}
+  const getFailures=()=>failed
+  function editNote(path,row,note){
+    const key=path+':'+row.module+':'+row.rva
+    if(drafts.has(key))return drafts.get(key).draft
+    const target=targetOf(row)
+    const record={path,row:{...target,name:row.name,module_name:row.module_name}}
+    const draft=noteDraft(note,change=>post(api,path+'/note',{...target,...change}),state=>{
+      if(state.status==='saved'){
+        drafts.delete(key)
+        unsaved.delete(key)
+      }else{
+        drafts.set(key,record)
+        unsaved.add(key)
+      }
+      const report=state.status==='failed'||state.status==='conflict'
+      if(report!==failed.includes(record)){
+        failed=report?[...failed,record]:failed.filter(r=>r!==record)
+        for(const fn of watchers)fn()
+        if(report)notify(name(state.status)+' · '+row.name+' · '+row.rva)
+      }
+    })
+    record.draft=draft
+    return draft
+  }
+
+  function FailedNotes({path,visit,open}){
+    const items=useSyncExternalStore(observe,getFailures,getFailures)
+    if(!items.length)return null
+    return h('div',{className:'dpa-error'},
+      h('span',{role:'status'},t('Check unsaved notes','Проверьте несохранённые заметки'),' · ',number(items.length)),
+      ...items.slice(0,3).map(({row,path:source})=>{
+        const id=source.split('/').at(-1)
+        return button([source!==path&&id.slice(0,8),row.name,row.rva].filter(Boolean).join(' · '),
+          ()=>source===path?visit(row):open(id,row),{key:id+row.module+row.rva,title:row.module_name})
+      }))
+  }
+
+  function Notes({path,row,note,refresh,changed}){
+    const draft=useMemo(()=>editNote(path,row,note),[path,row.module,row.rva])
+    const state=useSyncExternalStore(draft.subscribe,draft.get,draft.get)
+    const revision=useRef(note?.revision||0)
+    useEffect(()=>{draft.receive(note)},[draft,note])
+    useEffect(()=>()=>{if(draft.get().status==='pending')draft.write()},[draft])
+    useEffect(()=>{
+      if(state.status==='conflict'&&!state.remote)refresh()
+      if(state.status==='saved'&&state.revision>revision.current){
+        revision.current=state.revision
+        changed()
+      }
+    },[state.status,state.revision])
+    return h('div',{className:'dpa-note'},
+      state.inherited&&hint(t('Copied from an identical module in a previous build. Review the surrounding links.',
+        'Скопировано из идентичного модуля прошлой сборки. Сверьте связи с другими модулями.')),
+      state.inherited&&state.status==='saved'&&button(t('Mark as reviewed for this build','Подтвердить для этой сборки'),
+        draft.acknowledge,tag('review-note')),
+      h('label',null,t('Local note','Локальная заметка'),
+        h('textarea',tag('note',{rows:6,maxLength:16000,value:state.text,onChange:e=>draft.change({text:e.target.value})}))),
+      h('label',null,t('Assign to a subsystem','Назначить подсистему'),
+        h('input',tag('group-name',{maxLength:120,value:state.group,onChange:e=>draft.change({group:e.target.value})}))),
+      small(t('Leave the subsystem blank to use automatic grouping. This note belongs to the current build and function.',
+        'Оставьте поле пустым для автоматической группировки. Заметка относится к этой сборке и функции.')),
+      h('div',{className:'dpa-head'},
+        h('span',{role:'status','data-note-state':state.status},name(state.status)),
+        button(state.status==='failed'?t('Retry','Повторить'):t('Save','Сохранить'),draft.write,
+          tag('save-note',{disabled:!['pending','failed'].includes(state.status)}))),
+      state.status==='failed'&&h(Failure,{error:state.error}),
+      state.status==='conflict'&&(state.remote?
+        h('div',{role:'alert',className:'dpa-conflict'},
+          h('h4',null,t('Newer saved note','Более новая запись')),
+          h('pre',null,state.remote.text||'—'),h('p',null,state.remote.group||'—'),
+          small(t('Check both versions before replacing one. You can edit your text above.',
+            'Сверьте обе версии перед заменой. Свой текст можно отредактировать выше.')),
+          button(t('Use saved version','Принять сохранённую'),()=>draft.resolve(false)),
+          button(t('Replace with my edit','Заменить моей правкой'),()=>draft.resolve(true))):
+        button(t('Load newer note','Загрузить новую запись'),refresh)))
+  }
+
+  function SelectionFacts({body,index,links,jump}){
+    const tokens=[]
+    for(const line of links.lines.keys()){
+      for(const token of index.spans.get(line+1)||[]){
+        const fact=tokenFacts(token,body.type_info)
+        const type=body.type_info?.types?.[fact.index]
+        const detail=[type?.name,fact.offset!=null&&'+'+fact.offset,
+          fact.scalar?.raw,fact.scalar&&bits(fact.scalar.bits),fact.decimal].filter(Boolean)
+        if(detail.length)tokens.push({token,text:detail.join(' · '),mismatch:fact.mismatch})
+      }
+    }
+    if(!tokens.length)return null
+    return h(Fold,{title:t('Selected expression','Выбранное выражение'),open:true},
+      ()=>h(Rows,{items:tokens,render:({token,text,mismatch})=>h('div',{className:'dpa-fact'},
+        token.address?button(token.text,()=>jump('address',token.address),{className:'dpa-link'}):h('code',null,token.text),
+        h('p',null,text),
+        mismatch&&hint(t('The printed value disagrees with the recorded bits.','Выведенное значение расходится с записанными битами.')))}))
+  }
+
+  function FunctionView({path,detail,refine,toggle,view,go,visit,refresh,changed}){
+    const {function:row,note,body}=detail
+    const index=useMemo(()=>codeIndex(body),[body])
+    const ops=useMemo(()=>new Map((body?.high_operations||[]).map(op=>[op.id,op])),[body])
+    const [point,focus]=useState(null)
+    const jump=(side,value)=>focus({side,value})
+    useEffect(()=>{
+      if(view.absolute)jump('address',view.absolute)
+      else if(view.address)jump('address',siteAddress(row,view.address))
+      else focus(null)
+    },[view.address,view.absolute,row.module,row.rva])
+    const links=useMemo(()=>locate(index,point?.side||'source',point?.value??-1),[point,index])
+    const panels=[
+      ['links',t('Calls','Вызовы')],['uses',t('Types & uses','Типы и данные')],
+      ['blocks',t('Blocks','Блоки')],['notes',t('Notes','Заметки')]
+    ]
+    const tab=view.inspector
+    return h('section',{className:'dpa-function','data-module':row.module,'data-rva':row.rva,
+      'data-status':row.status},
+      h('header',null,
+        h('div',{className:'dpa-head'},
+          h('h2',{tabIndex:-1},row.name||row.rva),status(row.status),
+          button(t('Trace calls','Маршрут вызовов'),()=>go({panel:'route'}),tag('trace'))),
+        h('p',{className:'dpa-info'},...[
+          row.module_name||row.module.slice(0,10),row.namespace,'RVA '+row.rva,row.address,size(row.size),
+          row.exported&&label('export'),row.thunk&&t('Thunk','Переходник'),row.group
+        ].filter(Boolean).map((text,i)=>h('span',{key:i},text))),
+        row.signature&&h('code',{className:'dpa-signature'},row.signature),
+        (row.reason||body?.reason)&&hint(row.reason||body.reason)),
+      h('div',{className:'dpa-function-grid'},
+        body?h(Code,{index,links,jump,point,body}):
+          h('div',{className:'dpa-empty'},
+            h('h3',null,row.status==='pending'?t('Body in queue','Тело в очереди'):t('No body available','Тело недоступно')),
+            small(row.status==='pending'?t('Opening a function gives it priority when analysis runs. You can inspect the available links now.',
+              'При открытии функция получает приоритет в очереди. Найденные связи уже можно изучать.'):
+              t('The index retains the available links and metadata.','Доступные связи и данные о функции сохраняются в индексе.')),
+            button(t('Check again','Проверить снова'),refresh,tag('refresh-function'))),
+        h('aside',{className:'dpa-inspector','aria-label':t('Function details','Сведения о функции')},
+          h('div',{className:'dpa-tabs',role:'group','aria-label':t('Evidence','Свидетельства')},
+            ...panels.map(([key,title])=>button(title,()=>go({inspector:key},'replace'),
+              tag('inspect-'+key,{key,'aria-pressed':tab===key})))),
+          h('div',{className:'dpa-inspect-scroll',tabIndex:0,key:tab},
+            tab==='links'&&h(Edges,{path,detail,visit,jump,refine}),
+            tab==='uses'&&h(Fragment,null,
+              body&&h(SelectionFacts,{body,index,links,jump}),
+              h(Uses,{body,jump,ops,refine,toggle,path,row})),
+            tab==='blocks'&&h(Blocks,{body,index,links,jump}),
+            tab==='notes'&&h(Notes,{path,row,note,refresh,changed})))))
+  }
+
+  return {FunctionView,Edge,Reference,FailedNotes}
+}

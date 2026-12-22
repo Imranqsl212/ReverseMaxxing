@@ -243,16 +243,16 @@ dialog.rmx-atlas::backdrop{background:#090b09}
 .rm-home .rm-desk{gap:clamp(20px,3.9vh,52px)}
 .rm-home .rm-ctas{gap:10px;margin:0;flex-wrap:wrap}
 .rm-headline p{line-height:1.45;max-width:53ch}
-.rm-home .rm-ctas button:is(.rm-compare,.rm-pixel,.rm-practice){
+.rm-home .rm-ctas button:is(.rm-deep,.rm-compare,.rm-pixel,.rm-practice){
   font:550 14px var(--font-body);min-height:44px;gap:8px;border:1px solid var(--line);
   border-radius:7px;background:var(--paper);color:var(--text);padding-inline:14px
 }
-.rm-home .rm-ctas button:is(.rm-compare,.rm-pixel,.rm-practice):hover{background:var(--selected);border-color:#636c60}
+.rm-home .rm-ctas button:is(.rm-deep,.rm-compare,.rm-pixel,.rm-practice):hover{background:var(--selected);border-color:#636c60}
 .rm-recent header{gap:14px;flex-wrap:wrap}
 .rm-recent header h3{margin-right:auto}
 .rm-recent header button[data-action=restore]{color:var(--secondary)}
 @container home (width < 1160px) {
-  .rm-home .rm-ctas button:is(.rm-pixel,.vg-open,.rm-practice){min-height:38px;font-size:13px;gap:6px;padding-inline:10px}
+  .rm-home .rm-ctas button:is(.rm-deep,.rm-compare,.rm-pixel,.vg-open,.rm-practice){min-height:38px;font-size:13px;gap:6px;padding-inline:10px}
   .rm-home .rm-ctas{gap:7px}
   .rm-ctas button.rm-practice>svg,.rm-ctas button.rm-pixel>svg{display:none}
   .rm-recent header{gap:10px}

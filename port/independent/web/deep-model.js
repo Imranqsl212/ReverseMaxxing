@@ -1,0 +1,399 @@
+// SPDX-License-Identifier: MIT
+import {sourceLinks} from './flow.js'
+
+// The view never holds an image of a program or asks for a complete call graph.
+const projectId=id=>typeof id==='string'&&/^[a-f0-9]{32}$/.test(id)
+const moduleId=id=>typeof id==='string'&&/^[a-f0-9]{64}$/.test(id)
+const rva=value=>typeof value==='string'&&/^-?0x[0-9a-f]{1,16}$/i.test(value)
+const fail=code=>Object.assign(new Error(code),{deepProblem:code})
+export const targetOf=row=>moduleId(row?.module)&&rva(row?.rva)?
+  {module:row.module,rva:row.rva}:null
+export const sameTarget=(a,b)=>a?.module===b?.module&&a?.rva===b?.rva
+
+export function projectURL(id){
+  if(!projectId(id))throw fail('identity')
+  return '/deep/'+id
+}
+
+export function queryURL(path,query){
+  const params=new URLSearchParams()
+  for(const [name,value] of Object.entries(query)){
+    if(value!==''&&value!=null)params.set(name,String(value))
+  }
+  // A search for ".." belongs to the query, never to the workspace path.
+  const encoded=params.toString().replaceAll('.','%2E')
+  return encoded?path+'?'+encoded:path
+}
+
+export const post=(api,path,body={})=>api(path,{method:'POST',body:JSON.stringify(body)})
+
+export function prepareFiles(source){
+  if(!source?.length||source.length>100000)throw fail('count')
+  const paths=new Set(),files=[],entries=[]
+  let bytes=0
+  for(const file of source){
+    const path=file.webkitRelativePath||file.name
+    if(!path||path.length>4096||Array.from(path).length>2048||
+        /[\x00-\x1f\x7f-\x9f\\\ud800-\udfff\u202a-\u202e\u2066-\u2069]/u.test(path)||
+        /^.:/u.test(path)||path.split('/').some(part=>!part||part==='.'||part==='..')){
+      throw fail('path')
+    }
+    if(paths.has(path))throw fail('duplicate')
+    paths.add(path)
+    if(!Number.isSafeInteger(file.size)||file.size<0||!Number.isSafeInteger(bytes+file.size))throw fail('size')
+    bytes+=file.size
+    entries.push({path,size:file.size})
+    files.push(file)
+  }
+  if(!bytes)throw fail('empty')
+  const name=Array.from(entries[0].path.split('/')[0]).slice(0,120).join('')
+  return {files,entries,name,bytes}
+}
+
+export function manifest(plan,title,base){
+  const name=title.trim()
+  if(!name||Array.from(name).length>120)throw fail('name')
+  if(base&&!projectId(base))throw fail('identity')
+  const body=JSON.stringify({name,files:plan.entries,...(base?{base}:{})})
+  if(new TextEncoder().encode(body).length>16*1024*1024)throw fail('manifest')
+  return body
+}
+
+// Wait for a receipt before cancelling. This prevents an in-flight creation
+// or file write from racing a cancellation with an unknown project ID.
+export async function importDeep({api,plan,title,base,signal,update}){
+  const check=()=>{if(signal.aborted)throw fail('cancelled')}
+  check()
+  const created=await api('/deep',{method:'POST',body:manifest(plan,title,base)})
+  const path=projectURL(created?.id)
+  const {id,chunk,free,estimate,reserve}=created
+  let received=0,processed=0
+  try{
+    if(created.bytes!==plan.bytes||!Number.isSafeInteger(chunk)||chunk<1||chunk>4*1024*1024)throw fail('receipt')
+    for(const [index,file] of plan.files.entries()){
+      check()
+      const {size}=plan.entries[index]
+      let offset=0
+      while(offset<size){
+        const end=Math.min(size,offset+(offset?chunk:Math.min(chunk,4096)))
+        update({id,index,offset,processed:processed+offset,received,free,estimate,reserve})
+        const body=file.slice(offset,end,'application/octet-stream')
+        if(body.size!==end-offset)throw fail('file')
+        const result=await api(path+'/chunks/'+index+'?offset='+offset,{
+          method:'POST',headers:{'Content-Type':'application/octet-stream'},body
+        })
+        received+=body.size
+        check()
+        // Inventory-only files stop after the prefix. Never claim to have
+        // transferred their remaining bytes.
+        if(typeof result?.done!=='boolean'||(result.offset!==end&&!(result.done&&result.offset===size))||
+            (!result.done&&end===size)||
+            (result.done&&end<size&&['PE','ELF','Mach-O','Mach-O universal'].includes(result.kind)))throw fail('receipt')
+        if(result.done)break
+        offset=end
+      }
+      processed+=size
+    }
+    check()
+    update({id,index:plan.files.length,offset:0,processed,received,free,estimate,reserve})
+    const status=await post(api,path+'/start')
+    check()
+    if(status?.id!==id)throw fail('identity')
+    return {id,status,received,processed}
+  }catch(error){
+    let cancelError
+    try{await post(api,path+'/cancel')}catch(reason){cancelError=reason}
+    throw Object.assign(error,{project:id,cancelError})
+  }
+}
+
+export function firstView(selection){
+  const selected=targetOf(selection)
+  return {
+    table:'functions',module:!selected&&moduleId(selection?.module)?selection.module:'',
+    cursor:'',query:'',status:'',group:'',position:0,selected,panel:selected?'function':'overview',
+    address:null,inspector:'links',destination:null,comparison:'',comparisonPage:{}
+  }
+}
+
+export function timeline(initial){
+  return {current:initial,back:[],forward:[]}
+}
+
+// Retain only recently visited project views. Active projects and drafts
+// are stored separately and cannot be evicted by this display cache.
+export function recentViews(limit=12){
+  const entries=new Map()
+  function set(id,value){
+    entries.delete(id)
+    entries.set(id,value)
+    if(entries.size>limit)entries.delete(entries.keys().next().value)
+    return value
+  }
+  return {set,get(id){return entries.has(id)?set(id,entries.get(id)):undefined}}
+}
+
+// Each step holds an opaque server cursor and display state, never a result
+// array. Back restores the same search and page after following a cross-link.
+export function move(history,{mode='push',change={},position,snapshot}){
+  const {current,back,forward}=history
+  const displayed=position==null?current:{...current,position}
+  const previous=snapshot?{...displayed,cursor:snapshot}:displayed
+  const append=items=>[...items.slice(-49),previous]
+  if(mode==='back')return back.length?
+    {current:back.at(-1),back:back.slice(0,-1),forward:append(forward)}:history
+  if(mode==='forward')return forward.length?
+    {current:forward.at(-1),forward:forward.slice(0,-1),back:append(back)}:history
+  const next={...displayed,...change}
+  return mode==='replace'?{...history,current:next}:{current:next,back:append(back),forward:[]}
+}
+
+function integer(value){
+  if(!rva(value))return null
+  return value.startsWith('-')?-BigInt(value.slice(1)):BigInt(value)
+}
+
+export function siteAddress(row,site){
+  const address=integer(row?.address),start=integer(row?.rva),at=integer(site)
+  if(address===null||start===null||at===null)return null
+  const result=address-start+at
+  return result>=0n&&result<(1n<<64n)?'0x'+result.toString(16):null
+}
+
+function key(value){
+  const n=integer(value)
+  return n===null?null:'0x'+n.toString(16)
+}
+
+// Preserve original text and multiple mappings in both directions. Token
+// columns are one-based UTF-16 offsets with an exclusive end.
+export function codeIndex(body){
+  const source=typeof body?.pseudocode==='string'&&body.pseudocode?body.pseudocode.split(/\r?\n/):[]
+  const listing=body?.instructions||[]
+  const rows=new Map(),toCode=new Map(),toListing=new Map()
+  for(const [i,row] of listing.entries()){
+    const address=key(row.address)
+    if(address)rows.set(address,rows.has(address)?null:i)
+  }
+  // The existing Studio mapper rejects stale text, duplicate instruction
+  // addresses and invalid token spans before exposing any line links.
+  const {byLine,spans,missing}=sourceLinks(body)
+  for(const [line,addresses] of byLine){
+    const indices=new Set()
+    toListing.set(line-1,indices)
+    for(const address of addresses){
+      const i=rows.get(address)
+      indices.add(i)
+      if(!toCode.has(i))toCode.set(i,new Map())
+      toCode.get(i).set(line-1,[])
+    }
+  }
+  for(const token of body?.line_map||[]){
+    if(!token||token.address==null)continue
+    const line=token.line-1,i=rows.get(key(token.address))
+    const from=token.column-1,to=token.end_column-1
+    if(toCode.get(i)?.has(line)&&Number.isSafeInteger(token.line)&&Number.isSafeInteger(token.column)&&
+        Number.isSafeInteger(token.end_column)&&from>=0&&to>from&&to<=source[line].length&&
+        token.text===source[line].slice(from,to)){
+      toCode.get(i).get(line).push([from,to])
+    }
+  }
+  return {source,listing,rows,toCode,toListing,spans,unmapped:missing}
+}
+
+export function locate(index,side,point){
+  const lines=new Map(),instructions=new Set()
+  if(side==='source'){
+    if(index.source[point]!==undefined)lines.set(point,[])
+    for(const i of index.toListing.get(point)||[])instructions.add(i)
+  }else{
+    const i=side==='address'?index.rows.get(key(point)):point
+    if(index.listing[i])instructions.add(i)
+  }
+  for(const i of instructions){
+    for(const [line,ranges] of index.toCode.get(i)||[]){
+      if(side==='source'&&line!==point)continue
+      if(!lines.has(line))lines.set(line,[])
+      for(const range of ranges)lines.get(line).push(range)
+    }
+  }
+  return {lines,instructions}
+}
+
+export function markedText(text,ranges){
+  const pieces=[]
+  let offset=0
+  for(const [from,to] of [...ranges].sort((a,b)=>a[0]-b[0])){
+    if(offset<from)pieces.push({text:text.slice(offset,from)})
+    if(to>offset)pieces.push({text:text.slice(Math.max(from,offset),to),marked:true})
+    offset=Math.max(offset,to)
+  }
+  if(offset<text.length)pieces.push({text:text.slice(offset)})
+  return pieces
+}
+
+// Ordered writes prevent an older activation from becoming the saved location
+// after a fast cross-module jump. Pending selections may be superseded before
+// they start. Every caller still gets a settled promise.
+export function selections(api){
+  let tail=Promise.resolve(),pending=0
+  return (id,selection)=>{
+    const request=++pending
+    const write=async()=>{
+      if(request!==pending)return null
+      const path=projectURL(id)
+      if(!selection)return post(api,path+'/activate')
+      const target=targetOf(selection)
+      if(!target&&!(moduleId(selection.module)&&selection.rva===null))throw fail('identity')
+      const result=await post(api,path+'/select',target||{module:selection.module,rva:null})
+      if(target&&!sameTarget(target,result?.function))throw fail('identity')
+      return result
+    }
+    const active=tail.then(write)
+    tail=active.catch(()=>{})
+    return active
+  }
+}
+
+const textOf=note=>({text:note?.text||'',group:note?.group||'',revision:note?.revision??0})
+const receivedNote=note=>({...textOf(note),inherited:note?.inherited===true})
+const sameNote=(a,b)=>a.text===b.text&&a.group===b.group
+
+// One draft per project, module and RVA. Its lifecycle is independent of
+// the currently visible function. Only an acknowledged revision is clean.
+export function noteDraft(initial,save,onChange=()=>{}){
+  let saved=receivedNote(initial),state={...saved,status:'saved'},timer,saving=false
+  const listeners=new Set()
+  function publish(patch){
+    state={...state,...patch}
+    onChange(state)
+    for(const cb of listeners)cb()
+  }
+  function later(){
+    clearTimeout(timer)
+    timer=setTimeout(write,500)
+  }
+  function change(fields){
+    const next={...state,...fields}
+    if(sameNote(next,state))return
+    if(state.status==='conflict'){publish(fields);return}
+    if(!saving&&sameNote(next,saved)){
+      clearTimeout(timer)
+      publish({...fields,status:'saved',error:null})
+      return
+    }
+    publish({...fields,status:'pending',error:null})
+    later()
+  }
+  async function write(){
+    clearTimeout(timer)
+    if(saving||state.status==='saved'||state.status==='conflict')return
+    const before=textOf(state)
+    const draft={...before,group:before.group.trim()}
+    saving=true
+    publish({status:'saving'})
+    try{
+      const result=await save(draft)
+      if(!Number.isSafeInteger(result?.revision)||!sameNote(result,draft)||result.inherited||
+          result.revision<draft.revision||(result.revision===draft.revision&&
+            (!sameNote(saved,draft)||saved.inherited)))throw fail('receipt')
+      saved=receivedNote(result)
+      if(sameNote(before,state))publish({...saved,status:'saved',error:null})
+      else{
+        publish({revision:saved.revision,inherited:saved.inherited,status:'pending'})
+        later()
+      }
+    }catch(error){
+      publish({status:error.status===409?'conflict':'failed',error})
+    }finally{saving=false}
+  }
+  return {
+    get:()=>state,
+    subscribe(cb){listeners.add(cb);return ()=>listeners.delete(cb)},
+    change,write,
+    acknowledge(){
+      if(state.status!=='saved'||!state.inherited)return
+      publish({status:'pending'})
+      return write()
+    },
+    receive(note){
+      const remote=receivedNote(note)
+      if(remote.revision<=saved.revision||saving)return
+      if(state.status==='saved'){
+        saved=remote
+        publish(saved)
+      }else if(!state.remote||state.remote.revision<remote.revision){
+        clearTimeout(timer)
+        publish({remote,status:'conflict'})
+      }
+    },
+    resolve(keepDraft){
+      if(state.status!=='conflict'||!state.remote)return
+      saved=state.remote
+      const next=keepDraft?{...textOf(state),revision:saved.revision,inherited:saved.inherited}:saved
+      const dirty=!sameNote(next,saved)
+      publish({...next,status:dirty?'pending':'saved',remote:null,error:null})
+      if(dirty)return write()
+    }
+  }
+}
+
+// Pass the original JSON as a Blob. Never round addresses or counters by
+// parsing and serializing a report on its way to the local verifier.
+export async function verifyReport(api,id,file,signal){
+  if(!Number.isSafeInteger(file?.size)||!file.size||file.size>16*1024*1024)throw fail('report')
+  const result=await api(projectURL(id)+'/verify',{
+    method:'POST',headers:{'Content-Type':'application/json'},body:file,signal
+  })
+  if(typeof result?.matches!=='boolean'||typeof result.profile_matches!=='boolean'||
+      !Number.isSafeInteger(result.matched)||!Number.isSafeInteger(result.modules)||
+      ![result.missing,result.extra].every(xs=>Array.isArray(xs)&&xs.every(x=>typeof x==='string'))){
+    throw fail('receipt')
+  }
+  return result
+}
+
+// Roving focus applies to the visible page only. Paging the project remains
+// an explicit action so the background job cannot move the keyboard cursor.
+export function focusIndex(key,current,count,step=10){
+  if(!Number.isSafeInteger(count)||!Number.isSafeInteger(current)||current<0||current>=count)return null
+  const choices={ArrowUp:current-1,ArrowDown:current+1,PageUp:current-step,PageDown:current+step,Home:0,End:count-1}
+  return Object.hasOwn(choices,key)?Math.max(0,Math.min(count-1,choices[key])):null
+}
+
+// The loader knows how many rows it parsed before the catalog pager can
+// show them all. A cursor may refer to an even earlier committed snapshot.
+export function catalogURL(path,module,kind,page={}){
+  if(!moduleId(module)||!['starts','exports','imports','dependencies'].includes(kind))throw fail('identity')
+  return queryURL(path+'/catalog',{module,kind,cursor:page.cursor,limit:60,start:page.cursor?'':page.start||1})
+}
+
+export function catalogCoverage(data,kind){
+  const meta=data?.metadata
+  const parsed=meta?.counts?.[kind],indexed=meta?.indexed?.[kind],visible=data?.total
+  return {parsed,indexed,visible,queued:meta?.status==='queued',partial:!!meta?.partial,
+    more:Number.isSafeInteger(indexed)&&Number.isSafeInteger(visible)&&visible<indexed}
+}
+
+// Preview rows come from a separate best-effort decoder. A reply must
+// belong to the exact loader record and cannot stand in for a saved body.
+export function previewDetails(module,candidate,data){
+  const requested=targetOf({module,rva:candidate?.rva})
+  if(!requested||!sameTarget(requested,data)||candidate.status!=='candidate'||
+      data.candidate?.rva!==candidate.rva||data.candidate?.status!=='candidate'||
+      !rva(candidate.address)||key(data.address)!==key(candidate.address)||
+      key(data.candidate.address)!==key(candidate.address))throw fail('identity')
+  if(!['preview','unavailable'].includes(data.status)||data.partial!==true||
+      !Array.isArray(data.instructions)||!Array.isArray(data.edges)||
+      !Array.isArray(data.limits)||data.limits.some(x=>typeof x!=='string')||
+      (data.status==='unavailable'&&(data.instructions.length||data.edges.length)))throw fail('receipt')
+  for(const row of data.instructions){
+    if(!rva(row?.address)||siteAddress(candidate,row.rva)!==key(row.address)||
+        typeof row.mnemonic!=='string'||typeof row.text!=='string'||typeof row.bytes!=='string')throw fail('receipt')
+  }
+  for(const edge of data.edges){
+    if(!rva(edge?.site)||!rva(edge?.source)||typeof edge.kind!=='string'||
+        (edge.target!=null&&(!rva(edge.target)||edge.kind!=='direct')))throw fail('receipt')
+  }
+  return data
+}

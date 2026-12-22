@@ -223,7 +223,8 @@ class DeepStore:
                         JOIN members s ON s.pid=? AND s.mid=n.mid WHERE n.pid=?""",
                                (pid, stamp(), pid, row["base"]))
             elif action == "resume" and ready and old in ("paused", "partial", "cancelled", "error"):
-                db.execute("UPDATE modules SET blocked=0 WHERE mid IN (SELECT mid FROM members WHERE pid=?)", (pid,))
+                db.execute("""UPDATE modules SET blocked=0,reason=CASE WHEN incomplete THEN reason ELSE '' END
+                    WHERE blocked AND mid IN (SELECT mid FROM members WHERE pid=?)""", (pid,))
                 status = "queued"
             elif action in ("pause", "cancel") and old in ("queued", "running", "paused", "uploading"):
                 if action == "pause" and not ready:
@@ -312,6 +313,20 @@ class DeepStore:
                        (phase, stamp(), pid, phase))
 
     @staticmethod
+    def _invalidate_links(db, mid):
+        # A previously blocked supplier may now contribute a target to an older
+        # caller. The caller's edges and body are immutable. Its project-specific
+        # resolution (including earlier negative results) needs a fresh pass.
+        affected = db.execute("""SELECT p.id FROM projects p JOIN members s ON s.pid=p.id
+             WHERE s.mid=? AND (p.linked OR p.link_cursor>0 OR p.grouped)""", (mid,)).fetchall()
+        for (pid,) in affected:
+            for table in ("bindings", "assignments", "groups"):
+                db.execute(f"DELETE FROM {table} WHERE pid=?", (pid,))
+            db.execute("UPDATE members SET resolved=0 WHERE pid=?", (pid,))
+            db.execute("""UPDATE projects SET linked=0,link_cursor=0,grouped=0,revision=revision+1,
+                updated=? WHERE id=?""", (stamp(), pid))
+
+    @staticmethod
     def _functions(db, mid, items):
         for fn in items:
             rva = hexadecimal(fn["rva"])
@@ -387,6 +402,8 @@ class DeepStore:
             advanced = bool(items) or (action == "edges" and result.get("scanned", 0) > 0)
             if nxt is not None and (not advanced or nxt == job["cursor"] or action not in ("functions", "edges")):
                 raise ValueError("The engine did not advance its page cursor.")
+            if action in ("functions", "edges") and items:
+                self._invalidate_links(db, mid)
             reasons = str(row["reason"] or "")
             if result.get("partial"):
                 reasons = ", ".join(sorted(set(filter(None, reasons.split(", "))) |

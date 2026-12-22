@@ -131,6 +131,10 @@ class ModuleCatalog(unittest.TestCase):
         self.assertIsNone(self.pending(pid))
         final = self.read(catalog.candidate, pid, mid, hex(first + 4 * (count - 1)))
         self.assertEqual(final["status"], "candidate")
+        tail = self.read(catalog.page, pid, mid, "starts", start=count, limit=1)
+        self.assertEqual((tail["start"], tail["total"], tail["items"], tail["next"]), (count, count, [final], None))
+        with self.assertRaises(ValueError):
+            self.read(catalog.page, pid, mid, "starts", start=0)
         with self.store.db() as db:
             self.assertEqual(db.execute("SELECT count(*) FROM functions").fetchone()[0], 0)
             self.assertEqual(db.execute("SELECT known FROM modules").fetchone()[0], 0)
@@ -219,3 +223,35 @@ class ModuleCatalog(unittest.TestCase):
         with self.assertRaises(InterruptedError):
             catalog.Catalog(path, hashlib.sha256(data).hexdigest(), stop)
         self.assertEqual(path.read_bytes(), data)
+
+    def test_contradictory_library_and_incompatible_versions_cannot_establish_a_link(self):
+        editor = declaration("editor.dll", "save", supplier="paint.dll", symbol="paint")
+        one = declaration("paint.dll", "paint")
+        another = declaration("elsewhere.dll", "paint")
+        pid = self.upload([("editor.dll", editor), ("paint.dll", one), ("other.dll", another)])
+        source, *_ = self.index(pid)
+        wrong = self.read(catalog.providers, pid, source, "paint", library="elsewhere.dll")
+        self.assertNotEqual(wrong["status"], "linked")
+        self.assertIsNone(wrong["target_mid"])
+        self.assertTrue(any("library" in item["mismatches"] for item in wrong["conflicts"]))
+        uncertain = self.read(catalog.providers, pid, source, "paint", version="not-declared")
+        self.assertEqual(uncertain["status"], "unresolved")
+        self.assertTrue(all("version" in item["mismatches"] for item in uncertain["conflicts"]))
+
+    def test_pause_after_the_last_read_before_commit_keeps_the_prior_cursor(self):
+        data, _ = unwind_table(100)
+        pid = self.upload([("drawing", data)])
+        job = self.pending(pid)
+        read = catalog.Catalog.page
+
+        def late_reply(reader, *args, **kwargs):
+            result = read(reader, *args, **kwargs)
+            self.store.transition(pid, "pause")
+            return result
+
+        with patch.object(catalog.Catalog, "page", late_reply):
+            self.assertIsNone(catalog.run(self.store, pid, job))
+        self.assertEqual(self.read(catalog.summary, pid, job["mid"])["indexed"]["starts"], 0)
+        self.store.transition(pid, "resume")
+        self.assertTrue(self.store.begin(pid))
+        self.assertEqual(catalog.run(self.store, pid, self.pending(pid))["indexed"]["starts"], 100)
