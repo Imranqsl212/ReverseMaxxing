@@ -432,6 +432,12 @@ function drawingScale(){
       slot:'0x700',target_mid:supplier,target_rva:w.provider.rva,status:w.binding,
       candidates:[{...w.provider,mid:supplier}]}}))
     const instructions=calls.map(w=>({rva:w.site,address:w.site,bytes:w.bytes,mnemonic:'call'}))
+    for(const [rva,mnemonic,bytes] of owner==='0x100'?[
+      ['0x100','test','85 c0'],['0x107','test','85 c0'],['0x109','je','74 0a'],
+      ['0x115','nop','66 0f 1f 44 00 00'],['0x11b','nop','66 0f 1f 44 00 00'],
+      ['0x121','call','e8 1a 00 00 00']]:[['0x140','mov','48 89 df']]){
+      instructions.push({rva,address:rva,bytes,mnemonic})
+    }
     const calculations=[]
     if(owner==='0x140'){
       for(const [rva,mnemonic,bytes] of [
@@ -442,6 +448,7 @@ function drawingScale(){
         input:'0x150',multiply:'0x155',truncate:'0x159',register:'esi',stack_offset:0,
         via:{site:'0x15d',symbol:'finish_picture',slot:2},earlier:null})
     }
+    instructions.sort((a,b)=>Number(a.rva)-Number(b.rva))
     return {module,rva:owner,address:owner,imagebase:'0x0',fingerprint,origin,digest,status:'preview',partial:true,
       fragmentable:true,unwind:true,extent:{rva:owner},references:[],instructions,edges,calculations}
   }

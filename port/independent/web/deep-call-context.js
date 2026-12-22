@@ -296,8 +296,8 @@ export function createCallContext(React,{api,t,button,tag,number,status}){
   function ScaleCheck({value,inspect,cancel,visit}){
     const state=value?.state,reading=state==='loading'
     const note=state==='found'?t(
-      'These instructions scale a stack value and truncate toward zero before the call. The input and rounding mode at runtime are unknown.',
-      'Здесь значение из стека умножают на коэффициент и перед вызовом отбрасывают дробную часть к нулю. Вход и режим округления при выполнении неизвестны.'):
+      'Conversion to float32 and multiplication can both round. The final conversion truncates toward zero within int32. Runtime inputs and rounding mode are unknown.',
+      'Преобразование в float32 и умножение могут округлить результат каждый раз. В пределах int32 дробная часть отбрасывается к нулю. Вход и режим округления при выполнении неизвестны.'):
       state==='loading'?t('Rechecking instructions…','Повторная сверка инструкций…'):
       state==='stopped'?t('Calculation check stopped.','Сверка расчётов остановлена.'):
       state==='error'?t('The listing could not be verified against this path. Check the path again.',

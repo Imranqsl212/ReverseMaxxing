@@ -1125,6 +1125,12 @@ test('A scalar argument calculation requires matching imports, operations and fl
   }
   assert.equal(calculations({...preview,calculations:[scale,scale]}).groups.length,0)
   assert.equal(calculations({...preview,calculations:[{...scale,earlier:null}]}).groups.length,1)
+  const mismatch={...scale,earlier:{...scale.earlier,slot:3}}
+  assert.equal(calculations({...preview,calculations:[mismatch]}).groups[0].items[0].earlier,null)
+  const other={...scale,via:{...scale.via,slot:3},register:'edx',bits:'0x3f000000',factor:0.5}
+  const incompatible=calculations({...preview,calculations:[scale,other]})
+  assert.equal(incompatible.rejected,2)
+  assert.deepEqual(incompatible.groups,[])
 })
 
 test('A call path only inherits a calculation in its exact final segment and earlier addresses on the same trail',async()=>{
@@ -1161,10 +1167,29 @@ test('A call path only inherits a calculation in its exact final segment and ear
   }
   const skipped=structuredClone(data)
   skipped.result.path.at(-1).start='0x102e'
-  assert.deepEqual(check(skipped),[])
+  assert.throws(()=>check(skipped),e=>e.deepProblem==='identity')
   const different=structuredClone(data)
   different.result.path[1].kind='call'
-  assert.equal(check(different)[0].items[0].earlier,null)
+  assert.throws(()=>check(different),e=>e.deepProblem==='identity')
+  for(const change of [p=>p.calculations[0].earlier.slot=3,p=>p.calculations[0].earlier.branches=[],
+    p=>p.instructions[4].bytes='48 89 e2',p=>p.calculations[0].earlier.pointer='0x1000']){
+    const p=structuredClone(preview)
+    change(p)
+    assert.equal(check(data,p)[0].items[0].earlier,null)
+  }
+  const conflict=structuredClone(preview)
+  conflict.calculations.push({...conflict.calculations[0],bits:'0x3f000000',factor:0.5,
+    register:'edx',via:{site:'0x103b',slot:3,symbol:'draw_box'}})
+  assert.throws(()=>check(data,conflict),e=>e.deepProblem==='identity')
+  const offByOne=structuredClone(data)
+  offByOne.result.path[1].next=offByOne.result.path[2].start='0x1025'
+  assert.throws(()=>check(offByOne),e=>e.deepProblem==='identity')
+  const alternate=structuredClone(data)
+  alternate.result.path[1].next=alternate.result.path[2].start='0x1024'
+  assert.equal(check(alternate)[0].items[0].earlier.site,'0x101b')
+  const interior=structuredClone(preview)
+  Object.assign(interior.instructions[8],{bytes:'eb 00',mnemonic:'jmp'})
+  assert.throws(()=>check(alternate,interior),e=>e.deepProblem==='identity')
   const empty=structuredClone(preview)
   empty.calculations=[]
   assert.deepEqual(check(data,empty),[])

@@ -39,14 +39,19 @@ export function calculations(preview){
     return earlier.branches.every(site=>between(site)&&/^j[a-z]+$/.test(listing.get(site).mnemonic))&&
       earlier.calls.every(site=>between(site)&&mnemonic(site,['call']))
   }
-  const all=new Map(),counts=new Map()
+  const all=new Map(),counts=new Map(),literals=new Map()
   let rejected=0
   const items=preview.calculations
   const key=row=>row?.via?.site+':'+row?.via?.slot
-  for(const row of items)counts.set(key(row),(counts.get(key(row))||0)+1)
+  for(const row of items){
+    counts.set(key(row),(counts.get(key(row))||0)+1)
+    if(row?.kind!=='scale-f32')continue
+    const previous=literals.get(row.data_rva)
+    literals.set(row.data_rva,previous===undefined||previous===row.bits?row.bits:null)
+  }
   for(const row of items){
     if(row?.kind!=='scale-f32'||counts.get(key(row))!==1||!call(row.via)||registers[row.via.slot-1]!==row.register||
-        !checkedFactor(row.bits,row.factor)||Math.abs(row.factor)<2**-126||
+        !checkedFactor(row.bits,row.factor)||literals.get(row.data_rva)!==row.bits||Math.abs(row.factor)<2**-126||
         !row.data_rva||canonicalRva(row.data_rva)!==row.data_rva||row.data_rva.startsWith('-')||
         !int32(row.stack_offset)||row.stack_offset<0||row.stack_offset>4096||
         !mnemonic(row.load,['movss'])||!mnemonic(row.input,['cvtsi2ss'])||
@@ -60,7 +65,8 @@ export function calculations(preview){
     const {load,bits,factor,data_rva,via}=row
     const name=[via.site,load,bits,data_rva].join(':')
     if(!all.has(name))all.set(name,{key:name,load,bits,factor,data_rva,via,provider:edges.get(via.site).status,items:[]})
-    all.get(name).items.push({...row,earlierStatus:row.earlier?edges.get(row.earlier.site).status:null})
+    const earlier=row.earlier&&samePointer(row.earlier,row.stack_offset,listing)?row.earlier:null
+    all.get(name).items.push({...row,earlier,earlierStatus:earlier?edges.get(earlier.site).status:null})
   }
   for(const group of all.values())group.items.sort((a,b)=>a.via.slot-b.via.slot)
   return {groups:[...all.values()],rejected}
@@ -75,6 +81,56 @@ const literalBytes=row=>{
   requireMatch(typeof row?.bytes==='string'&&/^[0-9a-f]{2}( [0-9a-f]{2}){0,14}$/.test(row.bytes))
   return row.bytes.split(' ').map(x=>parseInt(x,16))
 }
+const displacement=bytes=>BigInt.asIntN(bytes.length*8,
+  bytes.reduceRight((v,b)=>v*256n+BigInt(b),0n))
+
+function samePointer(earlier,offset,listing){
+  const row=listing.get(earlier.pointer),raw=literalBytes(row)
+  const slot=[7,6,2,1][earlier.slot-1]
+  if(raw[0]!==0x48||slot===undefined)return false
+  if(row.mnemonic==='mov')return raw.length===3&&raw[1]===0x89&&raw[2]===(0xe0|slot)&&offset===0
+  return row.mnemonic==='lea'&&raw[1]===0x8d&&(raw[2]&7)===4&&raw[3]===0x24&&
+    ((raw[2]>>3)&7)===slot&&raw.length===[4,5,8][raw[2]>>6]&&displacement(raw.slice(4))===BigInt(offset)
+}
+
+// Replay transfer boundaries from the current listing. A locally valid
+// instruction address alone is insufficient to establish a branch target.
+function checkSegments(steps,owner,listing){
+  const seen=new Set()
+  const hex=n=>'0x'+n.toString(16)
+  for(const [i,step] of steps.entries()){
+    if(step.owner!==owner)continue
+    let at=step.start
+    for(;;){
+      const row=listing.get(at)
+      requireMatch(row&&!seen.has(at))
+      seen.add(at)
+      const raw=literalBytes(row),op=row.mnemonic
+      const next=BigInt(at)+BigInt(raw.length)
+      if(at!==step.end){
+        requireMatch(next<=BigInt(step.end)&&!/^(?:j|call|ret|loop|int|sys|ud|hlt)/.test(op))
+        at=hex(next)
+        continue
+      }
+      const dest=n=>hex(next+displacement(raw.slice(-n)))
+      const following=steps[i+1]
+      requireMatch(step.next===(following?.start??null))
+      if(step.kind==='call'){
+        requireMatch(op==='call'&&raw.length===5&&raw[0]===0xe8&&
+          (!following||step.next===(following.owner===owner?hex(next):dest(4))))
+      }else if(step.kind==='jump'){
+        requireMatch(op==='jmp'&&((raw.length===2&&raw[0]===0xeb)||(raw.length===5&&raw[0]===0xe9))&&
+          step.next===dest(raw.length-1))
+      }else{
+        const short=raw.length===2&&((raw[0]&0xf0)===0x70||(raw[0]&0xfc)===0xe0)
+        const long=raw.length===6&&raw[0]===0x0f&&(raw[1]&0xf0)===0x80
+        requireMatch(step.kind==='if'&&/^(?:j|loop)/.test(op)&&op!=='jmp'&&(short||long)&&
+          (step.next===hex(next)||step.next===dest(short?1:4)))
+      }
+      break
+    }
+  }
+}
 
 // Cross-check the key operands before joining an on-demand listing to a
 // previously checked call path. Never treat an address as an observed value.
@@ -83,8 +139,6 @@ function operands(row,listing){
   const mul=literalBytes(listing.get(row.multiply)),cut=literalBytes(listing.get(row.truncate))
   const sse=(code,op)=>code[0]===0xf3&&code[1]===0x0f&&code[2]===op
   const dest=code=>(code[3]>>3)&7
-  const displacement=bytes=>BigInt.asIntN(bytes.length*8,
-    bytes.reduceRight((v,b)=>v*256n+BigInt(b),0n))
   requireMatch(load.length===8&&sse(load,0x10)&&(load[3]&0xc7)===5&&
     BigInt(row.load)+8n+displacement(load.slice(4))===BigInt(row.data_rva))
   const mode=read[3]>>6
@@ -117,6 +171,7 @@ export function pathCalculations(data,owner,preview){
     Array.isArray(preview.calculations)&&preview.calculations.length<=16)
   const {path:steps,witnesses}=data.result
   const {listing,edges}=previewSites(preview)
+  checkSegments(steps,owner,listing)
   const selected=witnesses.filter(w=>w.owner===owner)
   requireMatch(selected.length)
   for(const w of selected){
@@ -159,8 +214,8 @@ export function createScaleGroup(React,{t,number,status,button,tag}){
       show((inputs[1]===''?inputs.slice(0,1):inputs).map(value=>checkScale(value,factor)))
     }
     return h('form',tag('scale-form',{className:'dpa-scale-form',onSubmit:run,autoComplete:'off',noValidate:true}),
-      h('p',{id},t('Illustration only. Assume nearest, ties to even for both float32 operations, then truncate toward zero. The application was not run.',
-        'Пример расчёта без запуска программы. Обе операции float32 округляются к ближайшему, при равенстве к чётному, затем результат усекается к нулю.')),
+      h('p',{id},t('A and B are your examples for one formula. Both float32 operations round to nearest, ties to even. The last step truncates toward zero. The application was not run.',
+        'A и B — ваши примеры для одной формулы без запуска программы. Обе операции float32 округляются к ближайшему, при равенстве к чётному, затем результат усекается к нулю.')),
       h('div',{className:'dpa-scale-inputs'},
         ...inputs.map((value,i)=>h('label',{key:i},i?t('Compare with (optional)','Сравнить с числом (необязательно)'):t('Integer · int32','Целое · int32'),
           h('input',tag(i?'scale-second':'scale-first',{value,onChange:e=>edit(i,e.target.value),required:i===0,
