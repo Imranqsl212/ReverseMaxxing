@@ -31,10 +31,12 @@ class ReaderFlow(unittest.IsolatedAsyncioTestCase):
         rows = [{"address": hex(start+i), "mnemonic": name} for i,name in enumerate(
             ("CALL", "NOP", "CALL", "BL", "CALL", "CALL", "CALL"))]
         addresses = [worker.Address(start+i) for i in range(len(rows))]
-        def op(i, code="CALL", dead=False):
-            return Record(getMnemonic=lambda: code, isDead=lambda: dead,
+        block = Record(getIndex=lambda: 8, contains=lambda location: location in addresses)
+        def op(i, code="CALL", detached=False):
+            return Record(getMnemonic=lambda: code, isDead=lambda: detached,
                           getSeqnum=lambda: Record(getTime=lambda: 51, getTarget=lambda: addresses[i]),
-                          getParent=lambda: Record(getIndex=lambda: 8),
+                          getParent=lambda: None if detached else block,
+                          getBasicIter=lambda: object(), getNumInputs=lambda: 1,
                           getOutput=lambda: Record(getSize=lambda: 4))
         seen = []
         def query(location):
@@ -42,8 +44,8 @@ class ReaderFlow(unittest.IsolatedAsyncioTestCase):
             seen.append(i)
             if i == 6:
                 raise RuntimeError("Optional operation unavailable")
-            return {2:[op(2,"INDIRECT"),op(2)], 3:[op(3,"CALLIND")], 4:[op(4,dead=True)], 5:[op(2)]}[i]
-        high = Record(getPcodeOps=query)
+            return {2:[op(2,"INDIRECT"),op(2)], 3:[op(3,"CALLIND")], 4:[op(4,detached=True)], 5:[op(2)]}[i]
+        high = Record(getPcodeOps=query, getBasicBlocks=lambda: [None]*8 + [block])
         prefix = [dict(address=hex(start), opcode="CALL")] + [dict(address=hex(start+1), opcode="COPY")]*8191
         result = mod._later_calls(high, rows, addresses, prefix)
         self.assertEqual(len(prefix),8192)
@@ -53,6 +55,38 @@ class ReaderFlow(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["items"][0]["id"],hex(start+2)+":51")
         self.assertEqual(result["items"][0]["width"],32)
         self.assertTrue(result["partial"])
+
+    def test_deserialized_calls_belong_to_the_current_high_block_even_with_dead_flag(self):
+        mod, _ = self.reader(1)
+        # PcodeOpAST.isDead() stays true after insertEnd in Ghidra 12.1.4 and 12.2.
+        sites = [worker.Address(0x2100 + 4*i) for i in range(9)]
+        rows = [dict(address=hex(site), mnemonic="CALL") for site in sites]
+        members = []
+        block = Record(getIndex=lambda: 0, contains=lambda site: site != sites[6],
+                       getIterator=lambda: iter(members))
+        foreign = Record(getIndex=lambda: 0, contains=lambda site: True)
+        def call(i):
+            return Record(getMnemonic=lambda: "CALLIND" if i == 2 else "CALL", isDead=lambda: True,
+                          getParent=lambda: {3: None, 4: foreign}.get(i, block),
+                          getNumInputs=lambda: 0 if i == 5 else 1,
+                          getBasicIter=lambda: None if i == 7 else object(),
+                          getSeqnum=lambda: Record(getTarget=lambda: sites[i], getTime=lambda: 400+i),
+                          getOutput=lambda: None)
+        ops = [call(i) for i in range(len(sites))]
+        members.extend(ops[i] for i in (0, 1, 2, 5, 6, 8))
+        high = Record(getBasicBlocks=lambda: [block], getPcodeOps=lambda site: [ops[sites.index(site)]])
+        prefix = [dict(address=hex(sites[0]), opcode="CALL")] + [dict(address="0x2101", opcode="COPY")]*8191
+        result = mod._later_calls(high, rows, sites, prefix)
+        self.assertEqual((result["queried"], result["inspected"]), (8, 8))
+        self.assertEqual([(r["id"], r["opcode"], r["block"]) for r in result["items"]],
+                         [("0x2104:401", "CALL", "0"), ("0x2108:402", "CALLIND", "0"),
+                          ("0x2120:408", "CALL", "0")])
+        self.assertEqual(len(prefix), 8192)
+        self.assertTrue(result["partial"])
+        # A valid address-only sample need not be marked partial just because of isDead().
+        clean = mod._later_calls(high, rows[:3], sites[:3], prefix)
+        self.assertFalse(clean["partial"])
+        self.assertEqual(clean["items"], result["items"][:2])
 
     def test_expensive_call_site_is_clipped_and_never_scans_all_operations(self):
         mod, _ = self.reader(1)

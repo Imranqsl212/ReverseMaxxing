@@ -91,6 +91,7 @@ def _later_calls(high, listing, locations, prefix):
     """
     items = []
     audit = dict(items=items, queried=0, inspected=0, partial=False)
+    blocks = None
     existing = {op["address"] for op in prefix if op["opcode"] in ("CALL", "CALLIND")}
     for row, location in zip(listing, locations):
         at = row["address"]
@@ -109,15 +110,28 @@ def _later_calls(high, listing, locations, prefix):
                     break
                 audit["inspected"] += 1
                 mnemonic = str(op.getMnemonic())
-                if mnemonic not in ("CALL", "CALLIND") or op.isDead():
+                if mnemonic not in ("CALL", "CALLIND"):
                     continue
                 seq = op.getSeqnum()
                 if seq.getTarget() != location or address(location) != at:
                     audit["partial"] = True
                     break
+                # In 12.1.4 and 12.2 PcodeOpAST.isDead() stays true after
+                # decoding. insertEnd sets the parent and basic-list link,
+                # remove clears the parent. Require that exact block in this
+                # HighFunction. Membership makes no claim about reachability.
+                if blocks is None:
+                    blocks = high.getBasicBlocks()
+                parent = op.getParent()
+                block = int(parent.getIndex()) if parent is not None else -1
+                if (not 0 <= block < len(blocks) or blocks[block] != parent
+                        or op.getBasicIter() is None or not parent.contains(location)
+                        or op.getNumInputs() < 1):
+                    audit["partial"] = True
+                    break
                 output = op.getOutput()
                 selected.append(dict(address=at, opcode=mnemonic, id=f"{at}:{int(seq.getTime())}",
-                                     block=str(int(op.getParent().getIndex())),
+                                     block=str(block),
                                      width=int(output.getSize()) * 8 if output is not None else None))
             else:
                 if len(selected) + len(items) <= 256:
