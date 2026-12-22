@@ -186,6 +186,29 @@ function control(node,key){
   return rows[0]
 }
 
+test('Index signatures and body parameters retain their separate origins when they disagree',()=>{
+  for(const ru of [true,false]){
+    const render=overrides=>component(ru).render(page('functions',[{...item,...overrides}]))
+    const signature='undefined surface(void)'
+    const body=render({signature}),description=JSON.stringify(body)
+    assert.ok(description.includes(signature))
+    assert.ok(description.includes(ru?'Сигнатура в индексе':'Index signature'))
+    assert.ok(description.includes(ru?'По данным тела':'Body analysis'))
+    assert.match(description,ru?/Тип не установлен/:/Unresolved type/)
+    const warning=control(body,'conflict')
+    assert.match(warning.children.join(''),ru?/исходное объявление/i:/original declaration/i)
+    assert.equal(control(body,'uses')['data-key'],key)
+    assert.equal(matching(render({signature:'int surface( void )'}),p=>p['data-deep']==='declaration-conflict').length,1)
+    for(const patch of [{},{signature,parameters:[],parameter_count:0},
+        {signature,parameter_count:null},{signature:'int (*surface(int))(void)'},{signature:''}]){
+      const row=render(patch)
+      assert.equal(matching(row,p=>p['data-deep']==='declaration-conflict').length,0)
+    }
+    const absent=JSON.stringify(render({parameter_count:null,locals_count:null}))
+    assert.ok(absent.includes(ru?'Неизвестно':'Unknown'))
+  }
+})
+
 test('Type links preserve declarations and restore the exact operation site in either language',()=>{
   for(const ru of [true,false]){
     const ui=component(ru)

@@ -248,11 +248,20 @@ export function createDeclarations(React,{api,t,button,tag,number,size,status,us
         action('uses',value.type_key,value.type_name,t('Occurrences','Упоминания'),tag+'-uses'))
     }
     function signature(){
+      const count=value=>value==null?t('Unknown','Неизвестно'):number(value)
+      const conflict=row.parameter_count>0&&/^[^()]*\(\s*void\s*\)\s*$/.test(row.signature)
       return h(Fragment,null,
-        row.signature?h('code',{dir:'ltr'},row.signature):line(t('Signature unavailable','Нет сигнатуры')),
+        row.signature?h('div',{className:'dpa-signature'},
+          line(t('Index signature','Сигнатура в индексе')),h('code',{dir:'ltr'},row.signature),
+          /\bundefined\d*\b/.test(row.signature)&&line(t('Unresolved type','Тип не установлен'))):
+          line(t('Signature unavailable','Нет сигнатуры')),
+        conflict&&h('small',tag('declaration-conflict',{className:'dpa-warn'}),
+          t('The index shows (void), but the body analysis found parameters. The original declaration is unknown.',
+            'В индексе указано (void), но при анализе тела найдены параметры. Исходное объявление неизвестно.')),
         !!row.reasons.length&&h('small',{className:'dpa-warn'},row.reasons.map(label).join(' · ')),
-        h('details',null,h('summary',null,t('Parameters','Параметры'),' · ',number(row.parameter_count),
-          '   /   ',t('Locals','Локальные переменные'),' · ',number(row.locals_count)),
+        h('details',null,h('summary',null,t('Body analysis','По данным тела'),' · ',
+          t('Parameters','Параметры'),' · ',count(row.parameter_count),
+          '   /   ',t('Locals','Локальные переменные'),' · ',count(row.locals_count)),
           row.return?variable(row.return,-1):line(t('Return type unknown','Тип результата неизвестен')),
           ...row.parameters.map(variable)))
     }
