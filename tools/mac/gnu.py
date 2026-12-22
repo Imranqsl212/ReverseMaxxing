@@ -6,7 +6,7 @@ Keep OUTPUT/sources/GPL alongside this script for a local source handoff. It
 contains both source trees, headers, build.gradle, the component notice and
 all upstream GPL/licenses files. OUTPUT/commands.json records both builds.
 
-Run "install OUTPUT APP" before signing a new app. Only the two checked
+Run "install OUTPUT APP --sign" before signing a new app. Only the two checked
 executables are added. The 12.2 kit already includes their original notice
 and license texts in Contents/Resources/engines/ghidra/GPL. This tool checks
 those files before installation. Never add the build folder to the public
@@ -182,8 +182,10 @@ def build(archive, output):
     return {name: row.copy() for name, row in RAW.items()}
 
 
-def install(build, app):
+def install(build, app, *, sign=False):
     """Validate sources, notices and both native products before adding either file."""
+    if sign and sys.platform != "darwin":
+        raise ValueError("Local signing requires macOS")
     source, app = _dir(build), _dir(app)
     root = _dir(app / "Contents/Resources" / ENGINE)
     signature = app / "Contents/_CodeSignature"
@@ -211,10 +213,18 @@ def install(build, app):
     with tempfile.TemporaryDirectory(dir=parent, prefix=".gnu-") as temp:
         stage = Path(temp) / "os"
         for name, data in payload.items():
-            _put(stage / "mac_arm_64" / PurePosixPath(name).name, data, 0o755)
+            path = stage / "mac_arm_64" / PurePosixPath(name).name
+            _put(path, data, 0o755)
+            if sign:
+                for mode in (["--force", "--timestamp=none", "-s", "-"], ["--verify", "--strict"]):
+                    subprocess.run(["/usr/bin/codesign", *mode, path], check=True, timeout=60,
+                                   stdin=subprocess.DEVNULL)
+                signed = _read(path, executable=True)
+                if dict(kind="executable", size=len(signed), sha256=_sha(signed)) != SIGNED[name]:
+                    raise ValueError("Unexpected signed GNU helper. Check the signing tools and local SDK.")
         stage.chmod(0o755)
         (stage if target.name == "os" else stage / "mac_arm_64").rename(target)
-    return {name: row.copy() for name, row in RAW.items()}
+    return {name: row.copy() for name, row in (SIGNED if sign else RAW).items()}
 
 
 if __name__ == "__main__":
@@ -224,9 +234,11 @@ if __name__ == "__main__":
         cmd = commands.add_parser(operation)
         for field in fields:
             cmd.add_argument(field, type=Path)
+        if operation == "install":
+            cmd.add_argument("--sign", action="store_true", help="Check both local ad hoc signatures before installation")
     args = parser.parse_args()
     if args.operation == "build":
         build(args.archive, args.output)
     else:
-        install(args.build, args.app)
+        install(args.build, args.app, sign=args.sign)
     print("Verified both arm64 Ghidra 12.2 GNU demanglers")

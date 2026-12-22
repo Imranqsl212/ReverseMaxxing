@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import stat
+import subprocess
 import sys
 import tempfile
 from types import SimpleNamespace
@@ -17,6 +18,16 @@ with patch.object(sys, "path", [str(Path(__file__).resolve().parents[1] / "tools
 
 
 class Inventory(unittest.TestCase):
+    @unittest.skipIf(sys.platform == "win32", "The local Mac builder uses Bash")
+    def test_mac_builder_selects_only_the_modern_offline_kit(self):
+        script = Path(__file__).resolve().parents[1] / "port/rebuild.sh"
+        help_text = subprocess.check_output(["bash", script, "--help"], text=True)
+        self.assertIn("--gnu-demanglers", help_text)
+        probe = subprocess.run(["bash", script, "--gnu-demanglers"],
+                               capture_output=True, text=True, timeout=5)
+        self.assertEqual(probe.returncode, 2)
+        self.assertIn("requires --engine-122", probe.stderr)
+
     def test_host_required_before_accessing_inputs(self):
         with patch.object(gnu.sys, "platform", "win32"), self.assertRaisesRegex(ValueError, "macOS"):
             gnu.build("unused", "unused")
@@ -118,6 +129,42 @@ class Offline(unittest.TestCase):
             gnu.build(self.zip, self.build)
         self.compiler.assert_not_called()
         self.assertFalse(self.build.exists())
+
+    def test_both_signatures_checked_before_publishing_the_pair(self):
+        gnu.build(self.zip, self.build)
+        stages = []
+        def sign(argv, *, check, timeout, stdin):
+            self.assertTrue(check)
+            self.assertEqual(argv[0], "/usr/bin/codesign")
+            self.assertEqual(stdin, gnu.subprocess.DEVNULL)
+            path = Path(argv[-1])
+            self.assertFalse(self.dest.exists())
+            self.assertIn(path.name, {Path(k).name for k in gnu.HELPERS})
+            self.assertIn(self.engine, path.parents)
+            if "--verify" in argv:
+                self.assertIn("--strict", argv)
+                self.assertTrue(path.read_bytes().endswith(b"-signed"))
+                stages.append("verified")
+            else:
+                self.assertIn("--timestamp=none", argv)
+                self.assertEqual(argv[-2], "-")
+                path.write_bytes(path.read_bytes() + b"-signed")
+                stages.append("signed")
+        self.compiler.side_effect = sign
+        expected = {k: dict(kind="executable", size=len(v)+7, sha256=gnu._sha(v+b"-signed"))
+                    for k,v in self.executables.items()}
+        with patch.object(gnu, "SIGNED", expected):
+            self.assertEqual(gnu.install(self.build, self.app, sign=True), expected)
+        self.assertEqual(stages, ["signed","verified"]*2)
+        self.assertEqual(len(list((self.dest / "mac_arm_64").iterdir())), 2)
+
+    def test_unexpected_signed_product_is_never_installed(self):
+        gnu.build(self.zip, self.build)
+        self.compiler.side_effect = lambda *a, **kw: None
+        with self.assertRaisesRegex(ValueError, "signed"):
+            gnu.install(self.build, self.app, sign=True)
+        self.assertFalse(self.dest.exists())
+        self.assertEqual(gnu._output(self.build), self.executables)
 
     def test_already_created_empty_target_and_copy_of_manifest(self):
         built = gnu.build(self.zip, self.build)
