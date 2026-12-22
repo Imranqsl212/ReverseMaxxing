@@ -295,14 +295,18 @@ class _View:
 
 
 def body_observations(body, *, architecture=None, enabled=False):
-    """Read one original body. Indexed reads require a known native architecture."""
+    """Read one original body. Machine read evidence requires a known architecture."""
     def build():
         view = _View(body)
+        native = architecture in _LOADS and body.get("architecture", architecture) == architecture
         for index in view.flow.parameters:
             yield view.mask(index)
-            if architecture in _LOADS and body.get("architecture", architecture) == architecture:
+            if native:
                 yield view.lane(index, architecture)
         yield view.terminal()
+        if native and any(view.fields.values()):
+            from .deep_facts_reads import read_conversions
+            yield from read_conversions(view, architecture)
     return _result(enabled, build)
 
 
@@ -352,5 +356,8 @@ def call_observations(caller, callee, site, *, enabled=False):
                           size_bytes=f["size"], access=f["kind"]) for f in fields]
             yield dict(kind="forwarded-address", caller_parameter=index, callee_parameter=slot, bits=64,
                        call=left.flow.location(call), target=callee["address"], via=via, sites=sites)
+        if any(arg["bits"] == 64 and "source" in arg for arg in args):
+            from .deep_facts_windows import forwarded_subranges
+            yield from forwarded_subranges(left, right, call)
         _require(not left.flow.reasons)
     return _result(enabled, build)

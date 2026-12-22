@@ -169,8 +169,10 @@ port/independent/service/deep_facts_flow.py
 port/independent/service/deep_facts_layout.py
 port/independent/service/deep_facts_observations.py
 port/independent/service/deep_facts_pcode.py
+port/independent/service/deep_facts_reads.py
 port/independent/service/deep_facts_results.py
 port/independent/service/deep_facts_trace.py
+port/independent/service/deep_facts_windows.py
 port/independent/service/deep_fragments.py
 port/independent/service/deep_graph.py
 port/independent/service/deep_groups.py
@@ -340,6 +342,7 @@ tests/test_deep_facts.py
 tests/test_deep_facts_observations.py
 tests/test_deep_facts_paths.py
 tests/test_deep_facts_pcode.py
+tests/test_deep_facts_reads.py
 tests/test_deep_facts_results.py
 tests/test_deep_flow.py
 tests/test_deep_fragments.py
