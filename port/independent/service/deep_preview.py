@@ -14,7 +14,7 @@ import os
 import stat
 import threading
 
-from . import deep_addresses, deep_calculations, deep_catalog as catalog, deep_switches
+from . import deep_addresses, deep_calculations, deep_catalog as catalog, deep_registrations, deep_switches
 from .deep_engine_symbols import _File, _Invalid
 from .deep_index import hexadecimal
 
@@ -117,6 +117,11 @@ def _window(path, module, address, base, ceiling, stopped, verified=None, import
             imports.read(file, base)
         if label is not None and hashed.hexdigest() == module["sha256"]:
             label.bind(file)
+            try:
+                label.tables = deep_registrations.collect(file, prefix, address, base, label)
+            except _Invalid:
+                # Unsupported indirect layouts must not suppress direct evidence.
+                label.tables.clear()
         if literals is not None and hashed.hexdigest() == module["sha256"]:
             literals.update(deep_calculations.constants(file, prefix, address))
         if tables is not None and hashed.hexdigest() == module["sha256"]:

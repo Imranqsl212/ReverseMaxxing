@@ -107,3 +107,22 @@ test('A same-image callback argument stays separate from an imported provider',(
   preview.edges.push(preview.edges[0])
   assert.equal(referenceGroups(preview).rejected,1)
 })
+
+test('A table integer can preselect a comparison only within the matching handler and module',()=>{
+  const tag=(name,props)=>({name,...props})
+  const h=(type,props,...children)=>typeof type==='function'?type(props):({type,props,children})
+  const controls=createSwitches({createElement:h,useState:init=>[init,()=>{}]},
+    {t:en=>en,tag,number:String,button:(name,go,props)=>h('button',props,name)})
+  const x=image()
+  const request={module:x.preview.module,rva:x.preview.rva,digest:x.preview.digest,count:7,value:4}
+  for(const [delta,want] of [[{},'4'],[{value:6},'6'],[{module:'2'.repeat(64)},'0'],[{rva:'0x1020'},'0'],
+       [{digest:'b'.repeat(64)},'0'],[{count:8},'0'],[{value:-1},'0'],[{value:7},'0'],[{value:'4'},'0']]){
+    let selection
+    const walk=node=>{
+      if(node?.props?.name==='choice-value')selection=node.props.value
+      if(node?.children)node.children.forEach(walk)
+    }
+    controls({...x,proposal:{...request,...delta},jump:()=>{}}).forEach(walk)
+    assert.equal(selection,want,JSON.stringify(delta))
+  }
+})

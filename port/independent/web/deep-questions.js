@@ -5,11 +5,11 @@ import {targetOf,sameTarget,queryURL,canonicalRva,post,symbolNames,siteAddress,l
 
 const kinds=['path','return','rounding','field']
 const titles={
-  path:['Call path','Путь вызовов'],return:['Result','Результат'],
+  path:['Static path','Статический путь'],return:['Result','Результат'],
   rounding:['Rounding','Округление'],field:['Fields','Поля'],api:['API calls','Вызовы API']
 }
 const prompts={
-  path:['Which calls connect two functions?','Какие вызовы связывают две функции?'],
+  path:['Which static links connect two functions?','Какие статические связи соединяют две функции?'],
   return:['What contributes to the return value?','От чего зависит возвращаемое значение?'],
   rounding:['Where does the computation lose precision?','На каком шаге теряется точность?'],
   field:['Where is the field read or written?','Где читают или изменяют поле?']
@@ -37,11 +37,11 @@ const russian={
   no_match:'В доступном индексе пока нет подходящей функции.',
   several:'Найдено несколько подходящих мест. Выберите функцию, которую хотите проверить.',
   pending:'Здесь ещё нет доступного для проверки тела функции.',
-  same:'Выбрано одно и то же место. Наличие вызова этим не подтверждается.',
-  no_path:'По статическим ссылкам установить путь вызовов не удалось.',
-  chain:'Между выбранными функциями есть цепочка записанных вызовов.',
-  cross:'По записанным вызовам можно перейти в другой модуль.',
-  local:'Видно локальное обращение. Переход в другой модуль пока не установлен.',
+  same:'Выбрано одно и то же место. Связь этим не подтверждается.',
+  no_path:'Установить статический путь не удалось.',
+  chain:'Между выбранными функциями есть цепочка статических связей.',
+  cross:'Статические связи ведут в другой модуль.',
+  local:'Видна локальная ссылка. Переход в другой модуль пока не установлен.',
   returns:'Эти операнды участвуют в формировании возвращаемого значения.',
   rounds:'В этих операциях возможны округление или потеря части данных.',
   access:'Эти операции обращаются к памяти по адресу, зависящему от параметра.',
@@ -58,7 +58,7 @@ const russian={
   choose:'Одно имя или адрес могут встречаться в нескольких модулях.',
   partial_index:'Анализ или связывание ещё не завершены. Позже могут появиться новые данные.',
   missing_body:'Откройте функцию для внеочередного анализа. Для части функций пригодного представления нет.',
-  external:'Косвенные вызовы, недостающие модули или несколько поставщиков могут оставить разрывы.',
+  external:'Косвенные ссылки, недостающие модули или несколько поставщиков могут оставить разрывы.',
   unchosen:'Показан первый доступный статический путь. Возможны другие варианты.',
   bounds:'Достигнут предел поиска. Показана доступная часть.',
   boundaries:'Прослеживание прерывается на вызове или зависит от памяти, косвенных эффектов или объединения ветвей.',
@@ -71,8 +71,8 @@ const russian={
   operation:'Явный операнд связывает эту операцию с результатом.',
   result:'В этом месте функция возвращает явное значение.',
   round:'Сверьте локальное преобразование, деление или сдвиг с его операндами.',
-  call:'У вызова есть цель в индексе.',
-  callee:'В этой позиции найдена цель вызова.'
+  call:'У ссылки есть цель в индексе.',
+  callee:'В этой позиции найдена цель ссылки.'
 }
 export const questionText=(key,text)=>Object.hasOwn(russian,key)?russian[key]:text
 
@@ -260,8 +260,10 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
         kind==='path'&&button(t('Set destination','Назначить целью'),()=>pick(row,'goal'),tag('question-goal',{'data-module':row.module,'data-rva':row.rva}))))
   }
 
-  function Site({step,visit}){
+  function Site({step,visit,pathStep}){
     const row=step.ref
+    const heading=pathStep&&step.role==='call'?t('Reference','Ссылка'):
+      pathStep&&step.role==='callee'?t('Destination','Цель'):role(step.role)
     const details=[
       Number.isInteger(step.parameter)&&step.parameter>=0&&t('Parameter ','Параметр ')+number(step.parameter+1),
       step.effect&&factLabel(step.effect),
@@ -274,7 +276,7 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
       step.distance!=null&&t('Shift ','Сдвиг ')+number(step.distance)+t(' bit',' бит')
     ].filter(Boolean)
     return h('li',tag('question-step',{'data-role':step.role,'data-status':step.status,'data-address':step.address}),
-      h('div',{className:'dpa-evidence-role'},h('strong',null,role(step.role)),step.status&&status(step.status)),
+      h('div',{className:'dpa-evidence-role'},h('strong',null,heading),step.status&&status(step.status)),
       h('div',null,
         h('p',null,step.opcode&&h('code',null,step.opcode),' ',prose(step.reason_key,step.reason)),
         !!details.length&&h('p',null,details.join(' · ')),
@@ -314,7 +316,7 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
         ...data.links.map((edge,i)=>h(Edge,{key:i,edge,visit,full:true,compact:true,path}))),
       !!data.steps.length&&h('div',null,
         h('h4',null,t('Evidence by operation','Операции и их источники')),
-        h('ol',{className:'dpa-steps'},...data.steps.map((step,i)=>h(Site,{key:i,step,visit})))),
+        h('ol',{className:'dpa-steps'},...data.steps.map((step,i)=>h(Site,{key:i,step,visit,pathStep:request.kind==='path'})))),
       ...[['anchors',t('Matching functions','Подходящие функции')],['alternatives',t('Alternatives','Другие варианты')]]
         .map(([group,text])=>!!data[group].length&&h('div',{key:group,className:'dpa-anchors'},
           h('h4',null,text,' · ',number(data[group].length)),

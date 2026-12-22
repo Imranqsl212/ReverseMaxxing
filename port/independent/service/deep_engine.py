@@ -81,6 +81,28 @@ def _elapsed(start):
     return round((time.monotonic() - start) * 1000, 3)
 
 
+def _instruction_flow(instruction, flow):
+    """Keep the listing and processor flow separate from Ghidra's effective call.
+
+    For example, a branch at the end of a function can have a CALL_RETURN
+    override. Missing prototype data must neither drop the link nor invent an
+    instruction from a symbol, reference or high-level CALL operation.
+    """
+    mnemonic = override = default = None
+    with contextlib.suppress(Exception):
+        name = str(instruction.getMnemonicString() or "")
+        if name.strip() and name.isprintable() and len(name) <= 96:
+            mnemonic = name
+    with contextlib.suppress(Exception):
+        override = str(instruction.getFlowOverride().name())
+    with contextlib.suppress(Exception):
+        # getFlowType() already returns the prototype flow when no override is set.
+        original = flow if override == "NONE" else instruction.getPrototype().getFlowType(
+            instruction.getInstructionContext())
+        default = "jump" if original.isJump() else "call" if original.isCall() else "other"
+    return dict(instruction_mnemonic=mnemonic, flow_override=override, default_flow=default)
+
+
 class DeepReader(Document):
     def __init__(self):
         super().__init__()
@@ -294,7 +316,7 @@ class DeepReader(Document):
         row = {
             "source": source, "site": self._rva(site), "target": None,
             "kind": "indirect" if computed else "unknown",
-            "origin": "Ghidra thunk" if thunk else "Ghidra call instruction",
+            "origin": "Ghidra thunk" if thunk else "Ghidra call flow",
             "symbol": "", "library": "", "ordinal": None, "version": "",
             "computed": computed, "via_thunk": source if thunk else None,
         }
@@ -355,9 +377,11 @@ class DeepReader(Document):
             found[key] = row
         # An unresolved call remains visible. A computed target is a
         # candidate even when the engine has exactly one reference for it.
-        if not found:
-            return [self._edge(entry, site, computed=computed)]
-        return [found[key] for key in sorted(found)]
+        rows = [found[key] for key in sorted(found)] or [self._edge(entry, site, computed=computed)]
+        observed = _instruction_flow(instruction, flow)
+        for row in rows:
+            row.update(observed)
+        return rows
 
     def _edge_page(self, cursor, limit, start):
         first, resume, skip = self._resume("edges", cursor)

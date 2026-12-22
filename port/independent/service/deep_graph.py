@@ -29,7 +29,7 @@ def _resolve(db, pid, row):
     if rva:
         return {"status": "possible", "reason": "Only a candidate destination was observed.",
                 "candidates": [{"mid": source, "rva": rva, "symbol": row["symbol"], "origin": raw["origin"]}]}
-    return {"status": "unresolved", "reason": "No identified destination for this call.", "candidates": []}
+    return {"status": "unresolved", "reason": "No identified destination for this reference.", "candidates": []}
 
 
 def link_page(store, pid, cursor, limit=128):
@@ -62,18 +62,50 @@ def link_page(store, pid, cursor, limit=128):
         return True
 
 
+def _origin(item):
+    if item.get("origin") == "Ghidra call instruction":
+        item.update(recorded_origin=item["origin"], origin="Ghidra call flow")
+
+
+def _transfer(raw):
+    """Project saved provenance without modifying the stored observation.
+
+    Kind describes how a destination was identified. A direct destination
+    does not say which instruction led to it. Old rows only recorded the
+    effective flow, even when the original label claimed an instruction.
+    """
+    origin = raw.get("origin")
+    raw["transfer"] = "flow"
+    mnemonic = raw.get("instruction_mnemonic")
+    if not isinstance(mnemonic, str) or not 0 < len(mnemonic) <= 96 or not mnemonic.isprintable() or not mnemonic.strip():
+        raw["instruction_mnemonic"] = None
+    raw.setdefault("flow_override", None)
+    raw.setdefault("default_flow", None)
+    _origin(raw)
+    if origin == "Ghidra thunk":
+        raw["transfer"] = "thunk"
+    elif origin in ("Ghidra call flow", "Ghidra computed call candidate") and raw["instruction_mnemonic"]:
+        if raw["default_flow"] == "jump" and raw["flow_override"] in ("CALL", "CALL_RETURN"):
+            raw["transfer"] = "jump"
+        elif raw["default_flow"] == "call" and raw["flow_override"] == "NONE":
+            raw["transfer"] = "call"
+
+
 def _edge(db, pid, row):
     mid = row["mid"]
     source = reference(db, pid, mid, row["source"])
     raw = json.loads(row["raw"])
+    _transfer(raw)
     if row["target"] is not None:
         target = reference(db, pid, mid, row["target"])
         status = "linked" if target else "unresolved"
-        reason = "Direct call in this module." if target else "Destination not indexed."
+        reason = "Static link in this module." if target else "Destination not indexed."
         info = {}
     elif row["binding"] is not None:
         info = json.loads(row["binding"])
         status, reason = info["status"], info["reason"]
+        if reason == "No identified destination for this call.":
+            reason = "No identified destination for this reference."
         target = reference(db, pid, row["target_mid"], row["target_rva"]) if row["target_mid"] else None
         if status == "linked" and not target:
             status, reason = "unresolved", "Unavailable destination."
@@ -81,6 +113,7 @@ def _edge(db, pid, row):
         target, status, reason, info = None, "unresolved", "Project binding is pending.", {}
     candidates = []
     for candidate in info.get("candidates", [])[:16]:
+        _origin(candidate)
         ref = reference(db, pid, candidate["mid"], candidate["rva"]) if candidate.get("rva") else None
         if ref is None:
             ref = {"module": candidate["mid"], "rva": None, "name": candidate.get("symbol"),
@@ -146,8 +179,8 @@ def compare_call(db, pid, edge):
     base = json.loads(image["metadata"])["imagebase"]
     site = hex(int(base, 16) + int(row["site"], 16))
     result = {"comparison": compare(refine(left), refine(right), site), "site": site}
-    # A single direct instruction in the same image is necessary for an
-    # argument observation. A library binding cannot establish its values.
+    # Argument observations require one local edge and independent high
+    # P-code evidence. They do not identify a machine instruction.
     if (src["module"] == dst["module"] and row.get("kind") == "direct" and not row.get("computed")
             and not db.execute("""SELECT 1 FROM edges WHERE mid=? AND source=? AND site=?
                                  AND eid!=? LIMIT 1""", (src["module"], src["rva"], row["site"], edge)).fetchone()):
@@ -158,7 +191,7 @@ def compare_call(db, pid, edge):
 
 
 def route(db, pid, module, rva, to_module=None, to_rva=None, *, breadth=2048, depth=20, seconds=1.2):
-    """Breadth-first search through established static calls only.
+    """Breadth-first search through established static links only.
 
     Results describe an observed path in a particular build, not a runtime trace.
     Record the nearest unresolved transitions even when a path exists.
@@ -220,7 +253,7 @@ def route(db, pid, module, rva, to_module=None, to_rva=None, *, breadth=2048, de
     pr = project(db, pid)
     incomplete = limited or not pr["linked"]
     if (goal and found) or (steps and not goal):
-        status, reason = "linked", "Static call path in the selected build. Execution was not observed."
+        status, reason = "linked", "Static path in the selected build. Execution was not observed."
     elif incomplete:
         status, reason = "partial", "The search or index is incomplete. A path may still exist."
     else:

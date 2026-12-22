@@ -37,6 +37,39 @@ export function previewSites(preview){
   return {listing,edges}
 }
 
+// A table label is not addressed by a direct LEA. Verify the base, count,
+// row arithmetic and handler against the original listing before grouping.
+function checkedRecord(preview,reply,ref,listing,counts){
+  const data=ref.record
+  const bounded=(n,lo,hi)=>Number.isSafeInteger(n)&&n>=lo&&n<=hi
+  const location=x=>hex(x)&&!x.startsWith('-')
+  const lea=(site,code,target)=>{
+    const row=listing.get(site)
+    if(row?.mnemonic!=='lea'||typeof row.bytes!=='string'||!row.bytes.startsWith(code)||
+        !/^[a-f0-9]{2}( [a-f0-9]{2}){6}$/.test(row.bytes))return false
+    const delta=BigInt('0x'+row.bytes.split(' ').slice(3).reverse().join(''))
+    return BigInt(site)+7n+BigInt.asIntN(32,delta)===BigInt(target)
+  }
+  if(!data||!bounded(data.count,3,32)||!bounded(data.position,0,data.count-1)||
+      !bounded(data.stride,16,256)||data.stride%8||!bounded(data.offset,8,data.stride-4)||data.offset%4||
+      !Array.isArray(data.values)||data.values.length!==data.count||
+      !data.values.every(n=>bounded(n,0,data.count-1))||new Set(data.values).size!==data.count||
+      data.values[data.position]!==data.value||ref.via?.kind!=='direct'||ref.via.slot!==3||
+      ref.register!=='rdx'||ref.origin!=='ELF RELRO · R_X86_64_RELATIVE'||
+      ![data.target,data.file_offset,data.relocation_offset,data.slot,data.count_site,data.callback_site,
+        data.callback,ref.rva,ref.site,ref.via.site].every(location)||
+      data.file_offset!==ref.file_offset||BigInt(data.slot)!==BigInt(ref.rva)+BigInt(data.position*data.stride)||
+      BigInt(data.count_site)>=BigInt(ref.site)||BigInt(data.callback_site)>=BigInt(ref.via.site))return false
+  const count=listing.get(data.count_site)
+  if(count?.mnemonic!=='mov'||count.bytes!=='b9 '+data.count.toString(16).padStart(2,'0')+' 00 00 00'||
+      !lea(ref.site,'48 8d 15 ',ref.rva)||!lea(data.callback_site,'4c 8d 05 ',data.callback))return false
+  const handler=row=>row?.kind==='code-address'&&row.register==='r8'&&row.rva===data.callback&&
+    row.site===data.callback_site&&row.via?.slot===5&&row.via.kind==='direct'&&
+    row.via.site===ref.via.site&&row.via.target===ref.via.target&&row.via.symbol===ref.via.symbol&&
+    row.address===listing.get(row.site)?.address&&row.bytes===listing.get(row.site)?.bytes
+  return counts.get(data.callback_site)===1&&preview.references.some(handler)&&reply.references.some(handler)
+}
+
 // Bind every displayed transfer to its exact recorded instruction and, where
 // present, the matching import in the same partial listing. Data pointers
 // never become code links. A label is returned only for an explicit check.
@@ -77,9 +110,11 @@ export function referenceGroups(preview,reply=preview,label=null){
     const at=listing.get(ref?.site)
     const register=typeof ref?.register==='string'?ref.register.toLowerCase():''
     const via=ref?.via
-    const checked=ref?.kind==='checked-label'
+    const table=ref?.kind==='table-label'
+    const checked=ref?.kind==='checked-label'||table
     if(!at||at.address!==ref.address||at.bytes!==ref.bytes||counts.get(ref.site)!==1||!hex(ref.rva)||ref.rva.startsWith('-')||
         !register||!ref.origin||typeof ref.origin!=='string'||
+        (table?!checkedRecord(preview,reply,ref,listing,counts):ref.record!=null)||
         (checked?(label===null||ref.label!==label):ref.kind!=='code-address'||
           !preview.references.some(row=>row?.kind===ref.kind&&row.site===ref.site&&row.rva===ref.rva&&row.register===ref.register))||
         (via!=null&&(!Number.isSafeInteger(via.slot)||slots[via.slot-1]!==register||
@@ -95,6 +130,7 @@ export function referenceGroups(preview,reply=preview,label=null){
     if(checked){matches++;group.matched=true}
     group.items.push({id,site:ref.site,address:at.address,bytes:at.bytes,text:at.text,rva:ref.rva,
       register,via,origin:ref.origin,checked,label:checked?label:null,
+      module:preview.module,digest:preview.digest,record:table?ref.record:null,
       fileOffset:checked&&hex(ref.file_offset)?ref.file_offset:null})
   }
   const groups=[...grouped.values()].sort((a,b)=>Number(b.matched)-Number(a.matched))
@@ -118,21 +154,37 @@ export function createReferences(React,{api,t,number,tag,button,status}){
   function Item({item,jump,follow}){
     const {site,register,via,rva,checked}=item
     const address='RVA '+rva
-    return h('li',tag('reference-item',{className:'dpa-reference','data-kind':checked?'checked-label':'code-address',
+    const field=item.record
+    return h('li',tag('reference-item',{className:'dpa-reference','data-kind':field?'table-label':checked?'checked-label':'code-address',
       'data-site':site,'data-rva':rva,'data-register':register,'data-via':via?.site,'data-slot':via?.slot}),
       h('div',{className:'dpa-reference-line'},
         h('span',null,via&&t('Argument ','Аргумент '),via&&number(via.slot),via&&' · ',h('code',null,register)),
-        checked?h('span',null,h('code',{dir:'auto'},item.label),' · ',t('Data','Данные'),' ',address):
+        checked?h('span',null,h('code',{dir:'auto'},item.label),' · ',field?t('Table','Таблица'):t('Data','Данные'),' ',address):
           button(t('Open code','Открыть код')+' · '+address,()=>follow(rva,site),
             tag('reference-target',{className:'dpa-link','data-rva':rva,
               'aria-label':[t('Open code','Открыть код'),address,register,via?.symbol].filter(Boolean).join(' · ')})),
         button(t('Instruction','Инструкция')+' · RVA '+site,()=>jump(site,true),
           tag('reference-site',{className:'dpa-link','data-site':site}))),
+      field&&h('div',tag('reference-field',{'data-value':field.value,'data-position':field.position}),
+        h('p',null,t('Row','Строка'),' ',number(field.position+1),' / ',number(field.count),
+          ' · ',t('32-bit value','32-битное значение'),' ',h('strong',null,number(field.value)),
+          ' · ',t('Field offset','Смещение поля'),' +',number(field.offset)),
+        h('p',null,t('Possible record layout. A matching number in the handler does not prove it received this field.',
+          'Возможная структура записи. Совпадение числа в обработчике не подтверждает передачу поля.')),
+        button(t('Check in handler','Сверить в обработчике')+' · '+number(field.value),
+          ()=>follow(field.callback,site,{module:item.module,digest:item.digest,rva:field.callback,
+            count:field.count,value:field.value}),
+          tag('reference-compare',{className:'dpa-link','data-rva':field.callback})),
+        button(t('Count','Число записей')+' · '+field.count_site,()=>jump(field.count_site,true),
+          tag('reference-count',{className:'dpa-link'}))),
       h('details',null,
-        h('summary',null,checked?
+        h('summary',null,field?t('Relocated string pointer','Указатель на строку с релокацией'):checked?
           t('Exact read-only string','Точная строка из области только для чтения'):
           t('Code address','Адрес кода'),' · ',item.origin),
         h('p',null,h('code',null,item.address,'   ',item.bytes,'   ',item.text)),
+        field&&h('p',null,t('Row stride','Шаг записей'),' ',number(field.stride),' · ',
+           t('Slot','Ячейка'),' ',field.slot,' → ',field.target,' · ',t('Relocation offset','Смещение релокации'),' ',
+           field.relocation_offset,' · ',h('code',null,field.values.join(', '))),
         item.fileOffset&&h('p',null,t('File offset','Смещение в файле'),' · ',h('code',null,item.fileOffset))))
   }
 

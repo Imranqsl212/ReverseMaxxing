@@ -180,6 +180,7 @@ port/independent/service/deep_preview.py
 port/independent/service/deep_quality.py
 port/independent/service/deep_questions.py
 port/independent/service/deep_ranges.py
+port/independent/service/deep_registrations.py
 port/independent/service/deep_report_roles.py
 port/independent/service/deep_reports.py
 port/independent/service/deep_runner.py
@@ -338,6 +339,7 @@ tests/test_deep_facts_observations.py
 tests/test_deep_facts_paths.py
 tests/test_deep_facts_pcode.py
 tests/test_deep_facts_results.py
+tests/test_deep_flow.py
 tests/test_deep_fragments.py
 tests/test_deep_graph.py
 tests/test_deep_groups.py
@@ -348,6 +350,7 @@ tests/test_deep_preview.py
 tests/test_deep_questions.py
 tests/test_deep_range_imports.py
 tests/test_deep_ranges.py
+tests/test_deep_registrations.py
 tests/test_deep_report_roles.py
 tests/test_deep_store.py
 tests/test_deep_switches.py
@@ -386,6 +389,7 @@ tools/check-lessons.mjs
 tools/claims.test.mjs
 tools/compare-function.test.mjs
 tools/deep-fragment.test.mjs
+tools/deep-registrations.test.mjs
 tools/deep-switches.test.mjs
 tools/deep-web.test.mjs
 tools/demo-ui.cjs

@@ -42,6 +42,7 @@ class Label:
         self.needle = query.encode() + b"\0"
         self.offsets = []
         self.positions = {}
+        self.tables = {}
         self.tail = b""
         self.clipped = False
 
@@ -158,3 +159,6 @@ def observe(db, result, cid, label, stopped):
         references.append(dict(info, site=row["rva"], address=row["address"], bytes=row["bytes"], rva=rva,
                                register=register, via=via,
                                origin="x86-64 RIP-relative LEA"))
+    if label and label.tables:
+        from . import deep_registrations
+        deep_registrations.observe(result, label, local)

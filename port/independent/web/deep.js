@@ -34,7 +34,7 @@ const states={
   indexed:['Indexed','В индексе'],unavailable:['Unavailable','Недоступно'],
   missing:['Unmatched starts','Без точного совпадения'],
   imports:['Imports','Импорт'],dependencies:['Dependencies','Зависимости'],
-  open:['Opening modules','Открытие модулей'],edges:['Calls','Вызовы'],
+  open:['Opening modules','Открытие модулей'],edges:['Links','Связи'],
   link:['Linking modules','Связывание модулей'],finish:['Finishing','Завершение'],
   stored:['Stored','Сохранено'],unsupported:['Unsupported','Не поддерживается'],
   committed:['Committed','Записано'],blocked:['Blocked','Заблокировано'],failed:['Failed','Ошибка'],
@@ -72,13 +72,19 @@ const previewMessages={
   'Project relationships are still pending.':'Связи проекта ещё не установлены.',
   'Studio closed during analysis.':'Во время анализа Studio закрылась.',
   'Only the file prefix was inspected.':'Проверено только начало файла.',
-  'Ghidra call instruction':'Инструкция вызова · Ghidra',
+  'Ghidra call instruction':'Ghidra · прежняя модель вызова',
+  'Ghidra call flow':'Ghidra · модель вызова',
   'Ghidra thunk':'Переходник · Ghidra',
-  'Ghidra computed call candidate':'Возможная цель вычисляемого вызова · Ghidra',
+  'Ghidra computed call candidate':'Возможная вычисляемая цель · Ghidra',
+  'A computed reference does not determine a unique target.':'Вычисляемая ссылка не определяет цель однозначно.',
   'A computed reference does not determine a unique call.':'Вычисляемая ссылка не определяет цель вызова однозначно.',
   'The provider symbol has no indexed function at that offset.':'По смещению символа в библиотеке нет известной функции.',
   'Only a candidate destination was observed.':'Обнаружена только возможная цель.',
   'No identified destination for this call.':'Цель этого вызова не установлена.',
+  'No identified destination for this reference.':'Цель ссылки не установлена.',
+  'Static link in this module.':'Статическая связь в этом модуле.',
+  'Static path in the selected build. Execution was not observed.':
+    'Статический путь в выбранной сборке. Выполнение не наблюдалось.',
   'Direct call in this module.':'Прямой вызов в этом модуле.',
   'Destination not indexed.':'Цель отсутствует в индексе.',
   'Unavailable destination.':'Цель недоступна.',
@@ -249,6 +255,8 @@ export function createDeep(React,{api,download,notify,uiText:t}){
   const button=(name,onClick,attrs)=>h('button',{type:'button',onClick,...attrs},name)
   const tag=(key,props)=>({'data-deep':key,...props})
   const label=state=>Object.hasOwn(states,state)?t(...states[state]):String(state||'—')
+  const linkKind=kind=>kind==='direct'?t('Direct link','Прямая связь'):kind==='indirect'?
+    t('Indirect link','Косвенная связь'):label(kind)
   const previewText=text=>t(text,russianDiagnostic(text))
   const number=n=>Number.isFinite(n)?n.toLocaleString(t('en-GB','ru-RU')):'—'
   const exact=bytes=>number(bytes)+t(' B',' Б')
@@ -594,7 +602,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
       h('p',{className:'dpa-dim'},t('An unexplained range can hold data, alignment or code outside a detected function.',
         'В таком участке могут находиться данные, выравнивание или код за пределами найденной функции.')),
       h(Activity,{data,scope}),
-      h('h3',null,t('Follow a call across modules','Как проследить вызов между модулями')),
+      h('h3',null,t('Follow a link across modules','Как проследить связь между модулями')),
       h('p',null,t('Find a function by name, signature or address. Open it to raise its priority, then use Trace to choose the destination. Unresolved links keep their candidates.',
         'Найдите функцию по имени, сигнатуре или адресу. Откройте её для внеочередного разбора и выберите цель в разделе «Маршрут». При неоднозначной связи сохраняются доступные варианты.')),
       h(Verification,{id:data.id}))
@@ -815,7 +823,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
             tag('range-next',{disabled:!data.next})))))
   }
 
-  function CandidatePreview({module,candidate,path,format,architecture,unwind=false,extend,locate,follow,visit,range,change,working,site,projectStatus}){
+  function CandidatePreview({module,candidate,path,format,architecture,unwind=false,extend,locate,follow,visit,range,change,working,site,projectStatus,proposal}){
     const declared=format==='ELF'&&candidate.origins?.includes('ELF .eh_frame_hdr')
     const extended=!!declared&&unwind
     return h('div',{className:'dpa-preview-region'},
@@ -826,7 +834,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
           tag('range-open',{'aria-expanded':!!range}))),
       range&&h(RangeCalls,{module,candidate,path,view:range,change,locate,working}),
       h(CandidateBody,{key:[path,module,candidate.rva,extended,site].join(':'),module,candidate,path,format,architecture,
-        unwind:extended,locate,follow,visit,site,projectStatus}))
+        unwind:extended,locate,follow,visit,site,projectStatus,proposal}))
   }
 
   function ImportEvidence({info,visit,locate}){
@@ -881,7 +889,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         t('Import details do not match this destination.','Сведения об импорте не соответствуют этому адресу.')))
   }
 
-  function CandidateListing({preview,path,format,architecture,locate,follow,visit,site,projectStatus}){
+  function CandidateListing({preview,path,format,architecture,locate,follow,visit,site,projectStatus,proposal}){
     const {instructions:rows,edges,returns=[]}=preview
     const visibleEdges=edges.filter(edge=>edge.target).concat(edges.filter(edge=>!edge.target))
     const limit=96
@@ -933,7 +941,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         h('h4',null,t('Return sites','Места возврата'),' · ',number(returns.length)),
         ...returns.map(rva=>button('RVA '+rva,()=>jump(rva),tag('preview-return',{
           className:'dpa-link',key:rva,'data-rva':rva})))),
-      h(Switches,{preview,path,format,architecture,jump}),
+      h(Switches,{preview,path,format,architecture,jump,proposal}),
       h(Calculations,{preview,path,format,architecture,jump}),
       h(References,{preview,path,format,architecture,jump,follow}),
       !!edges.length&&h('div',{className:'dpa-preview-edges'},
@@ -942,7 +950,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         ...visibleEdges.map((edge,i)=>h(PreviewTransfer,{key:i,edge,module:preview.module,jump,locate,visit}))))
   }
 
-  function CandidateBody({module,candidate,path,format,architecture,unwind,locate,follow,visit,site,projectStatus}){
+  function CandidateBody({module,candidate,path,format,architecture,unwind,locate,follow,visit,site,projectStatus,proposal}){
     const {data,error,loading,retry}=useRead(queryURL(path+'/preview',{module,rva:candidate.rva,unwind:unwind||''}))
     if(error)return h(Failure,{error,retry})
     if(loading)return h('p',{role:'status'},t('Reading the local candidate…','Читаем локальный фрагмент…'))
@@ -978,7 +986,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
           t('Only part of this declared range decoded.','Декодирована только часть указанного диапазона.'))):
         h('p',{className:'dpa-warn'},t('No reliable unwind range here.','Надёжный диапазон по таблице не установлен.'))),
       preview.reason&&h('p',{className:'dpa-warn',title:preview.reason},previewText(preview.reason)),
-      !!preview.instructions.length&&h(CandidateListing,{preview,path,format,architecture,locate,follow,visit,site,projectStatus}),
+      !!preview.instructions.length&&h(CandidateListing,{preview,path,format,architecture,locate,follow,visit,site,projectStatus,proposal}),
       !!preview.limits.length&&h('ul',{className:'dpa-dim'},
         ...preview.limits.map((limit,i)=>h('li',{key:i,title:limit},previewText(limit)))))
   }
@@ -1023,7 +1031,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
     const match=useRead(wanted&&queryURL(path+'/functions',{module:module.id,q:wanted,limit:60}),{revision})
     const meta=data?.metadata
     const coverage=catalogCoverage(data,kind)
-    const reset={catalogUnwind:false,catalogRange:null,catalogSite:null}
+    const reset={catalogUnwind:false,catalogRange:null,catalogSite:null,catalogProposal:null}
     const capture=selection=>({catalogPage:{...page,focus:selection||selected}})
     const visit=(row,site,absolute)=>open(row,site,absolute,capture())
     const change=(catalogPage,selection)=>{
@@ -1049,15 +1057,15 @@ export function createDeep(React,{api,download,notify,uiText:t}){
       if(provider)go({...reset,catalog:provider,catalogKind:'starts',catalogPage:{rva},catalogPreview:rva},'push',capture())
       else if(!site&&page.rva===rva&&kind==='starts'&&view.catalogPreview===rva)retry()
       else go({catalogKind:'starts',catalogPage:{rva},catalogPreview:rva,catalogUnwind:!!site,
-        catalogSite:site,catalogRange:null},'push',capture())
+        catalogSite:site,catalogRange:null,catalogProposal:null},'push',capture())
     }
-    function follow(rva,from){
+    function follow(rva,from,proposal=null){
       if(!canonicalRva(rva)||!canonicalRva(from))return
       check(null)
       // Restore the actual source instruction on Back. Never store label
       // input or partial results in the project history.
       go({catalogKind:'starts',catalogPage:{rva},catalogPreview:rva,catalogUnwind:true,
-        catalogSite:null,catalogRange:null},'push',{...capture(),catalogSite:from})
+        catalogSite:null,catalogRange:null,catalogProposal:proposal},'push',{...capture(),catalogSite:from})
     }
     const found=match.data?.items?.find(row=>row.module===module.id&&row.rva===wanted)
     const kinds=['starts','missing','exports','imports','dependencies']
@@ -1104,7 +1112,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
             match.data&&h('p',{className:'dpa-warn'},t('No indexed function here yet.','Здесь пока нет функции в индексе.')))),
         expanded&&h(CandidatePreview,{path,module:module.id,candidate:item,format:meta?.format,projectStatus,
           architecture:meta?.architecture||module.architecture,locate,follow,visit,
-          working,site:view.catalogSite,range:view.catalogRange,change:catalogRange=>go({catalogRange},'replace'),
+          working,site:view.catalogSite,range:view.catalogRange,proposal:view.catalogProposal,change:catalogRange=>go({catalogRange},'replace'),
           unwind:view.catalogUnwind,extend:catalogUnwind=>go({catalogUnwind},'replace')}))
     }
     return h('section',{className:'dpa-catalog'},
@@ -1170,23 +1178,23 @@ export function createDeep(React,{api,download,notify,uiText:t}){
     try{nodes=routeNodes(data,selected,destination)}
     catch(error){return h(Failure,{error,retry})}
     const linked=data.status==='linked'
-    const reason=linked?t('Static call path. Execution was not observed.','Статический путь вызовов. Фактический запуск не наблюдался.'):
+    const reason=linked?previewText('Static path in the selected build. Execution was not observed.'):
       data.status==='partial'?t('The search or index is incomplete. A path may still exist.',
         'Поиск или индекс неполный. Связь ещё может обнаружиться.'):
-      t('No verified static path. Missing modules or indirect calls can leave a gap.',
-        'Статический путь не установлен. Причиной могут быть косвенные вызовы или отсутствующие модули.')
+      t('No verified static path. Missing modules or indirect links can leave a gap.',
+        'Статический путь не установлен. Причиной могут быть косвенные связи или отсутствующие модули.')
     return h(Fragment,null,
       h('div',{className:'dpa-head'},
         h('div',{className:'dpa-actions'},
-          status(data.status),h('span',null,t('Calls','Вызовы'),' · ',number(data.steps.length)),
+          status(data.status),h('span',null,t('Links','Связи'),' · ',number(data.steps.length)),
           h('span',{className:'dpa-dim'},t('Visited','Просмотрено'),' · ',number(data.visited))),
         button(t('Check again','Проверить снова'),retry,tag('refresh-trace',{className:'dpa-link'}))),
-      h('ol',tag('overview-path',{className:'dpa-chain','aria-label':t('Call path','Путь вызовов')}),
+      h('ol',tag('overview-path',{className:'dpa-chain','aria-label':t('Static path','Статический путь')}),
         ...nodes.map(({row,kind,action},i)=>h('li',{key:i,'data-gap':kind==='gap'},
-          !!i&&h('span',{'aria-label':kind==='gap'?t('Gap','Разрыв'):label(kind)},
+          !!i&&h('span',{'aria-label':kind==='gap'?t('Gap','Разрыв'):linkKind(kind)},
             kind==='gap'?t('Gap','Разрыв'):'→'),
           h(Reference,{row,visit,action})))),
-      h('p',{className:linked?'dpa-dim':'dpa-warn',title:data.reason},reason,
+      h('p',{className:linked?'dpa-dim':'dpa-warn',title:linked?reason:data.reason},reason,
         data.limited&&t(' Search limit reached.',' Достигнут предел поиска.')),
       h('ol',{className:'dpa-path','data-status':data.status},...data.steps.map((edge,i)=>
         h('li',{key:i},h(Edge,{edge,visit,compact:true,full:true,path})))),
@@ -1213,7 +1221,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
       search('')
     }
     return h('section',{className:'dpa-trace'},
-      h('h2',null,t('Trace calls','Маршрут вызовов')),
+      h('h2',null,t('Trace links','Проследить связи')),
       !selected?h('p',null,t('Open a starting function in the index.','Откройте начальную функцию в индексе.')):
         h(Fragment,null,
           h('form',{className:'dpa-find',role:'search',onSubmit:e=>{
@@ -1336,7 +1344,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
     }
     function site(edge,i){
       const source=targetOf(edge.source)
-      const kind=i===2?t('Import thunk','Переходник импорта'):label(edge.kind)
+      const kind=i===2?t('Import thunk','Переходник импорта'):linkKind(edge.kind)
       const image=source.module===before.module&&before.module_name?before.module_name:'ID '+source.module.slice(0,12)
       const text='RVA '+edge.site
       return h('li',{key:edge.id},i>0&&h('span',{'aria-hidden':true},'→'),
@@ -1595,7 +1603,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
     }
     const catalog=(item,rva=null,site=null,capture)=>{
       go({panel:'catalog',catalog:{id:item.id,name:item.name,architecture:item.architecture},
-        catalogKind:'starts',catalogPage:rva?{rva}:{},catalogPreview:rva,catalogUnwind:!!site,catalogRange:null,catalogSite:site},
+        catalogKind:'starts',catalogPage:rva?{rva}:{},catalogPreview:rva,catalogUnwind:!!site,catalogRange:null,catalogSite:site,catalogProposal:null},
         'push',capture)
       focusing(true)
     }

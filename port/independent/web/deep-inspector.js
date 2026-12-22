@@ -188,6 +188,31 @@ export function operationObservations(data,context){
   return items.length||data.partial?data:null
 }
 
+// Topology and the instruction at a source site are different claims.
+// A saved Ghidra reference may predate instruction and override metadata.
+export function transferEvidence(edge){
+  const text=value=>typeof value==='string'?value:''
+  const legacy=edge.origin==='Ghidra call instruction'||edge.recorded_origin==='Ghidra call instruction'
+  const origin=legacy?'Ghidra call flow':text(edge.origin)
+  const modeled=origin==='Ghidra call flow'||origin==='Ghidra computed call candidate'
+  const raw=text(edge.instruction_mnemonic)
+  const mnemonic=/^[\x20-\x7e]{1,96}$/.test(raw)&&raw.trim()?raw:''
+  const override=/^[A-Z_]{1,48}$/.test(text(edge.flow_override))?edge.flow_override:''
+  let transfer=modeled?'flow':'reference'
+  if(origin==='Ghidra thunk'&&(edge.transfer==null||edge.transfer==='thunk'))transfer='thunk'
+  if(modeled&&!legacy){
+    if(edge.transfer==='jump'&&edge.default_flow==='jump'&&['CALL','CALL_RETURN'].includes(override)&&
+        /^(?:JMPQ?|LJMP|B(?:\.[A-Z]{2})?|BR(?:A[AB]Z?)?|BX)$/i.test(mnemonic))transfer='jump'
+    if(edge.transfer==='call'&&edge.default_flow==='call'&&override==='NONE'&&
+        /^(?:CALL[QF]?|LCALL|BL|BLX|BLR(?:A[AB]Z?)?)$/i.test(mnemonic))transfer='call'
+  }
+  let reason=text(edge.reason)
+  if(reason==='Direct call in this module.')reason='Static link in this module.'
+  if(reason==='No identified destination for this call.')reason='No identified destination for this reference.'
+  if(reason==='A computed reference does not determine a unique call.')reason='A computed reference does not determine a unique target.'
+  return {transfer,origin,reason,mnemonic,override,legacy}
+}
+
 const pageSize=100
 export function createInspector(React,{t,api,notify,useRead,button,tag,status,label,number,size,Failure,busy,unsaved,
     previewText=text=>text}){
@@ -310,10 +335,10 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
     const result=data?.comparison
     return h(Fragment,null,
       h(Observations,{packet:data?.observations,edge,site:data?.site,operation:result?.operation,visit}),
-      result?.status!=='compared'?small(t('Both bodies need matching evidence at this call site.',
-        'Нужны свидетельства из обеих функций для этого места вызова.')):h(Fragment,null,
-      small(t('Caller → callee. Different widths or signs can reflect a conversion.',
-        'Вызывающая функция → вызываемая. Различие в ширине или знаке может объясняться преобразованием.')),
+      result?.status!=='compared'?small(t('Both bodies need matching evidence at this site.',
+        'Нужны свидетельства из обеих функций для этой позиции.')):h(Fragment,null,
+      small(t('Source → destination. Different widths or signs can reflect a conversion.',
+        'Источник → цель. Различие в ширине или знаке может объясняться преобразованием.')),
       ...[...result.arguments,result.return].map((value,i)=>h('div',{className:'dpa-fact',key:i},
         h('strong',null,value.index!=null?name('argument')+' '+(value.index+1):name('return'),
           ' · ',name(value.status)),
@@ -323,33 +348,50 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
 
   function Edge({edge,visit,full,incoming,point,path,compact=false}){
     const {source,target,site,kind,library,symbol,candidates}=edge
-    const origin=previewText(edge.origin),reason=previewText(edge.reason)
+    const proof=transferEvidence(edge)
+    const {transfer,mnemonic,override}=proof
+    const origin=previewText(proof.origin),reason=previewText(proof.reason)
+    const topology=kind==='direct'?t('Direct link','Прямая связь'):kind==='indirect'?
+      t('Indirect link','Косвенная связь'):label(kind)
+    const heading=transfer==='jump'?t('Jump','Переход'):transfer==='call'?t('Call instruction','Инструкция вызова'):
+      transfer==='thunk'?t('Thunk','Переходник'):topology
+    const title=[heading,mnemonic].filter(Boolean).join(' · ')
+    const sourceNote=transfer==='jump'?t('Ghidra models this jump as a call.','Ghidra моделирует этот переход как вызов.'):
+      transfer==='flow'?t('Ghidra models this link as a call. The instruction type is unverified.',
+        'Ghidra моделирует эту связь как вызов. Вид инструкции не подтверждён.'):origin
+    const metadata={'data-link':edge.status,'data-edge':edge.id,'data-site':site,'data-kind':kind,
+      'data-transfer':transfer,'data-mnemonic':mnemonic||undefined,'data-override':override||undefined,
+      'data-legacy':proof.legacy||undefined}
+    const details=(transfer==='jump'||transfer==='call'||override||proof.legacy)&&h('p',{className:'dpa-dim'},
+      [heading!==topology&&topology,override&&t('Flow override','Переопределение потока')+' · '+override,
+        proof.legacy&&t('Earlier record','Прежняя запись')].filter(Boolean).join(' · '))
     const check=path&&edge.status==='linked'&&edge.id!=null&&h(Fold,{
-      tagName:'compare-call',title:t('Compare data at this call','Сверить данные вызова')},
+      tagName:'compare-call',title:t('Compare data at this site','Сверить данные перехода')},
       ()=>h(CompareCall,{path,id:edge.id,edge,visit}))
     if(compact&&target&&edge.status==='linked')return h('article',{
-      className:'dpa-edge dpa-hop','data-link':edge.status,'data-edge':edge.id,'data-site':site},
-      h('div',{className:'dpa-hop-kind'},h('strong',null,label(kind)),
+      className:'dpa-edge dpa-hop',...metadata},
+      h('div',{className:'dpa-hop-kind'},h('strong',null,title),
         site&&button('RVA '+site,()=>visit(source,site),tag('call-site',{className:'dpa-link',
-          title:t('Open the caller at this site','Открыть вызывающую функцию в этом месте')}))),
+          title:t('Open the source at this site','Открыть источник в этом месте')}))),
       h(Reference,{row:source,visit,site,action:'caller'}),
       h('span',{className:'dpa-hop-arrow','aria-hidden':true},'→'),
       h(Reference,{row:target,visit,action:'callee'}),
       h('details',{className:'dpa-hop-facts'},
-        h('summary',{title:edge.origin},origin||t('Evidence','Основания')),
-        h('div',null,status(edge.status),reason&&small(reason),
+        h('summary',{title:proof.origin},sourceNote||t('Evidence','Основания')),
+        h('div',null,status(edge.status),details,reason&&small(reason),
           (library||symbol)&&h('code',null,[library,symbol].filter(Boolean).join(' · ')),
           edge.declaration&&small([edge.declaration,edge.version,edge.ordinal!=null&&'#'+edge.ordinal].filter(Boolean).join(' · ')),
           check)))
-    return h('article',{className:'dpa-edge','data-link':edge.status,'data-edge':edge.id,'data-site':site,'data-kind':kind},
-      h('div',{className:'dpa-head'},h('span',null,label(kind)),status(edge.status)),
+    return h('article',{className:'dpa-edge',...metadata},
+      h('div',{className:'dpa-head'},h('span',null,title),status(edge.status)),
       (full||incoming)&&h(Reference,{row:source,visit,site,action:'caller'}),
       (full||!incoming)&&(target?h(Reference,{row:target,visit,action:'callee'}):
         h('p',{className:'dpa-warn'},symbol||t('Target unavailable','Цель неизвестна'))),
       !!(library||symbol&&target)&&h('code',null,[library,symbol].filter(Boolean).join(' · ')),
       h('div',{className:'dpa-provenance'},
         site&&(point?button('RVA '+site,()=>point(site),tag('call-site',{className:'dpa-link'})):h('code',null,'RVA ',site)),
-        origin&&h('span',{title:edge.origin},origin)),
+        sourceNote&&h('span',{title:proof.origin},sourceNote)),
+      details,
       edge.declaration&&small([edge.declaration,edge.version,edge.ordinal!=null&&'#'+edge.ordinal].filter(Boolean).join(' · ')),
       reason&&(edge.status==='linked'?small(reason):hint(reason)),
       edge.truncated&&hint(t('Only the first alternatives are shown.','Показана часть вариантов.')),
@@ -372,7 +414,7 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
     }))
     const page=cursor?data:{items:incoming?detail.incoming:detail.outgoing,next:incoming?detail.more_incoming:detail.more_outgoing}
     return h(Fragment,null,
-      h('div',{className:'dpa-tabs',role:'group','aria-label':t('Call direction','Направление вызовов')},
+      h('div',{className:'dpa-tabs',role:'group','aria-label':t('Link direction','Направление связей')},
         ...['out','in'].map(dir=>button(dir==='in'?t('Incoming','Входящие'):t('Outgoing','Исходящие'),
           ()=>{show(dir);remember([])},tag('edges-'+dir,{key:dir,'aria-pressed':direction===dir})))),
       loading&&busy(),h(Failure,{error,retry}),
@@ -915,7 +957,7 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
     },[view.address,view.absolute,row.module,row.rva])
     const links=useMemo(()=>locate(index,point?.side||'source',point?.value??-1),[point,index])
     const panels=[
-      ['links',t('Calls','Вызовы')],['uses',t('Types & uses','Типы и данные')],
+      ['links',t('Links','Связи')],['uses',t('Types & uses','Типы и данные')],
       ['blocks',t('Blocks','Блоки')],['notes',t('Notes','Заметки')]
     ]
     const tab=view.inspector
@@ -926,7 +968,7 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
         h('div',{className:'dpa-head'},
           h('h2',{tabIndex:-1,title:symbol.tooltip},symbol.display),status(row.status),
           button(t('Check result','Проверить результат'),()=>ask('return'),tag('ask-result')),
-          button(t('Trace calls','Маршрут вызовов'),()=>go({panel:'route'}),tag('trace'))),
+          button(t('Trace links','Проследить связи'),()=>go({panel:'route'}),tag('trace'))),
         h('p',{className:'dpa-info'},...[
           row.module_name||row.module.slice(0,10),row.namespace,'RVA '+row.rva,row.address,size(row.size),
           row.exported&&label('export'),row.thunk&&t('Thunk','Переходник'),row.group
@@ -937,8 +979,8 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
             t('Unresolved type. Pseudocode may infer a different signature.',
               'Тип не установлен. Псевдокод может содержать другую оценку сигнатуры.'))),
         h(SymbolOrigin,{row,symbol}),
-        body&&row.thunk&&!index.listing.length&&hint(t('No local instructions for this thunk. Pseudocode may be a placeholder. Check the target in Calls.',
-          'У этого переходника нет локальных инструкций. Псевдокод может быть заглушкой. Сверьте цель в разделе «Вызовы».')),
+        body&&row.thunk&&!index.listing.length&&hint(t('No local instructions for this thunk. Pseudocode may be a placeholder. Check the target in Links.',
+          'У этого переходника нет локальных инструкций. Псевдокод может быть заглушкой. Сверьте цель в разделе «Связи».')),
         [...new Set([row.reason,body?.reason,...body?.quality_flags||[]].filter(Boolean))]
           .map(reason=>h('small',{className:'dpa-warn',key:reason,'data-reason':reason},name(reason)))),
       h('div',{className:'dpa-function-grid'},

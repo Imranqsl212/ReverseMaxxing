@@ -1387,3 +1387,66 @@ test('Import role diagnostics describe a static relationship only',async()=>{
   assert.equal(comparisonText(rolePair().row.evidence[0]),
     'В обеих сборках импортный переходник связан с объявленным экспортом. У выбранных функций совпадает роль.')
 })
+
+test('A graph link by itself never identifies a call instruction',async()=>{
+  const {transferEvidence}=await import('../port/independent/web/deep-inspector.js')
+  const legacy={kind:'direct',origin:'Ghidra call instruction',status:'linked',reason:'Direct call in this module.',
+    site:'0x5ea2',symbol:'CALL',target:{module:moduleB,rva:'0x5180'}}
+  const old=structuredClone(legacy)
+  const claim=transferEvidence(legacy)
+  assert.equal(claim.transfer,'flow')
+  assert.equal(claim.origin,'Ghidra call flow')
+  assert.equal(claim.reason,'Static link in this module.')
+  assert.equal(claim.mnemonic,'')
+  assert.deepEqual(legacy,old)
+  const projected={...legacy,origin:'Ghidra call flow',recorded_origin:legacy.origin,transfer:'flow'}
+  assert.deepEqual(transferEvidence(projected),claim)
+  for(const kind of ['direct','indirect','import','unknown']){
+    assert.equal(transferEvidence({kind,status:'linked',symbol:'CALL',opcode:'CALL'}).transfer,'reference')
+    assert.equal(transferEvidence({...legacy,kind}).transfer,'flow')
+  }
+  assert.equal(transferEvidence({origin:'Ghidra thunk',kind:'direct'}).transfer,'thunk')
+  assert.equal(transferEvidence({origin:'Ghidra thunk',kind:'import',transfer:'thunk'}).transfer,'thunk')
+  assert.equal(transferEvidence({...legacy,reason:'No identified destination for this call.'}).reason,
+    'No identified destination for this reference.')
+  assert.equal(transferEvidence({reason:'A future engine note.'}).reason,'A future engine note.')
+})
+
+test('A modeled call keeps a checked jump distinct from CALL or BL without overrides',async()=>{
+  const {transferEvidence}=await import('../port/independent/web/deep-inspector.js')
+  for(const origin of ['Ghidra call flow','Ghidra computed call candidate']){
+    const jump={origin,kind:'direct',transfer:'jump',default_flow:'jump',instruction_mnemonic:'JMP',flow_override:'CALL_RETURN'}
+    const call={origin,kind:'direct',transfer:'call',default_flow:'call',instruction_mnemonic:'CALL',flow_override:'NONE'}
+    for(const mnemonic of ['JMP','jmp','B','BR','B.EQ']){
+      for(const override of ['CALL','CALL_RETURN']){
+        const result=transferEvidence({...jump,instruction_mnemonic:mnemonic,flow_override:override})
+        assert.equal(result.transfer,'jump')
+        assert.equal(result.mnemonic,mnemonic)
+        assert.equal(result.override,override)
+      }
+    }
+    for(const mnemonic of ['CALL','callq','BL','BLR','BLRAA','BLRABZ']){
+      assert.equal(transferEvidence({...call,instruction_mnemonic:mnemonic}).transfer,'call')
+    }
+    for(const row of [jump,call]){
+      for(const patch of [{instruction_mnemonic:''},{instruction_mnemonic:'CALL '},{instruction_mnemonic:'UNKNOWN'},
+        {instruction_mnemonic:'X'.repeat(97)},{instruction_mnemonic:'JMP\nCALL'},{instruction_mnemonic:[]},
+        {origin:'Ghidra call instruction'},{recorded_origin:'Ghidra call instruction'},{flow_override:null},
+        {transfer:'flow'},{transfer:undefined},{default_flow:'other'},{default_flow:null},
+        {instruction_mnemonic:row===jump?'CALL':'JMP'},{flow_override:row===jump?'NONE':'CALL_RETURN'}]){
+        assert.equal(transferEvidence({...row,...patch}).transfer,'flow',JSON.stringify(patch))
+      }
+      assert.equal(transferEvidence({...row,origin:'Unknown engine'}).transfer,'reference')
+    }
+  }
+})
+
+test('Static paths and modeled edges carry neutral Russian labels for ambiguous instruction evidence',async()=>{
+  const {russianDiagnostic}=await import('../port/independent/web/deep.js')
+  assert.match(russianDiagnostic('Ghidra call instruction'),/модель вызова/i)
+  assert.match(russianDiagnostic('Ghidra call flow'),/модель вызова/i)
+  assert.match(russianDiagnostic('Static link in this module.'),/связь в этом модуле/i)
+  assert.match(russianDiagnostic('No identified destination for this reference.'),/цель ссылки/i)
+  assert.match(questionText('chain',''),/цепочка статических связей/)
+  for(const key of ['call','callee','cross','local','no_path'])assert.doesNotMatch(questionText(key,''),/вызов/i)
+})

@@ -87,8 +87,8 @@ export function choices(input){
 
 export function createSwitches(React,{t,button,tag,number}){
   const {createElement:h,useState}=React
-  function Branch({entry,preview,jump}){
-    const [selection,choose]=useState('0')
+  function Branch({entry,preview,jump,suggested}){
+    const [selection,choose]=useState(String(suggested??0))
     const rows=entry.entries
     const arm=rows[Number(selection)]||{target:entry.default}
     const next=arm.refinement
@@ -101,6 +101,10 @@ export function createSwitches(React,{t,button,tag,number}){
         h('h4',null,t('Branch by value','Переход по значению')),
         h('small',null,t('Values','Значения'),' ',number(rows.length),' · ',t('Destinations','Адреса'),' ',
           number(new Set(rows.map(row=>row.target)).size))),
+      suggested!=null&&h('p',tag('choice-context',{className:'dpa-dim'}),
+        t('Value in the selected record','Значение в выбранной записи'),' · ',number(suggested),'. ',
+        t('Compare the same number here. Its transfer to the handler has not been established.',
+          'Здесь можно сверить такое же число. Передача значения обработчику не установлена.')),
       h('div',{className:'dpa-actions'},
         h('label',null,h('code',null,entry.register),
           h('select',tag('choice-value',{value:selection,onChange:event=>choose(event.target.value),
@@ -129,6 +133,11 @@ export function createSwitches(React,{t,button,tag,number}){
     try{rows=choices(input)}
     catch{return h('p',{className:'dpa-warn'},t('Table does not match this listing.',
       'Таблица не совпадает с этим листингом.'))}
-    return rows.map(entry=>h(Branch,{entry,preview:input.preview,jump:input.jump,key:input.preview.fingerprint+entry.site}))
+    const {proposal,preview}=input
+    const suggested=proposal&&rows.length===1&&proposal.module===preview.module&&
+      proposal.rva===preview.rva&&proposal.digest===preview.digest&&proposal.count===rows[0].entries.length&&
+      Number.isSafeInteger(proposal.value)&&proposal.value>=0&&proposal.value<proposal.count?proposal.value:null
+    return rows.map(entry=>h(Branch,{entry,preview,jump:input.jump,suggested,
+      key:preview.fingerprint+entry.site+':'+String(suggested)}))
   }
 }

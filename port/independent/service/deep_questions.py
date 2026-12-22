@@ -16,10 +16,10 @@ TEXT = {
     "several": "Choose a function to distinguish the matching locations.",
     "pending": "There is no usable body at this location yet.",
     "same": "The selected locations coincide. This does not establish a call.",
-    "no_path": "A static call path could not be established.",
-    "chain": "Recorded call sites connect the selected functions.",
-    "cross": "The recorded calls lead to another module.",
-    "local": "A local call is visible. A transition to another module remains open.",
+    "no_path": "A static path could not be established.",
+    "chain": "Recorded static links connect the selected functions.",
+    "cross": "The recorded static links lead to another module.",
+    "local": "A local reference is visible. A transition to another module remains open.",
     "returns": "The listed operands contribute to a recorded return.",
     "rounds": "These operations can round or discard information.",
     "access": "The listed operations access memory relative to a parameter.",
@@ -49,7 +49,7 @@ TEXT = {
     "operation": "An explicit operand links this operation to the result.",
     "result": "Return site with an explicit value.",
     "round": "Inspect the local conversion, division or shift and its operands.",
-    "call": "This call site has an indexed destination.",
+    "call": "This reference has an indexed destination.",
     "callee": "The destination is present at this location.",
 }
 MAX_STEPS = 64
