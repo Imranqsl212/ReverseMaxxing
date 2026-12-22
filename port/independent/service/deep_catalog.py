@@ -1,0 +1,412 @@
+# SPDX-License-Identifier: MIT
+"""Persist the initial loader catalog independently of the analysis index.
+
+A module can be shared by several builds. A catalog's transaction cursor
+belongs to its immutable module and parser profile, while a reader's page
+cursor is also bound to the project and the last visible committed row.
+Candidate observations never enter the engine's functions or coverage tables.
+"""
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+import time
+
+from . import deep_inputs as intake
+from .deep_engine_symbols import Catalog
+from .deep_index import dump, hexadecimal, pack_cursor, stamp, unpack_cursor
+
+
+TABLES = """
+CREATE TABLE IF NOT EXISTS catalog_state(
+    cid INTEGER PRIMARY KEY, mid TEXT NOT NULL REFERENCES modules(mid), profile TEXT NOT NULL,
+    status TEXT NOT NULL, phase TEXT NOT NULL, cursor TEXT, snapshot TEXT NOT NULL,
+    metadata TEXT NOT NULL, indexed TEXT NOT NULL, updated INTEGER NOT NULL,
+    UNIQUE(mid,profile)
+);
+CREATE TABLE IF NOT EXISTS catalog_starts(
+    cid INTEGER NOT NULL REFERENCES catalog_state(cid), seq INTEGER NOT NULL,
+    rva TEXT NOT NULL, name TEXT NOT NULL, extent INTEGER, origins TEXT NOT NULL,
+    PRIMARY KEY(cid,seq)
+) WITHOUT ROWID;
+CREATE UNIQUE INDEX IF NOT EXISTS catalog_rva ON catalog_starts(cid,rva);
+CREATE TABLE IF NOT EXISTS catalog_symbols(
+    cid INTEGER NOT NULL REFERENCES catalog_state(cid), kind TEXT NOT NULL, seq INTEGER NOT NULL,
+    symbol TEXT NOT NULL, library TEXT NOT NULL, version TEXT NOT NULL, ordinal INTEGER,
+    rva TEXT, origin TEXT NOT NULL, PRIMARY KEY(cid,kind,seq)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS catalog_name ON catalog_symbols(kind,symbol,cid);
+CREATE INDEX IF NOT EXISTS catalog_ordinal ON catalog_symbols(kind,ordinal,cid) WHERE ordinal IS NOT NULL;
+CREATE TABLE IF NOT EXISTS catalog_dependencies(
+    cid INTEGER NOT NULL REFERENCES catalog_state(cid), seq INTEGER NOT NULL,
+    library TEXT NOT NULL, details TEXT NOT NULL, PRIMARY KEY(cid,seq), UNIQUE(cid,library)
+) WITHOUT ROWID;
+"""
+
+_KINDS = ("dependencies", "imports", "exports", "starts")
+_ZERO = dict.fromkeys(_KINDS, 0)
+_BATCH = 512
+
+
+def _member(db, pid, mid):
+    row = db.execute("""SELECT m.*,s.name,p.status AS project_status FROM members s
+        JOIN modules m USING(mid) JOIN projects p ON p.id=s.pid WHERE s.pid=? AND s.mid=?""",
+                     (pid, mid)).fetchone()
+    if row is None:
+        raise KeyError("Unknown project module.")
+    return row
+
+
+def _state(db, mid):
+    return db.execute("SELECT * FROM catalog_state WHERE mid=? AND profile=?", (mid, Catalog.profile)).fetchone()
+
+
+def next_module(db, pid):
+    """The first missing or interrupted loader catalog in project order."""
+    row = db.execute("""SELECT s.mid FROM members s LEFT JOIN catalog_state c
+          ON s.mid=c.mid AND c.profile=? WHERE s.pid=? AND (c.status IS NULL OR c.status='queued')
+          ORDER BY s.rank,s.mid LIMIT 1""", (Catalog.profile, pid)).fetchone()
+    return row["mid"] if row else None
+
+
+def _pending(module):
+    return {"profile": Catalog.profile, "format": module["format"], "architecture": module["architecture"],
+            "status": "queued", "partial": True, "reasons": ["catalog-pending"], "counts": dict(_ZERO),
+            "indexed": dict(_ZERO), "snapshot": "", "imagebase": None, "executable": [], "dependencies": [],
+            "install_name": "", "install_version": "", "timings_ms": {}}
+
+
+def _summary(module, state):
+    if state is None:
+        return _pending(module)
+    value = json.loads(state["metadata"])
+    value.update(status=state["status"], indexed=json.loads(state["indexed"]), phase=state["phase"],
+                 updated=state["updated"])
+    if state["status"] == "queued":
+        value.update(partial=True, reasons=[*value["reasons"], "catalog-pending"])
+    return value
+
+
+def summary(db, pid, mid):
+    """Counts describe the parsed input. Indexed counts describe committed pages."""
+    return _summary(_member(db, pid, mid), _state(db, mid))
+
+
+def _public_row(kind, record, base):
+    if kind == "dependencies":
+        return json.loads(record["details"])
+    rva = record["rva"]
+    address = hex(base + int(rva, 16)) if rva is not None else None
+    if kind == "starts":
+        origins = json.loads(record["origins"])
+        extent = record["extent"]
+        return {"rva": rva, "address": address, "name": record["name"], "status": "candidate",
+                "size": None if extent == -1 else extent, "size_conflict": extent == -1,
+                "origin": origins[0], "origins": origins}
+    location = ("import-slot" if rva else "unavailable") if kind == "imports" else "export"
+    return {"rva": rva, "address": address, "address_kind": location, "symbol": record["symbol"],
+            "library": record["library"], "version": record["version"], "ordinal": record["ordinal"],
+            "origin": record["origin"]}
+
+
+def page(db, pid, mid, kind, cursor=None, limit=60):
+    if kind not in _KINDS or type(limit) is not int or not 1 <= limit <= 1024:
+        raise ValueError("Choose a catalog view and a page of 1 to 1024 items.")
+    module = _member(db, pid, mid)
+    state = _state(db, mid)
+    metadata = _summary(module, state)
+    context = (pid, mid, Catalog.profile, metadata["snapshot"], kind)
+    visible = metadata["indexed"][kind]
+    end, last = unpack_cursor(context, cursor, 2) if cursor is not None else (visible, 0)
+    if not 0 <= last <= end <= visible:
+        raise ValueError("The catalog page is outside this snapshot.")
+    items = []
+    if last < end:
+        if kind == "starts":
+            statement, params = "SELECT * FROM catalog_starts WHERE cid=?", (state["cid"],)
+        elif kind == "dependencies":
+            statement, params = "SELECT * FROM catalog_dependencies WHERE cid=?", (state["cid"],)
+        else:
+            statement = "SELECT * FROM catalog_symbols WHERE cid=? AND kind=?"
+            params = (state["cid"], kind)
+        rows = db.execute(statement + " AND seq>? AND seq<=? ORDER BY seq LIMIT ?", (*params, last, end, limit))
+        base = int(metadata["imagebase"], 16)
+        size = 0
+        for row in rows:
+            if row["seq"] != last + 1:
+                raise ValueError("A saved loader page has a missing observation.")
+            item = _public_row(kind, row, base)
+            items.append(item)
+            last = row["seq"]
+            size += len(dump(item).encode())
+            if size >= 1 << 20:
+                break
+        if not items:
+            raise ValueError("The saved catalog page is unavailable.")
+    return {"metadata": metadata, "items": items,
+            "next": pack_cursor(context, end, last) if last < end else None}
+
+
+def _phase(counts, indexed):
+    return next((k for k in _KINDS if indexed[k] < counts[k]), "")
+
+
+def _outcome(metadata, phase):
+    if phase:
+        return "queued"
+    if not any(metadata["counts"].values()) and metadata["partial"]:
+        return "skipped"
+    return "partial" if metadata["partial"] else "ready"
+
+
+def _log(db, pid, mid, stage, outcome, start, *, count=0, cursor=None, following=None, timings=None, reason=""):
+    db.execute("""INSERT INTO jobs(pid,mid,stage,stamp,cursor,next,count,outcome,reason,duration,timings)
+                  VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+               (pid, mid, stage, stamp(), cursor, following, count, outcome, reason,
+                round((time.monotonic() - start) * 1000, 3), dump(timings or {})))
+
+
+def _initialize(store, pid, mid, metadata, start):
+    with store.db(write=True) as db:
+        module = _member(db, pid, mid)
+        if module["project_status"] != "running":
+            return None
+        state = _state(db, mid)
+        phase = _phase(metadata["counts"], _ZERO)
+        if state is None:
+            status = _outcome(metadata, phase)
+            db.execute("""INSERT INTO catalog_state(mid,profile,status,phase,snapshot,metadata,indexed,updated)
+                          VALUES(?,?,?,?,?,?,?,?)""",
+                       (mid, Catalog.profile, status, phase, metadata["snapshot"], dump(metadata), dump(_ZERO), stamp()))
+        elif state["status"] != "queued":
+            return state
+        elif state["snapshot"] != metadata["snapshot"]:
+            # A different partial parse cannot be appended to pages observed
+            # earlier. Preserve every row and make this limitation explicit.
+            status = "partial"
+            saved = json.loads(state["metadata"])
+            saved.update(partial=True, reasons=[*saved["reasons"], "catalog-snapshot-changed"])
+            db.execute("UPDATE catalog_state SET status=?,metadata=?,updated=? WHERE cid=?",
+                       (status, dump(saved), stamp(), state["cid"]))
+        else:
+            status = "queued"
+        _log(db, pid, mid, "catalog", status, start, timings=metadata["timings_ms"],
+             reason=", ".join(metadata["reasons"])[:500])
+        return _state(db, mid)
+
+
+def _write(db, cid, kind, start, items):
+    if kind == "starts":
+        db.executemany("INSERT INTO catalog_starts VALUES(?,?,?,?,?,?)", (
+            (cid, i, hexadecimal(x["rva"]), x["name"], -1 if x["size_conflict"] else x["size"], dump(x["origins"]))
+            for i, x in enumerate(items, start + 1)))
+    elif kind == "dependencies":
+        db.executemany("INSERT INTO catalog_dependencies VALUES(?,?,?,?)", (
+            (cid, i, x["library"], dump(x)) for i, x in enumerate(items, start + 1)))
+    else:
+        db.executemany("INSERT INTO catalog_symbols VALUES(?,?,?,?,?,?,?,?,?)", (
+            (cid, kind, i, x["symbol"], x["library"], x["version"], x["ordinal"],
+             hexadecimal(x["rva"]) if x["rva"] is not None else None, x["origin"])
+            for i, x in enumerate(items, start + 1)))
+
+
+def _commit(store, pid, mid, job, result, start):
+    phase, cursor = job["phase"], job["cursor"]
+    items, following = result["items"], result["next"]
+    indexed = json.loads(job["indexed"])
+    metadata = json.loads(job["metadata"])
+    expected = metadata["counts"][phase]
+    first = indexed[phase]
+    indexed[phase] += len(items)
+    if (not items or indexed[phase] > expected or (following is None) != (indexed[phase] == expected)
+            or (following is not None and following == cursor)):
+        raise ValueError("The loader catalog cursor did not advance consistently.")
+    next_phase = _phase(metadata["counts"], indexed)
+    status = _outcome(metadata, next_phase)
+    with store.db(write=True) as db:
+        if _member(db, pid, mid)["project_status"] != "running":
+            return None
+        state = _state(db, mid)
+        if state is None or any(state[k] != job[k] for k in ("cid", "status", "phase", "cursor", "snapshot", "indexed")):
+            return None
+        _write(db, state["cid"], phase, first, items)
+        db.execute("""UPDATE catalog_state SET status=?,phase=?,cursor=?,indexed=?,updated=? WHERE cid=?""",
+                   (status, next_phase, following, dump(indexed), stamp(), state["cid"]))
+        _log(db, pid, mid, "catalog." + phase, "committed", start, count=len(items),
+             cursor=cursor, following=following)
+        db.execute("UPDATE projects SET updated=? WHERE id=?", (stamp(), pid))
+        return _state(db, mid)
+
+
+def run(store, pid, job, cancelled=None):
+    """Run one module on a background thread. Each page has its own transaction."""
+    mid = job["mid"]
+    cancelled = cancelled or (lambda: False)
+    with store.db() as db:
+        module = _member(db, pid, mid)
+        if any(module[key] != job[key] for key in ("sha256", "size", "profile")):
+            raise ValueError("The loader catalog job belongs to a different module.")
+        state = _state(db, mid)
+        if state is not None and state["status"] != "queued":
+            return _summary(module, state)
+        if module["project_status"] != "running":
+            return None
+    if cancelled():
+        return None
+    start = time.monotonic()
+    intake.space(store.root, min(256 << 20, max(2 << 20, 2 * module["size"])))
+    try:
+        with Catalog(store.blob(job), module["sha256"], cancelled) as catalog:
+            if cancelled():
+                return None
+            metadata = catalog.summary()
+            metadata["architecture"] = module["architecture"]
+            state = _initialize(store, pid, mid, metadata, start)
+            while state is not None and state["status"] == "queued":
+                if cancelled():
+                    return None
+                start = time.monotonic()
+                intake.space(store.root, 4 << 20)
+                result = catalog.page(state["phase"], cursor=state["cursor"], limit=_BATCH)
+                if cancelled():
+                    return None
+                state = _commit(store, pid, mid, state, result, start)
+            return _summary(module, state) if state is not None else None
+    except InterruptedError:
+        return None
+    except (OSError, ValueError, sqlite3.Error):
+        # A failed optional catalog never discards committed rows or marks
+        # Ghidra's independent import and function queue as completed.
+        if cancelled():
+            return None
+        metadata = _pending(module)
+        metadata["reasons"] = ["catalog-unavailable"]
+        state = _initialize(store, pid, mid, metadata, start)
+        return _summary(module, state) if state is not None else None
+
+
+def candidate(db, pid, mid, rva):
+    """Find an observed start without adding it to the engine's functions."""
+    _member(db, pid, mid)
+    state = _state(db, mid)
+    if state is None:
+        return None
+    row = db.execute("SELECT * FROM catalog_starts WHERE cid=? AND rva=?",
+                     (state["cid"], hexadecimal(rva))).fetchone()
+    if row is None:
+        return None
+    return _public_row("starts", row, int(json.loads(state["metadata"])["imagebase"], 16))
+
+
+def providers(db, pid, mid, symbol, library="", version="", ordinal=None):
+    """Match loader declarations only, preserving both sides and conflicts.
+
+    A 'linked' result concerns the declared dependency and export. It does
+    not prove that a computed call executed or that this module was loaded.
+    """
+    module = _member(db, pid, mid)
+    if (any(not isinstance(v, str) or len(v) > 1024 for v in (symbol, library, version))
+            or ordinal is not None and (type(ordinal) is not int or not 0 <= ordinal < 1 << 32)):
+        raise ValueError("Invalid import declaration.")
+    state = _state(db, mid)
+    candidates, conflicts, declarations = [], [], []
+    result = {"candidates": candidates, "conflicts": conflicts, "declarations": declarations,
+              "truncated": False, "target_mid": None, "target_rva": None}
+
+    def answer(status, reason):
+        if status == "linked":
+            result.update(target_mid=candidates[0]["mid"], target_rva=candidates[0]["rva"])
+        return dict(result, status=status, reason=reason)
+
+    pe = module["format"] == "PE"
+    if pe and ordinal is not None and re.fullmatch(r"Ordinal_(0[xX][0-9a-fA-F]+|[0-9]+)", symbol):
+        symbol = ""
+    if not symbol and ordinal is None:
+        return answer("unresolved", "An import name or ordinal is required.")
+    if module["format"] == "ELF" and "@" in symbol:
+        symbol, declared = symbol.split("@", 1)
+        if version and version != declared.lstrip("@"):
+            return answer("unresolved", "The requested symbol versions disagree.")
+        version = declared.lstrip("@")
+
+    def key(name):
+        return name.casefold() if pe else name
+
+    library = library.replace("\\", "/").rsplit("/", 1)[-1]
+    where, lookup = ("symbol=?", symbol) if symbol else ("ordinal=?", ordinal)
+    if state is not None:
+        records = db.execute("""SELECT symbol,library,version,ordinal,origin,rva FROM catalog_symbols
+                WHERE kind='imports' AND cid=? AND """ + where + " ORDER BY seq LIMIT 65",
+                             (state["cid"], lookup)).fetchall()
+        result["truncated"] |= len(records) > 64
+        for item in records[:64]:
+            if library and item["library"] and key(library) != key(item["library"]):
+                continue
+            if version and item["version"] and version != item["version"]:
+                continue
+            if ordinal is not None and item["ordinal"] != ordinal:
+                continue
+            declarations.append(dict(item))
+
+    lib_names = {key(x["library"]) for x in declarations if x["library"]}
+    versions = {x["version"] for x in declarations if x["version"]}
+    if not library and len(lib_names) == 1:
+        library = next(x["library"] for x in declarations if x["library"])
+    if not version and len(versions) == 1:
+        version = next(iter(versions))
+    linked_input = (bool(declarations) and bool(library)
+                    and all(key(x["library"]) == key(library) and x["version"] == version for x in declarations))
+    records = db.execute("""SELECT c.mid,c.status,s.name,m.architecture,m.format,
+        e.symbol,e.library,e.version,e.ordinal,e.rva,e.origin,f.signature,f.fid
+        FROM catalog_symbols e JOIN catalog_state c USING(cid) JOIN members s USING(mid)
+        JOIN modules m USING(mid) LEFT JOIN functions f ON f.mid=c.mid AND f.rva=e.rva
+        WHERE s.pid=? AND s.mid!=? AND c.profile=? AND e.kind='exports' AND e.""" + where
+        + " ORDER BY c.mid,e.seq LIMIT 65", (pid, mid, Catalog.profile, lookup)).fetchall()
+    result["truncated"] |= len(records) > 64
+    seen = set()
+    for item in records[:64]:
+        supplier = item["library"] or item["name"]
+        row = {k: item[k] for k in ("mid", "symbol", "version", "ordinal", "rva", "origin", "architecture", "format")}
+        row.update(library=supplier, library_origin="install-name" if item["library"] else "file-name",
+                   known_function=item["fid"] is not None, catalog_status=item["status"])
+        if item["signature"]:
+            row.update(signature=item["signature"], signature_origin="Ghidra")
+        reasons = []
+        if module["architecture"] != item["architecture"]:
+            reasons.append("architecture")
+        if module["format"] != item["format"]:
+            reasons.append("format")
+        if library and key(supplier) != key(library):
+            reasons.append("library")
+        if ordinal is not None and ordinal != item["ordinal"]:
+            reasons.append("ordinal")
+        if version and version != item["version"]:
+            reasons.append("version")
+        if reasons:
+            conflicts.append(dict(row, mismatches=reasons))
+            continue
+        identity = item["mid"], item["rva"], item["version"]
+        if identity not in seen:
+            candidates.append(row)
+            seen.add(identity)
+    if result["truncated"]:
+        return answer("ambiguous", "The declaration set exceeded the bounded lookup.")
+    if not candidates:
+        return answer("unresolved", "No compatible supplier declaration is available in this project.")
+    if len(candidates) > 1 or len(lib_names) > 1 or len(versions) > 1:
+        return answer("ambiguous", "Several supplier or import declarations are compatible.")
+    if not linked_input:
+        return answer("possible", "The importing module does not explicitly bind this symbol to one supplier.")
+    if state["status"] != "ready" or candidates[0]["catalog_status"] != "ready":
+        return answer("possible", "The importer or supplier catalog is incomplete.")
+    if candidates[0]["version"] != version:
+        return answer("possible", "The importer did not select the supplier's specific symbol version.")
+    if candidates[0]["library_origin"] != "install-name":
+        return answer("possible", "The file name matches but the module has no declared library identity.")
+    if db.execute("""SELECT 1 FROM members s JOIN modules m USING(mid) LEFT JOIN catalog_state c
+            ON c.mid=s.mid AND c.profile=? WHERE s.pid=? AND m.format=? AND m.architecture=?
+            AND (c.status IS NULL OR c.status='queued') LIMIT 1""",
+                  (Catalog.profile, pid, module["format"], module["architecture"])).fetchone():
+        return answer("possible", "Additional modules are awaiting their declaration catalogs.")
+    return answer("linked", "A declared supplier and one compatible export agree.")

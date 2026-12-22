@@ -1,0 +1,220 @@
+# SPDX-License-Identifier: MIT
+"""Evidence-preserving project links and local, bounded navigation."""
+from __future__ import annotations
+
+from collections import Counter, deque
+import json
+from time import monotonic
+
+from . import deep_catalog
+from .deep_index import dump, hexadecimal, pack_cursor, stamp, unpack_cursor
+from .deep_store import _counter, member, one, project
+from .deep_views import body, lookup, reference
+
+
+def _resolve(db, pid, row):
+    raw = json.loads(row["raw"])
+    source = row["mid"]
+    if row["kind"] in ("import", "indirect") and (row["symbol"] or raw.get("ordinal") is not None):
+        result = deep_catalog.providers(db, pid, source, row["symbol"], row["library"],
+                                        raw.get("version") or "", raw.get("ordinal"))
+        if result["status"] == "linked":
+            target = result["candidates"][0]
+            if row["kind"] != "import" or raw.get("computed"):
+                result.update(status="possible", reason="A computed reference does not determine a unique call.")
+            elif not target.get("rva") or not reference(db, pid, target["mid"], target["rva"]):
+                result.update(status="possible", reason="The provider symbol has no indexed function at that offset.")
+        return result
+    rva = raw.get("target")
+    if rva:
+        return {"status": "possible", "reason": "Only a candidate destination was observed.",
+                "candidates": [{"mid": source, "rva": rva, "symbol": row["symbol"], "origin": raw["origin"]}]}
+    return {"status": "unresolved", "reason": "No identified destination for this call.", "candidates": []}
+
+
+def link_page(store, pid, cursor, limit=128):
+    """Bind against this build's membership only. Reused images need new bindings."""
+    start = monotonic()
+    with store.db(True) as db:
+        pr = project(db, pid)
+        if pr["status"] != "running" or pr["link_cursor"] != cursor or pr["linked"]:
+            return False
+        rows = db.execute("""SELECT e.* FROM edges e JOIN members m USING(mid)
+            WHERE m.pid=? AND e.target IS NULL AND e.eid>? ORDER BY e.eid LIMIT ?""",
+                          (pid, cursor, limit + 1)).fetchall()
+        counts, last = Counter(), cursor
+        for row in rows[:limit]:
+            info = _resolve(db, pid, row)
+            last = row["eid"]
+            target = info["candidates"][0] if info["status"] == "linked" else {}
+            if target:
+                counts[row["mid"]] += 1
+            db.execute("""INSERT INTO bindings(pid,eid,target_mid,target_rva,status,reason,candidates)
+                       VALUES(?,?,?,?,?,?,?)""", (pid, last, target.get("mid"), target.get("rva"), info["status"],
+                                                  info["reason"], dump(info)))
+        for mid, delta in counts.items():
+            db.execute("UPDATE members SET resolved=resolved+? WHERE pid=? AND mid=?", (delta, pid, mid))
+        done = len(rows) <= limit
+        db.execute("""UPDATE projects SET linked=?,link_cursor=?,updated=? WHERE id=?""",
+                   (done, last, stamp(), pid))
+        _counter(db, pid, None, "link", "committed", cursor=str(cursor), next_cursor=None if done else str(last),
+                 count=min(limit, len(rows)), duration=(monotonic()-start)*1000)
+        return True
+
+
+def _edge(db, pid, row):
+    mid = row["mid"]
+    source = reference(db, pid, mid, row["source"])
+    raw = json.loads(row["raw"])
+    if row["target"] is not None:
+        target = reference(db, pid, mid, row["target"])
+        status = "linked" if target else "unresolved"
+        reason = "Direct call in this module." if target else "Destination not indexed."
+        info = {}
+    elif row["binding"] is not None:
+        info = json.loads(row["binding"])
+        status, reason = info["status"], info["reason"]
+        target = reference(db, pid, row["target_mid"], row["target_rva"]) if row["target_mid"] else None
+        if status == "linked" and not target:
+            status, reason = "unresolved", "Unavailable destination."
+    else:
+        target, status, reason, info = None, "unresolved", "Project binding is pending.", {}
+    candidates = []
+    for candidate in info.get("candidates", [])[:16]:
+        ref = reference(db, pid, candidate["mid"], candidate["rva"]) if candidate.get("rva") else None
+        if ref is None:
+            ref = {"module": candidate["mid"], "rva": None, "name": candidate.get("symbol"),
+                   "module_name": candidate.get("library"), "candidate_rva": candidate.get("rva")}
+        candidates.append(dict(candidate, **ref))
+    return dict(raw, id=row["eid"], source=source, target=target, status=status, reason=reason,
+                declarations=info.get("declarations", [])[:16],
+                candidates=candidates, conflicts=info.get("conflicts", [])[:16],
+                truncated=bool(info.get("truncated") or len(info.get("candidates", [])) > 16
+                               or len(info.get("conflicts", [])) > 16))
+
+
+_COLUMNS = """SELECT e.*,b.candidates AS binding,b.target_mid,b.target_rva FROM edges e
+               LEFT JOIN bindings b ON b.pid=? AND b.eid=e.eid AND b.rowid<=? """
+
+
+def edges(db, pid, module, rva, direction="out", cursor=None, limit=60):
+    if direction not in ("in", "out") or not 1 <= limit <= 200:
+        raise ValueError("Choose incoming or outgoing calls and up to 200 links.")
+    rva = hexadecimal(rva)
+    lookup(db, pid, module, rva)
+    scope = ("edges", pid, module, rva, direction)
+    if cursor:
+        high, version, after = unpack_cursor(scope, cursor, 3)
+    else:
+        high = db.execute("SELECT coalesce(max(eid),0) FROM edges").fetchone()[0]
+        version = db.execute("SELECT coalesce(max(rowid),0) FROM bindings").fetchone()[0]
+        after = 0
+    if direction == "out":
+        rows = db.execute(_COLUMNS + """WHERE e.mid=? AND e.source=? AND e.eid>? AND e.eid<=?
+                          ORDER BY e.eid LIMIT ?""", (pid, version, module, rva, after, high, limit+1)).fetchall()
+    else:
+        # Both arms are index seeks. Do not materialize all callers of a common helper.
+        direct = db.execute(_COLUMNS + """WHERE e.mid=? AND e.target=? AND e.eid>? AND e.eid<=?
+                            ORDER BY e.eid LIMIT ?""", (pid, version, module, rva, after, high, limit+1)).fetchall()
+        cross = db.execute("""SELECT e.*,b.candidates AS binding,b.target_mid,b.target_rva
+               FROM bindings b JOIN edges e ON e.eid=b.eid
+               WHERE b.pid=? AND b.target_mid=? AND b.target_rva=? AND b.rowid<=? AND b.eid>? AND b.eid<=?
+               ORDER BY b.eid LIMIT ?""", (pid, module, rva, version, after, high, limit+1)).fetchall()
+        rows = sorted(direct+cross, key=lambda x: x["eid"])
+    nxt = pack_cursor(scope, high, version, rows[limit-1]["eid"]) if len(rows) > limit else None
+    return {"items": [_edge(db, pid, row) for row in rows[:limit]], "next": nxt}
+
+
+def single(db, pid, eid):
+    row = one(db, _COLUMNS + "JOIN members m ON m.mid=e.mid WHERE m.pid=? AND e.eid=?",
+              pid, (1 << 63) - 1, pid, eid)
+    return _edge(db, pid, row)
+
+
+def compare_call(db, pid, edge):
+    from .deep_facts import compare_call as compare, refine
+    row = single(db, pid, edge)
+    result = {"status": "unknown", "arguments": [], "return": {"status": "unknown"}}
+    if row["status"] != "linked" or not row["target"]:
+        return {"comparison": result, "reason": row["reason"]}
+    src, dst = row["source"], row["target"]
+    left = body(db, pid, src["module"], src["rva"])
+    right = body(db, pid, dst["module"], dst["rva"])
+    if not left or not right:
+        return {"comparison": result, "reason": "Both bodies must be available."}
+    base = json.loads(member(db, pid, src["module"])["metadata"])["imagebase"]
+    site = hex(int(base, 16) + int(row["site"], 16))
+    return {"comparison": compare(refine(left), refine(right), site), "site": site}
+
+
+def route(db, pid, module, rva, to_module=None, to_rva=None, *, breadth=2048, depth=20, seconds=1.2):
+    """Breadth-first search through established static calls only.
+
+    Results describe an observed path in a particular build, not a runtime trace.
+    Record the nearest unresolved transitions even when a path exists.
+    """
+    if bool(to_module) != bool(to_rva):
+        raise ValueError("Select a destination module and function together.")
+    start = (module, hexadecimal(rva))
+    goal = (to_module, hexadecimal(to_rva)) if to_module else None
+    origin = reference(db, pid, *start)
+    destination = reference(db, pid, *goal) if goal else None
+    if not origin or (goal and not destination):
+        raise KeyError("Function")
+    stop = monotonic() + seconds
+    queue = deque([(start, 0)])
+    via = {start: None}
+    frontier, alternatives, limited = start, [], False
+    found = goal == start
+    while queue and not found:
+        if len(via) >= breadth or monotonic() >= stop:
+            limited = True
+            break
+        point, distance = queue.popleft()
+        if distance >= depth:
+            limited = True
+            continue
+        rows = db.execute("""SELECT e.eid,e.mid,e.target,b.target_mid,b.target_rva FROM edges e
+                         LEFT JOIN bindings b ON b.pid=? AND b.eid=e.eid
+                         WHERE e.mid=? AND e.source=? ORDER BY e.eid LIMIT 257""", (pid, *point)).fetchall()
+        if len(rows) > 256:
+            limited = True
+        for row in rows[:256]:
+            if row["target"] is not None:
+                dest = (row["mid"], row["target"])
+            elif row["target_mid"] is not None:
+                dest = (row["target_mid"], row["target_rva"])
+            else:
+                if len(alternatives) < 16:
+                    alternatives.append(row["eid"])
+                continue
+            if dest in via:
+                continue
+            via[dest] = (point, row["eid"])
+            if dest == goal or (not goal and dest[0] != start[0]):
+                frontier, found = dest, True
+                break
+            if frontier == start:
+                frontier = dest
+            queue.append((dest, distance + 1))
+            if len(via) >= breadth:
+                limited = True
+                break
+    if goal:
+        frontier = goal if found else start
+    path = []
+    while via[frontier]:
+        frontier, eid = via[frontier]
+        path.append(eid)
+    steps = [single(db, pid, key) for key in reversed(path)]
+    pr = project(db, pid)
+    incomplete = limited or not pr["linked"]
+    if (goal and found) or (steps and not goal):
+        status, reason = "linked", "Static call path in the selected build. Execution was not observed."
+    elif incomplete:
+        status, reason = "partial", "The search or index is incomplete. A path may still exist."
+    else:
+        status, reason = "unknown", "No verified static path was found. Indirect calls or missing modules may intervene."
+    return {"status": status, "start": origin, "goal": destination, "steps": steps,
+            "alternatives": [single(db, pid, key) for key in alternatives],
+            "reason": reason, "visited": len(via), "limited": limited, "indexed": bool(pr["linked"])}

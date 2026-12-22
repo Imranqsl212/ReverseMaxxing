@@ -1,0 +1,255 @@
+# SPDX-License-Identifier: MIT
+"""Local views on the durable index. A page never serializes the entire graph."""
+from __future__ import annotations
+
+import json
+import re
+import time
+import zlib
+
+from .deep_index import hexadecimal, pack_cursor, stamp, unpack_cursor
+from .deep_store import _active, available, member, one, project
+
+FIELDS = ("known", "successful", "partial", "errors", "skipped", "remaining",
+          "links", "unresolved", "executable", "covered", "overlap", "unknown", "gap_count")
+STATES = {"pending", "ok", "partial", "error", "skipped"}
+
+
+class Conflict(ValueError):
+    """A different view saved this annotation."""
+
+
+def projects(db):
+    active = db.execute("SELECT value FROM settings WHERE key='active'").fetchone()
+    rows = db.execute("SELECT id,name,status,phase,updated,ready,base FROM projects ORDER BY updated DESC,id")
+    return {"active": active[0] if active else None, "projects": [dict(r, ready=bool(r["ready"])) for r in rows]}
+
+
+def _metrics(row):
+    stats = json.loads(row["coverage"])
+    stats.update(known=row["known"], successful=row["successful"], partial=row["partial"],
+                 errors=row["errors"], skipped=row["skipped"], remaining=available(row),
+                 links=row["direct"] + row["resolved"], unresolved=row["other"] - row["resolved"])
+    return {k: stats.get(k, 0) for k in FIELDS} | {
+        "gaps": [dict(gap, module=row["mid"], name=row["name"]) for gap in stats.get("gaps", [])],
+        "indexed": row["stage"] in ("edges", "bodies", "complete"),
+    }
+
+
+def status(db, pid):
+    pr = project(db, pid)
+    totals = dict.fromkeys(FIELDS, 0)
+    gaps = []
+    modules = loaded = blocked = reused = 0
+    indexed = True
+    for row in db.execute("""SELECT m.mid,s.name,m.snapshot,m.stage,m.incomplete,m.blocked,m.known,
+               m.successful,m.partial,m.errors,m.skipped,m.direct,m.other,m.coverage,s.resolved,s.reused
+               FROM members s JOIN modules m USING(mid) WHERE s.pid=?""", (pid,)):
+        metrics = _metrics(row)
+        modules += 1
+        loaded += int(bool(row["snapshot"]))
+        blocked += row["blocked"]
+        reused += row["reused"]
+        indexed = indexed and metrics["indexed"] and not row["incomplete"]
+        for k in totals:
+            totals[k] += metrics[k]
+        gaps = sorted(gaps + metrics["gaps"], key=lambda x: (-x["size"], x["module"], x["rva"]))[:3]
+    selection = ({"module": pr["selected_module"], "rva": pr["selected_rva"]} if pr["selected_module"] else None)
+    result = {k: pr[k] for k in ("id", "name", "base", "profile", "status", "phase", "reason",
+                                  "files", "bytes", "updated", "revision")}
+    resumable = pr["status"] in ("paused", "error", "cancelled") or bool(blocked)
+    return dict(result, **totals, modules=modules, loaded=loaded, blocked=blocked, reused=reused,
+                indexed=bool(modules and indexed and pr["ready"]), ready=bool(pr["ready"]),
+                linked=bool(pr["linked"]), grouped=bool(pr["grouped"]), gaps=gaps, selection=selection,
+                resumable=bool(resumable and pr["ready"]))
+
+
+def _slice(context, items, limit, start, total):
+    if not 1 <= limit <= 200:
+        raise ValueError("Choose 1 to 200 results.")
+    return {"items": items[:limit], "start": start, "total": total,
+            "next": pack_cursor(context, start + limit, total) if len(items) > limit else None}
+
+
+def inventory(db, pid, kind, cursor=None, limit=60):
+    pr = project(db, pid)
+    context = (pid, kind, bool(pr["ready"]))
+    if not 1 <= limit <= 200:
+        raise ValueError("Choose 1 to 200 results.")
+    if cursor:
+        start, total = unpack_cursor(context, cursor, 2)
+    else:
+        start = 1
+        total = (pr["files"] if kind == "files" else
+                 one(db, "SELECT count(*) FROM members WHERE pid=?", pid)[0])
+    number = min(limit + 1, total - start + 1)
+    if number <= 0:
+        return _slice(context, [], limit, start, total)
+    if kind == "files":
+        rows = db.execute("""SELECT idx,path,size,kind,status,reason,received,sha256 FROM files
+                    WHERE pid=? AND idx>=? ORDER BY idx LIMIT ?""", (pid, start - 1, number))
+        return _slice(context, [dict(r) for r in rows], limit, start, total)
+    items = []
+    for row in db.execute("""SELECT m.*,s.name,s.resolved,s.reused FROM members s JOIN modules m USING(mid)
+                         WHERE s.pid=? ORDER BY s.rank,s.mid LIMIT ? OFFSET ?""", (pid, number, start - 1)):
+        fields = ("name", "sha256", "size", "format", "architecture", "reason", "stage", "imports", "last_job")
+        entry = {k: row[k] for k in fields}
+        aliases = [r[0] for r in db.execute("""SELECT f.path FROM origins o JOIN files f USING(pid,idx)
+                        WHERE o.pid=? AND o.mid=? ORDER BY o.idx LIMIT 65""", (pid, row["mid"]))]
+        meta = json.loads(row["metadata"])
+        phase = "error" if row["blocked"] else row["stage"]
+        if phase == "complete" and (row["errors"] or row["incomplete"] or row["partial"] or row["skipped"]
+                                    or not row["known"]):
+            phase = "partial"
+        items.append(dict(entry, **_metrics(row), id=row["mid"], status=phase, aliases=aliases[:64],
+                          aliases_clipped=len(aliases) > 64, loaded=bool(row["snapshot"]), reused=bool(row["reused"]),
+                          imagebase=meta.get("imagebase"), language=meta.get("language"),
+                          install_name=meta.get("install_name"), dependencies=meta.get("dependencies", [])[:128]))
+    return _slice(context, items, limit, start, total)
+
+
+def _row(row):
+    fields = ("rva", "address", "name", "size", "signature", "namespace", "status", "reason", "module_name")
+    return {k: row[k] for k in fields} | {"module": row["mid"], "thunk": bool(row["thunk"]),
+               "exported": bool(row["exported"]), "entry_point": bool(row["entry"]),
+               "group": row["label"] or row["cluster"] or "", "component": row["component"] or ""}
+
+
+_FROM = """ FROM functions f JOIN members s USING(mid)
+    LEFT JOIN notes n ON n.pid=s.pid AND n.mid=s.mid AND n.rva=f.rva
+    LEFT JOIN assignments a ON a.pid=s.pid AND a.fid=f.fid """
+_COLUMNS = "SELECT f.*,s.name AS module_name,n.label,a.cluster,a.component"
+
+
+def lookup(db, pid, mid, rva):
+    return one(db, _COLUMNS + _FROM + "WHERE s.pid=? AND f.mid=? AND f.rva=?", pid, mid, hexadecimal(rva))
+
+
+def functions(db, pid, module=None, q="", status="", group="", cursor=None, limit=60, start=1):
+    if status and status not in STATES:
+        raise ValueError("Unknown body filter.")
+    if not 1 <= limit <= 200 or not 1 <= start <= (1 << 53) or (cursor and start != 1) or len(q) > 384:
+        raise ValueError("Invalid function page.")
+    pr = project(db, pid)
+    q = q.strip()
+    # The high-water marks preserve membership as pages and bodies arrive.
+    # An edit to the requested grouping explicitly invalidates that query.
+    context = (pid, "functions", module or "", q, status, group, pr["revision"] if group else 0)
+    if cursor:
+        high, done, after, start, total = unpack_cursor(context, cursor, 5)
+        jump = 0
+    else:
+        high = db.execute("SELECT coalesce(max(fid),0) FROM functions").fetchone()[0]
+        done = db.execute("SELECT coalesce(max(jid),0) FROM jobs").fetchone()[0]
+        after, jump = 0, start - 1
+    where, args = ["s.pid=?", "f.fid<=?"], [pid, high]
+    if module:
+        member(db, pid, module)
+        where.append("f.mid=?")
+        args.append(module)
+    if status == "pending":
+        where.append("(f.completed IS NULL OR f.completed>?)")
+        args.append(done)
+    elif status:
+        where.append("f.status=? AND f.completed<=?")
+        args.extend((status, done))
+    if q:
+        if re.fullmatch(r"-?0x[0-9a-fA-F]{1,16}", q):
+            where.append("(f.rva=? OR f.address=?)")
+            args.extend((hexadecimal(q), hexadecimal(q)))
+        else:
+            value = q.lower()
+            where.append("""(instr(lower(f.name),?) OR instr(lower(f.namespace),?) OR
+                             instr(lower(f.signature),?) OR instr(lower(s.name),?))""")
+            args.extend([value] * 4)
+    if group:
+        where.append("""(a.component=? OR (coalesce(n.label,'')='' AND a.cluster=?)
+                      OR ('manual:' || n.label)=?)""")
+        args.extend([group] * 3)
+    query = _FROM + "WHERE " + " AND ".join(where)
+    if not cursor:
+        if not (status or q or group):
+            if module:
+                total = member(db, pid, module)["known"]
+            else:
+                total = one(db, "SELECT coalesce(sum(known),0) FROM members JOIN modules USING(mid) WHERE pid=?", pid)[0]
+        else:
+            total = db.execute("SELECT count(*)" + query, args).fetchone()[0]
+    rows = db.execute(_COLUMNS + query + " AND f.fid>? ORDER BY f.fid LIMIT ? OFFSET ?",
+                      (*args, after, limit + 1, jump)).fetchall()
+    more = pack_cursor(context, high, done, rows[limit-1]["fid"], start + limit, total) if len(rows) > limit else None
+    before = rows[0]["fid"] - 1 if rows else (after if not jump else high)
+    return {"items": [_row(r) for r in rows[:limit]], "next": more, "start": start, "total": total,
+            "start_cursor": pack_cursor(context, high, done, before, start, total)}
+
+
+def reference(db, pid, mid, rva):
+    row = db.execute("""SELECT f.name,f.rva,f.address,s.name FROM functions f JOIN members s USING(mid)
+                    WHERE s.pid=? AND f.mid=? AND f.rva=?""", (pid, mid, rva)).fetchone()
+    return (dict(module=mid, rva=row[1], name=row[0], address=row[2], module_name=row[3]) if row else None)
+
+
+def body(db, pid, mid, rva):
+    row = lookup(db, pid, mid, rva)
+    payload = db.execute("SELECT payload FROM bodies WHERE fid=?", (row["fid"],)).fetchone()
+    if not payload:
+        return None
+    return json.loads(zlib.decompress(payload[0]))
+
+
+def note(db, pid, mid, rva):
+    row = db.execute("SELECT * FROM notes WHERE pid=? AND mid=? AND rva=?", (pid, mid, rva)).fetchone()
+    if not row:
+        return {"revision": 0, "text": "", "group": "", "inherited": False}
+    return {"revision": row["revision"], "text": row["text"], "group": row["label"],
+            "updated": row["updated"], "inherited": bool(row["inherited"])}
+
+
+def save_note(db, pid, module, rva, revision, text, group=""):
+    if type(revision) is not int or not isinstance(text, str) or not isinstance(group, str):
+        raise ValueError("Invalid note.")
+    if len(text) > 16000 or len(group) > 120 or "\0" in text or any(ord(x) < 32 for x in group):
+        raise ValueError("Check the note length and group name.")
+    rva, group = hexadecimal(rva), group.strip()
+    lookup(db, pid, module, rva)
+    prev = note(db, pid, module, rva)
+    if prev["revision"] != revision:
+        raise Conflict("The saved note changed. Reopen it before saving.")
+    if (prev["text"], prev["group"]) == (text, group) and not prev["inherited"]:
+        return prev
+    now = stamp()
+    db.execute("""INSERT OR IGNORE INTO note_history SELECT * FROM notes
+             WHERE pid=? AND mid=? AND rva=?""", (pid, module, rva))
+    db.execute("INSERT OR REPLACE INTO notes VALUES(?,?,?,?,?,?,?,0)",
+               (pid, module, rva, revision + 1, text, group, now))
+    db.execute("UPDATE projects SET updated=?,revision=revision+? WHERE id=?",
+               (now, int(group != prev["group"]), pid))
+    return note(db, pid, module, rva)
+
+
+def select(db, pid, module, rva=None):
+    member(db, pid, module)
+    if rva is not None:
+        rva = hexadecimal(rva)
+        row = lookup(db, pid, module, rva)
+        if row["status"] == "pending":
+            db.execute("UPDATE functions SET priority=? WHERE fid=?", (time.time_ns(), row["fid"]))
+    db.execute("UPDATE projects SET selected_module=?,selected_rva=?,updated=? WHERE id=?",
+               (module, rva, stamp(), pid))
+    _active(db, pid)
+    return {"selection": {"module": module, "rva": rva}}
+
+
+def detail(db, pid, module, rva, refine=True):
+    from .deep_facts import refine as properties
+    from .deep_graph import edges
+    rva = hexadecimal(rva)
+    fn = lookup(db, pid, module, rva)
+    data = body(db, pid, module, rva)
+    if data is not None:
+        data["facts"] = properties(data, enabled=refine)
+    incoming = edges(db, pid, module, rva, direction="in", limit=20)
+    outgoing = edges(db, pid, module, rva, direction="out", limit=20)
+    return {"function": _row(fn), "body": data, "note": note(db, pid, module, rva),
+            "incoming": incoming["items"], "outgoing": outgoing["items"],
+            "more_incoming": incoming["next"], "more_outgoing": outgoing["next"]}
