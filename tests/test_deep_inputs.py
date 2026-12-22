@@ -69,7 +69,7 @@ class Inputs(unittest.TestCase):
         self.assertEqual(inputs.identify(b"words", "a.txt"), "resource")
         with patch.object(inputs.shutil, "disk_usage") as usage:
             usage.return_value.free = inputs.RESERVE + 32
-            with self.assertRaisesRegex(RuntimeError, "8 GiB"):
+            with self.assertRaisesRegex(inputs.DiskReserveError, "8 GiB"):
                 inputs.space(Path("."), 33)
             self.assertGreater(inputs.space(Path("."), 32), inputs.RESERVE)
 

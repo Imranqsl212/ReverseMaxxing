@@ -70,10 +70,14 @@ def validate_selection(files):
     return total, largest
 
 
+class DiskReserveError(RuntimeError):
+    """A resumable capacity limit, independent of parser and engine failures."""
+
+
 def space(folder: Path, needed: int = 0) -> int:
     free = shutil.disk_usage(folder).free
     if free < RESERVE + needed:
-        raise RuntimeError("Low disk space. Keep 8 GiB free in addition to the selected files and working copies.")
+        raise DiskReserveError("Low disk space. Keep 8 GiB free in addition to the selected files and working copies.")
     return free
 
 

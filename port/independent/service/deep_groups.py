@@ -5,9 +5,8 @@ from math import log2
 import sqlite3
 from time import monotonic
 
-from . import deep_cpp
+from . import deep_cpp, deep_inputs
 from .deep_index import pack_cursor, stamp, unpack_cursor
-from .deep_inputs import space
 from .deep_store import _counter, project
 
 
@@ -289,7 +288,7 @@ def build(store, pid, cancelled=lambda: False):
             return False
         count, edge_count = db.execute("""SELECT coalesce(sum(known),0),coalesce(sum(direct+other),0)
                   FROM modules JOIN members USING(mid) WHERE pid=?""", (pid,)).fetchone()
-        space(store.root, count * 640 + edge_count * 160)
+        deep_inputs.space(store.root, count * 640 + edge_count * 160)
         db.set_progress_handler(lambda: int(cancelled()), 20_000)
         try:
             db.execute("BEGIN")

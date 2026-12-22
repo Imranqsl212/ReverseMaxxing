@@ -4,9 +4,8 @@ import json
 import sqlite3
 from time import monotonic
 
-from . import deep_calls, deep_catalog as catalog, deep_engine_ranges as reader
+from . import deep_calls, deep_catalog as catalog, deep_engine_ranges as reader, deep_inputs
 from .deep_index import dump, hexadecimal, pack_cursor, stamp, unpack_cursor
-from .deep_inputs import space
 
 TABLES = """
 CREATE TABLE IF NOT EXISTS range_state(
@@ -142,7 +141,7 @@ def run(store, pid, mid, cancelled=lambda: False, *, batch_size=128):
             for batch in stream.batches(after=state["processed"], limit=batch_size):
                 if cancelled():
                     return False
-                space(store.root, 8 << 20)
+                deep_inputs.space(store.root, 8 << 20)
                 if not _commit(store,pid,mid,state,batch,started):
                     return False
                 started = monotonic()

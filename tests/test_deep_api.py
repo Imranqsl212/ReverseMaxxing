@@ -93,6 +93,7 @@ class API(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(self.api.deep.close)
         self.addAsyncCleanup(self.api.guide.close)
         intake = importlib.import_module(PACKAGE + ".deep_inputs")
+        self.check_disk = intake.space
         self.enterContext(patch.object(intake, "space", return_value=20 << 30))
         self.backend = LocalEngine()
         self.client = await self.enterAsyncContext(httpx.AsyncClient(
@@ -347,6 +348,34 @@ class API(unittest.IsolatedAsyncioTestCase):
         reverse = await self.call(next_pid + "/compare", params=dict(ref, other=pid[1:]))
         self.assertEqual(reverse["projects"], {"current": next_pid[1:], "other": pid[1:], "support": None})
         self.assertEqual((await self.post(pid + "/activate"))["active"], pid[1:])
+
+    async def test_disk_reserve_at_grouping_reports_reason_and_keeps_commits(self):
+        # Exercise the real reserve policy with one byte too little. Only the
+        # in-memory usage report is synthetic. The worker still owns the job.
+        intake = importlib.import_module(PACKAGE + ".deep_inputs")
+        groups = importlib.import_module(PACKAGE + ".deep_groups")
+        build = groups.build
+        def short_by_one(folder, needed):
+            with patch.object(intake.shutil, "disk_usage") as usage:
+                usage.return_value.free = intake.RESERVE + needed - 1
+                return self.check_disk(folder, needed)
+        def shortage(*args):
+            with patch.object(intake, "space", short_by_one):
+                return build(*args)
+        with patch.object(groups, "build", shortage):
+            pid = await self.submit()
+            paused = await self.finish(pid, "paused")
+        self.assertEqual(paused["phase"], "groups")
+        self.assertIn("8 GiB", paused["reason"])
+        self.assertFalse(paused["grouped"])
+        self.assertGreater(paused["known"], 0)
+        self.assertGreater(paused["successful"], 0)
+        self.assertEqual(paused["errors"], 0)
+        await self.post(pid + "/resume")
+        finished = await self.finish(pid)
+        self.assertTrue(finished["grouped"])
+        self.assertEqual(finished["known"], paused["known"])
+        self.assertEqual(finished["successful"], paused["known"])
 
     async def test_action_search_accepts_only_bounded_words_and_reports_limited_coverage(self):
         pid = await self.submit()

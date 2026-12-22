@@ -85,6 +85,8 @@ class Runner:
             except asyncio.CancelledError:
                 self._halt()
                 raise
+            except deep_inputs.DiskReserveError:
+                await self._interrupt(pid, "paused", "Low disk space. Free space for working copies plus 8 GiB, then resume.")
             except (OSError, sqlite3.Error):
                 await self._interrupt(pid, "paused", "Check storage and free space before resuming.")
             except RuntimeError:
