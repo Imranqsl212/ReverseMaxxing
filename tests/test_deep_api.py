@@ -501,6 +501,49 @@ class API(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(point["label"], str(await self.call(pid + "/report")))
         self.assertEqual(state, await self.call(pid))
 
+    async def test_walk_a_verified_direct_call_into_an_export_before_engine_navigation(self):
+        from test_deep_engine_unwind import CAPSTONE
+        from test_deep_range_imports import drawing
+        from test_deep_engine_plt import image
+        if not CAPSTONE:
+            self.skipTest("Frame routes use the optional Capstone decoder")
+        # Two separate arithmetic frames. Only the second asks the shared library.
+        source = bytearray(drawing())
+        source[0x600:0x605] = bytes.fromhex("90 90 90 90 90")
+        pid = await self.submit([("editor.so", bytes(source)), ("paint.so", image(supplier=True))])
+        before = await self.finish(pid)
+        mid, lib = [m["id"] for m in (await self.call(pid + "/modules"))["items"]]
+        frame = await self.call(pid + "/preview", params=dict(module=mid, rva="0x600", unwind=True))
+        point = {k: frame[k] for k in ("module", "rva", "fingerprint")}
+        jobs, native = await self.call(pid + "/jobs"), len(self.backend.calls)
+        endpoint = pid + "/frame-route"
+        data = dict(point, q="Paint_WiDtH")
+        reply = await self.client.post(str(self.client.base_url).rstrip("/") + endpoint, json=data)
+        self.assertEqual(reply.status_code, 200, reply.text[:200])
+        self.assertIn("no-store", reply.headers["cache-control"])
+        self.assertNotIn(data["q"], str(reply.request.url))
+        result = reply.json()
+        self.assertEqual(result["status"], "found")
+        self.assertTrue(result["partial"])
+        self.assertEqual(result["digest"], hashlib.sha256(source).hexdigest())
+        self.assertEqual(result["project"], pid.strip("/"))
+        first, second = result["steps"]
+        self.assertEqual((first["source"], first["site"], first["target"]), ("0x600", "0x605", "0x610"))
+        self.assertEqual((second["source"], second["site"], second["target"]), ("0x610", "0x610", None))
+        self.assertEqual(second["name"], "paint_width")
+        self.assertEqual(second["thunk"], "0x650")
+        self.assertEqual(second["import"]["candidates"][0]["mid"], lib)
+        self.assertEqual((await self.post(endpoint, json=dict(point, q="0x610")))["steps"], [first])
+        negative = await self.post(endpoint, json=dict(point, q="missingAPI"))
+        self.assertEqual((negative["status"], negative["steps"]), ("unknown", []))
+        self.assertIn("static-only", result["limits"])
+        for q in ("a", "\t", "one\ntwo", "Q"*129, "0x???"):
+            await self.post(endpoint, json=dict(point, q=q), code=422)
+        await self.post(endpoint, json=dict(data, fingerprint="0"*64), code=409)
+        await self.post(endpoint, json=dict(data, module="0"*64), code=404)
+        self.assertEqual((before, jobs, native), (await self.call(pid), await self.call(pid+"/jobs"),
+                                                  len(self.backend.calls)))
+
     async def test_frame_place_survives_a_restart_without_copying_a_query_or_raising_priority(self):
         from test_deep_addresses import picture, CAPSTONE
         if not CAPSTONE:

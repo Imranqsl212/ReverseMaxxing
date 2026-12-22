@@ -44,6 +44,11 @@ class ForgetPlace(Model):
     expected: ProjectID
 
 
+class FrameRoute(Location):
+    fingerprint: ModuleID
+    q: str = Field(min_length=2, max_length=128)
+
+
 class DeclarationStep(Model):
     module: ModuleID | None = None
     limit: int = Field(default=32, ge=1, le=64, strict=True)
@@ -256,6 +261,26 @@ class Service:
         @api.get("/deep/{pid}/preview")
         async def preview(pid: ProjectID, module: ModuleID, rva: RVA, unwind: bool = False):
             return await deep_catalog.preview(self.local().store, pid, module, rva, unwind=unwind)
+
+        @api.post("/deep/{pid}/frame-route")
+        async def frame_route(pid: ProjectID, item: FrameRoute, request: Request, response: Response):
+            from . import deep_frame_route
+            response.headers["Cache-Control"] = "no-store"
+            async with self._verifying:
+                job = asyncio.create_task(deep_frame_route.search(
+                    self.local().store, pid, item.module, item.rva, item.fingerprint, item.q))
+                try:
+                    while not job.done():
+                        await asyncio.wait([job], timeout=.1)
+                        if not job.done() and await request.is_disconnected():
+                            raise HTTPException(409, "Frame search stopped.")
+                    return job.result()
+                except deep_frame_route.Stale as exc:
+                    raise HTTPException(409, str(exc)) from None
+                finally:
+                    if not job.done():
+                        job.cancel()
+                        await asyncio.gather(job, return_exceptions=True)
 
         def apply_place(pid, expected, point=None):
             try:

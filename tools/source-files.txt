@@ -175,6 +175,7 @@ port/independent/service/deep_facts_results.py
 port/independent/service/deep_facts_trace.py
 port/independent/service/deep_facts_windows.py
 port/independent/service/deep_fragments.py
+port/independent/service/deep_frame_route.py
 port/independent/service/deep_graph.py
 port/independent/service/deep_groups.py
 port/independent/service/deep_index.py
@@ -351,6 +352,7 @@ tests/test_deep_facts_reads.py
 tests/test_deep_facts_results.py
 tests/test_deep_flow.py
 tests/test_deep_fragments.py
+tests/test_deep_frame_route.py
 tests/test_deep_graph.py
 tests/test_deep_groups.py
 tests/test_deep_index.py
