@@ -48,6 +48,7 @@ const problems={
     'Имена совпадают. Выберите общую папку, чтобы сохранить оба пути.'],
   size:['The selection exceeds the exact byte counter.','Не удалось точно вычислить размер выбранных файлов.'],
   name:['Enter a project name of up to 120 characters.','Введите название проекта длиной до 120 символов.'],
+  memory:['Choose an engine memory profile.','Выберите профиль памяти движка.'],
   manifest:['The file list exceeds 16 MiB. Choose a smaller folder.','Список файлов больше 16 МиБ. Выберите папку поменьше.'],
   file:['The file changed while Studio was reading it. Choose the file again.',
     'Во время чтения файл изменился. Выберите его заново.'],
@@ -159,14 +160,14 @@ function transfer(api){
       controller.abort()
       publish({...snapshot,stopping:true})
     },
-    async begin(plan,title,base){
+    async begin(plan,title,base,memory){
       if(controller)return
       controller=new AbortController()
       unsaved.add(controller)
-      publish({plan,title,base,running:true})
+      publish({plan,title,base,memory,running:true})
       let tick=0
       try{
-        const result=await importDeep({api,plan,title,base,signal:controller.signal,update:progress=>{
+        const result=await importDeep({api,plan,title,base,memory,signal:controller.signal,update:progress=>{
           const time=performance.now()
           if(time-tick>=120||!snapshot.progress||progress.index===plan.files.length){
             tick=time
@@ -174,7 +175,7 @@ function transfer(api){
           }
         }})
         publish({done:result.id})
-      }catch(error){publish({plan,title,base,error})}
+      }catch(error){publish({plan,title,base,memory,error})}
       finally{unsaved.delete(controller);controller=null}
     }
   }
@@ -262,12 +263,30 @@ export function createDeep(React,{api,download,notify,uiText:t}){
       (data.indexed?'':t(' found so far',' из найденных'))
   }
 
+  const memoryLabel=choice=>choice==='compact'?t('Compact','Экономный'):
+    choice==='standard'?t('Standard','Стандартный'):t('Auto','Авто')
+
+  function EngineMemory({memory,budget}){
+    const profile=(key,heap,cpus)=>option(key,memoryLabel(key)+' · '+number(heap)+t(' MiB',' МиБ')+
+      ' · '+number(cpus)+t(' active JVM CPUs',' активных ЦП для JVM'))
+    return h('div',{className:'dpa-memory'},
+      h('label',null,t('Engine memory','Память движка'),
+        h('select',tag('memory',{value:memory,onChange:e=>budget(e.target.value),'aria-describedby':'dpa-memory-help'}),
+          option('auto',memoryLabel('auto')),profile('compact',900,2),profile('standard',1800,4))),
+      h('small',{id:'dpa-memory-help'},
+        memory==='auto'&&t('Auto keeps a compatible previous profile. Otherwise, Macs with at most 8 GiB of RAM use 900 MiB. Other systems use 1,800 MiB. ',
+          'Авто сохраняет совместимый профиль прошлой сборки. Иначе на Mac с памятью до 8 ГиБ действует лимит 900 МиБ, на остальных системах — 1800 МиБ. '),
+        t('The limit applies only to the JVM heap. A different limit uses a separate index.',
+          'Лимит относится только к куче JVM. При смене лимита используется отдельный индекс.')))
+  }
+
   function Picker({projects,base='',onDone,onClose,open,task}){
     const input=useRef(),directory=useRef()
     const [plan,choose]=useState(task.plan)
     const [title,rename]=useState(task.title||'')
     const previous=projects.filter(p=>p.ready??!['uploading','cancelled'].includes(p.status))
     const [source,compare]=useState(task.base||previous.find(p=>p.id===base)?.id||'')
+    const [memory,budget]=useState(task.memory||'auto')
     const [error,fail]=useState()
     const [show,more]=useState(8)
     const files=event=>{
@@ -320,7 +339,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         !plan&&h('p',{className:'dpa-dim'},t('PE, ELF, Mach-O and application folders. Resources can appear in the inventory without a code analysis.',
           'PE, ELF, Mach-O и папки приложений. Ресурсы могут войти в опись без разбора кода.')),
         problemView,
-        plan&&h('form',{className:'dpa-form',onSubmit:e=>{e.preventDefault();upload.begin(plan,title,source)}},
+        plan&&h('form',{className:'dpa-form',onSubmit:e=>{e.preventDefault();upload.begin(plan,title,source,memory)}},
           h('label',null,t('Project name','Имя проекта'),
             h('input',tag('name',{required:true,value:title,onChange:e=>rename(e.target.value)}))),
           !!previous.length&&h('label',null,t('Previous build','Предыдущая сборка'),
@@ -328,11 +347,12 @@ export function createDeep(React,{api,download,notify,uiText:t}){
               option('',t('Independent project','Отдельный проект')),...previous.map(p=>option(p.id,nameOf(p))))),
           source&&h('p',{className:'dpa-dim'},t('Notes from identical modules are copied and marked for review.',
             'Заметки из идентичных модулей будут скопированы и отмечены для проверки.')),
-          h('details',null,h('summary',null,t('Files','Файлы'),' · ',number(plan.files.length),' · ',size(plan.bytes),
-            plan.bytes>=1024&&' · '+exact(plan.bytes)),
+          h('details',tag('import-details'),h('summary',null,t('Files','Файлы'),' · ',number(plan.files.length),' · ',size(plan.bytes),
+            plan.bytes>=1024&&' · '+exact(plan.bytes),' · JVM ',memoryLabel(memory)),
             h('div',{className:'dpa-manifest'},...plan.entries.slice(0,show).map(({path,size:n})=>
               h('div',{key:path},h('span',null,path),h('code',null,size(n)))),
-            show<plan.entries.length&&button(t('Show more','Показать ещё'),()=>more(n=>n+50)))),
+            show<plan.entries.length&&button(t('Show more','Показать ещё'),()=>more(n=>n+50))),
+            h(EngineMemory,{memory,budget})),
           h('p',{className:'dpa-dim'},t('The original files stay unchanged. Each build has its own index and notes.',
             'Исходные файлы останутся без изменений. Для каждой сборки сохраняются отдельный индекс и заметки.')),
           h('div',{className:'dpa-actions'},
@@ -486,7 +506,10 @@ export function createDeep(React,{api,download,notify,uiText:t}){
       h('p',{className:'dpa-dim'},t('Input','На входе'),' · ',size(data.bytes),
         '  /  ',label('files'),' · ',number(data.files),'  /  ',
         t('Modules loaded','Загружено модулей'),' · ',number(data.loaded),' / ',number(data.modules),
-        '  /  ',t('Reused','Использовано повторно'),' · ',number(data.reused)),
+        '  /  ',t('Reused','Использовано повторно'),' · ',number(data.reused),
+        Number.isSafeInteger(data.heap_mib)&&data.heap_mib>0&&h('span',tag('heap',{
+          'data-memory':data.memory,'data-heap-mib':data.heap_mib}),
+          '  /  ',t('JVM heap limit','Лимит кучи JVM'),' · ',number(data.heap_mib),t(' MiB',' МиБ'))),
       data.blocked>0&&h('p',{className:'dpa-warn'},t('Blocked modules','Модули с остановленным анализом'),' · ',number(data.blocked)),
       h(Coverage,{data}),h(Counts,{data}),
       !data.indexed&&h('p',{className:'dpa-warn'},

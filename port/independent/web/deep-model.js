@@ -50,21 +50,22 @@ export function prepareFiles(source){
   return {files,entries,name,bytes}
 }
 
-export function manifest(plan,title,base){
+export function manifest(plan,title,base,memory='auto'){
   const name=title.trim()
   if(!name||Array.from(name).length>120)throw fail('name')
   if(base&&!projectId(base))throw fail('identity')
-  const body=JSON.stringify({name,files:plan.entries,...(base?{base}:{})})
+  if(!['auto','compact','standard'].includes(memory))throw fail('memory')
+  const body=JSON.stringify({name,files:plan.entries,...(base?{base}:{}),...(memory==='auto'?{}:{memory})})
   if(new TextEncoder().encode(body).length>16*1024*1024)throw fail('manifest')
   return body
 }
 
 // Wait for a receipt before cancelling. This prevents an in-flight creation
 // or file write from racing a cancellation with an unknown project ID.
-export async function importDeep({api,plan,title,base,signal,update}){
+export async function importDeep({api,plan,title,base,memory,signal,update}){
   const check=()=>{if(signal.aborted)throw fail('cancelled')}
   check()
-  const created=await api('/deep',{method:'POST',body:manifest(plan,title,base)})
+  const created=await api('/deep',{method:'POST',body:manifest(plan,title,base,memory)})
   const path=projectURL(created?.id)
   const {id,chunk,free,estimate,reserve}=created
   let received=0,processed=0

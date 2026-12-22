@@ -7,6 +7,7 @@ import {prepareFiles,manifest,importDeep,queryURL,projectURL,siteAddress,codeInd
 import {questionDraft,questionInput,questionSave,validAnswer,questionText,
   callLookup,callURL,callRows,callPage} from '../port/independent/web/deep-questions.js'
 import {supportsClasses,classRows,classPage,parentPosition,classFunction} from '../port/independent/web/deep-classes.js'
+import {operationObservations} from '../port/independent/web/deep-inspector.js'
 
 const id='a'.repeat(32),moduleA='1'.repeat(64),moduleB='2'.repeat(64)
 const target={module:moduleA,rva:'0x1ff'}
@@ -836,5 +837,73 @@ test('C++ parent data stays distinct from code and jump history contains only se
   assert.deepEqual(classFunction(mach,box.slots[0],detail),{module:moduleA,rva:'0x3b24'})
   for(const wrong of [null,{function:{module:moduleB,rva:'0x3b24'}},{function:{module:moduleA,rva:ancestor.rva}}]){
     assert.equal(classFunction(mach,box.slots[0],wrong),null)
+  }
+})
+
+const location=(operation,opcode,address)=>({operation,opcode,address,block:'1',lines:[7]})
+const observed=(...items)=>({version:1,enabled:true,partial:false,reasons:[],items})
+
+test('Operation evidence keeps masks, reads and returns scoped to recorded sites',()=>{
+  const mask=location('a','INT_AND','0x1008'),load=location('b','LOAD','0x100c'),exit=location('c','RETURN','0x1010')
+  const ops=new Map([mask,load,exit].map(op=>[op.operation,op]))
+  const packet=observed(
+    {kind:'input-mask',parameter:0,input_bits:32,retained_bits:8,sites:[mask]},
+    {kind:'indexed-read',parameter:1,size_bytes:2,stride_bytes:2,sites:[{...load,mnemonic:'ldrsh'}]},
+    {kind:'return-conversion',output_bits:32,retained_bits:8,sites:[mask],returns:[exit]})
+  assert.deepEqual(operationObservations(packet,{ops}),packet)
+  assert.equal(operationObservations(null,{ops}),null)
+  assert.equal(operationObservations({...packet,enabled:false},{ops}),null)
+  assert.equal(operationObservations(observed(),{ops}),null)
+  for(const bad of [{address:'0x1009'},{opcode:'INT_ADD'}]){
+    const other=new Map(ops).set(mask.operation,{...mask,...bad})
+    const result=operationObservations(packet,{ops:other})
+    assert.equal(result.partial,true)
+    assert.deepEqual(result.items,[packet.items[1]])
+  }
+  const extension={...mask,opcode:'INT_SEXT'}
+  const wide={kind:'return-conversion',input_bits:32,output_bits:64,sites:[extension],returns:[exit]}
+  assert.deepEqual(operationObservations(observed(wide),{ops:new Map(ops).set('a',extension)}).items,[wide])
+  assert.equal(operationObservations(observed({...wide,input_bits:0}),{ops}).items.length,0)
+  assert.equal(operationObservations({...packet,version:9},{ops}).items.length,0)
+})
+
+test('An observed address crosses only the same linked direct call with the exact recorded target',()=>{
+  const source={module:moduleA,rva:'0x120',address:'0x100120'}
+  const target={module:moduleA,rva:'0x480',address:'0x100480'}
+  const edge={source,target,site:'0x15c',status:'linked',kind:'direct'}
+  const call=location('call','CALL','0x10015c')
+  const item={kind:'forwarded-address',caller_parameter:0,callee_parameter:1,bits:64,call,target:target.address,
+    sites:[{...location('load','LOAD','0x100488'),access:'read',offset:0,size_bytes:4},
+      {...location('save','STORE','0x100490'),access:'write',offset:8,size_bytes:4}]}
+  const packet=observed(item),context={edge,site:call.address,operation:call.operation}
+  assert.deepEqual(operationObservations(packet,context),packet)
+  for(const change of [{status:'possible'},{computed:true},{kind:'import'},{site:call.address},
+    {target:{...target,module:moduleB}},{target:{...target,address:'0x100484'}},{target:{...target,rva:'0x489'}}]){
+    assert.deepEqual(operationObservations(packet,{...context,edge:{...edge,...change}}).items,[])
+  }
+  assert.deepEqual(operationObservations(packet,{...context,operation:'other'}).items,[])
+  assert.deepEqual(operationObservations(packet,{...context,site:'0x10015d'}).items,[])
+  assert.deepEqual(operationObservations(packet,{ops:new Map()}).items,[])
+})
+
+test('Engine memory defaults to the compatible profile and sends an explicit JVM choice only on request',async()=>{
+  const plan=prepareFiles([fakeFile('drawing',16)])
+  const auto=manifest(plan,'Drawing',id)
+  assert.equal(manifest(plan,'Drawing',id,'auto'),auto)
+  assert.ok(!Object.hasOwn(JSON.parse(auto),'memory'))
+  for(const memory of ['auto','compact','standard']){
+    let creation
+    const api=async(path,{body})=>{
+      if(path==='/deep'){
+        creation=JSON.parse(body)
+        return {id,chunk:4096,bytes:plan.bytes}
+      }
+      return path.endsWith('/start')?{id,status:'queued'}:{offset:16,done:true}
+    }
+    await importDeep({api,plan,title:'Drawing',base:id,memory,signal:new AbortController().signal,update:()=>{}})
+    assert.deepEqual(creation,{name:'Drawing',files:plan.entries,base:id,...(memory==='auto'?{}:{memory})})
+  }
+  for(const memory of ['','compact ',null,900,'advanced',{}]){
+    assert.throws(()=>manifest(plan,'Drawing',id,memory),tagged('memory'))
   }
 })

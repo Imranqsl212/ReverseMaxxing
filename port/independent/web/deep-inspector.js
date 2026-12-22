@@ -36,6 +36,19 @@ const names={
   'declared-sign':['Sign differs from the declaration','Знак отличается от объявления'],
   'field-sign':['Sign differs from the field','Знак отличается от типа поля'],
   'field-mixed':['Different field uses','Разные трактовки поля'],
+  'input-mask':['Input mask','Маска на входе'],
+  'return-conversion':['Conversion before return','Преобразование перед возвратом'],
+  'indexed-read':['Indexed read','Чтение по индексу'],
+  'forwarded-address':['Address passed to a function','Передача адреса в функцию'],
+  'invalid-observations':['Invalid operation data','Некорректные данные об операциях'],
+  'incomplete-observations':['Incomplete operation data','Данных об операциях недостаточно'],
+  'observation-limit':['Operation summary limit reached','Достигнут предел сводки операций'],
+  'observation-mismatch':['A record did not match this selection','Запись не соответствует выбранному фрагменту'],
+  'parameter-order-unresolved':['Uncertain parameter order','Не установлен порядок параметров'],
+  'module-identity':['No matching module identity','Не подтверждено совпадение модулей'],
+  'call-site-ambiguous':['Ambiguous call site','Неоднозначное место вызова'],
+  'call-target-unverified':['Unverified call target','Цель вызова не подтверждена'],
+  'argument-width-mismatch':['Argument counts or widths differ','Количество или ширина аргументов различается'],
   saved:['Saved locally','Сохранено локально'],pending:['Unsaved','Не сохранено'],
   saving:['Saving…','Сохраняем…'],failed:['Save failed','Сохранить не удалось'],
   conflict:['A newer revision exists','Есть более новая версия'],
@@ -46,6 +59,57 @@ const names={
   'pseudocode-limit':['Pseudocode reached a display limit.','Достигнуто ограничение объёма псевдокода.'],
   'prototype-only':['Only a prototype is available.','Доступен только прототип.'],
   'no-pseudocode':['Pseudocode unavailable.','Псевдокод недоступен.']
+}
+
+// Operation summaries do not change engine declarations. Bind each site to
+// the displayed operation or a verified direct call in the same image.
+function validObservation(item,{ops,edge,site,operation}){
+  const index=n=>Number.isSafeInteger(n)&&n>=0&&n<127
+  const positive=n=>Number.isSafeInteger(n)&&n>0
+  const validSite=s=>typeof s?.operation==='string'&&s.operation&&typeof s.opcode==='string'&&
+    typeof s.address==='string'&&/^0x[0-9a-f]{1,16}$/.test(s.address)&&
+    (s.mnemonic==null||typeof s.mnemonic==='string')&&
+    (s.block==null||typeof s.block==='string'||Number.isSafeInteger(s.block))&&
+    Array.isArray(s.lines)&&s.lines.length<=8&&s.lines.every(positive)
+  const bounded=sites=>Array.isArray(sites)&&sites.length>0&&sites.length<=8&&sites.every(validSite)
+  if(!bounded(item?.sites))return false
+  if(edge){
+    const {source,target}=edge
+    return item.kind==='forwarded-address'&&edge.kind==='direct'&&edge.status==='linked'&&!edge.computed&&
+      !!targetOf(source)&&!!targetOf(target)&&source.module===target.module&&source.rva!==target.rva&&
+      validSite(item.call)&&item.call.opcode==='CALL'&&site===item.call.address&&
+      (operation==null||operation===item.call.operation)&&siteAddress(source,edge.site)===site&&
+      item.target===target.address&&siteAddress(source,target.rva)===item.target&&item.bits===64&&
+      index(item.caller_parameter)&&index(item.callee_parameter)&&item.sites.every(s=>
+        Number.isSafeInteger(s.offset)&&positive(s.size_bytes)&&
+        (s.access==='read'&&s.opcode==='LOAD'||s.access==='write'&&s.opcode==='STORE'))
+  }
+  const recorded=s=>{
+    const op=ops?.get(s.operation)
+    return op?.address===s.address&&op.opcode===s.opcode&&op.block===s.block
+  }
+  if(!item.sites.every(recorded))return false
+  const is=opcode=>item.sites.every(s=>s.opcode===opcode)
+  const width=n=>[8,16,32,64].includes(n)
+  if(item.kind==='indexed-read')return index(item.parameter)&&is('LOAD')&&positive(item.size_bytes)&&
+    item.stride_bytes===item.size_bytes&&item.sites.every(s=>typeof s.mnemonic==='string'&&s.mnemonic)
+  if(item.kind==='input-mask')return index(item.parameter)&&is('INT_AND')&&width(item.input_bits)&&
+    width(item.retained_bits)&&item.retained_bits<item.input_bits
+  if(item.kind!=='return-conversion'||!width(item.output_bits)||!bounded(item.returns)||
+    !item.returns.every(s=>s.opcode==='RETURN'&&recorded(s)))return false
+  return is('INT_AND')?width(item.retained_bits)&&item.retained_bits<item.output_bits:
+    (is('INT_ZEXT')||is('INT_SEXT'))&&width(item.input_bits)&&item.input_bits<item.output_bits
+}
+
+export function operationObservations(data,context){
+  if(data?.enabled!==true)return null
+  if(data.version!==1||!Array.isArray(data.items)||data.items.length>16||
+    !Array.isArray(data.reasons)||!data.reasons.every(code=>typeof code==='string')){
+    return {items:[],partial:true,reasons:['invalid-observations']}
+  }
+  const items=data.items.filter(item=>validObservation(item,context))
+  if(items.length!==data.items.length)return {items,partial:true,reasons:[...data.reasons,'observation-mismatch']}
+  return items.length||data.partial?data:null
 }
 
 const pageSize=100
@@ -72,21 +136,80 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
       h('span',{className:'dpa-ref'},caption)
   }
 
-  function CompareCall({path,id}){
+  function ObservationSite({item,refRow,visit,jump}){
+    const caption=[item.mnemonic,item.opcode,item.address].filter(Boolean).join(' · ')
+    const point=()=>refRow?visit(refRow,null,item.address):jump('address',item.address)
+    return h('div',{className:'dpa-site'},
+      refRow&&item.access&&h('small',null,name(item.access),' · ',item.offset>=0?'+':'',number(item.offset),t(' B',' Б'),
+        ' · ',size(item.size_bytes)),
+      button(caption,point,tag('observation-site',{className:'dpa-link',title:item.operation,
+        'data-address':item.address,'data-rva':refRow?.rva,'data-module':refRow?.module,'data-operation':item.operation,
+        'aria-label':[t('Show operation','Показать операцию'),caption,
+          refRow&&symbolNames(refRow).display,item.operation].filter(Boolean).join(' · ')})),
+      item.block!=null&&h('small',null,t('Block ','Блок '),item.block),
+      !!item.lines.length&&h('small',null,'L',item.lines.join(' · L')))
+  }
+
+  function Observation({item,edge,visit,jump}){
+    const parameter=i=>name('parameter')+' '+number(i+1)
+    const low=t('Low bits retained','Сохранено младших битов')
+    const site=(row,refRow)=>h(ObservationSite,{key:(refRow?.rva||'')+row.operation,item:row,refRow,visit,jump})
+    let description
+    if(item.kind==='forwarded-address'){
+      description=h(Fragment,null,
+        h('p',null,parameter(item.caller_parameter),' → ',parameter(item.callee_parameter),' · ',bits(item.bits)),
+        site(item.call,edge.source),
+        h('strong',null,symbolNames(edge.target).display,' · ',item.target))
+    }else if(item.kind==='indexed-read'){
+      description=h(Fragment,null,
+        h('p',null,parameter(item.parameter),' · ',name('read'),' ',size(item.size_bytes),' · ',
+          t('Stride','Шаг'),' ',size(item.stride_bytes)),
+        small(t('The stride alone does not determine the array bounds or element type.',
+          'По шагу нельзя установить границы массива или тип элемента.')))
+    }else if(item.kind==='input-mask'){
+      description=h('p',null,parameter(item.parameter),' · ',bits(item.input_bits),' · ',low,' · ',number(item.retained_bits))
+    }else{
+      description=h('p',null,item.retained_bits?low+' · '+number(item.retained_bits):
+        name(item.sites[0].opcode==='INT_SEXT'?'sign-extend':'zero-extend')+' · '+bits(item.input_bits),
+        ' → ',bits(item.output_bits))
+    }
+    return h('article',{className:'dpa-fact','data-observation':item.kind},
+      h('strong',null,name(item.kind)),description,
+      ...item.sites.map(row=>site(row,edge?.target)),
+      ...(item.kind==='return-conversion'?item.returns.map(row=>site(row)):[]),
+      !edge&&h(Explore,{operation:item.sites[0].operation}))
+  }
+
+  function Observations({packet,edge,site,operation,ops,visit,jump}){
+    const result=operationObservations(packet,{edge,site,operation,ops})
+    if(!result)return null
+    const {items,partial,reasons}=result
+    const title=t('Operation evidence','Данные об операциях')+' · '+number(items.length)
+    const warning=partial&&hint([t('Incomplete evidence','Данные неполны'),...reasons.map(name)].join(' · '))
+    if(!items.length)return warning
+    return h(Fold,{title,open:items.length===1,tagName:'observations'},()=>h(Fragment,null,
+      small(t('Recorded operation widths alone cannot establish source types.',
+        'Ширина операций сама по себе не определяет исходные типы.')),
+      warning,
+      ...items.map((item,i)=>h(Observation,{item,key:i,edge,visit,jump}))))
+  }
+
+  function CompareCall({path,id,edge,visit}){
     const {data,loading,error,retry}=useRead(queryURL(path+'/call',{edge:id}))
     if(loading)return busy()
     if(error)return h(Failure,{error,retry})
     const result=data?.comparison
-    if(result?.status!=='compared')return small(t('Both bodies need matching evidence at this call site.',
-      'Нужны свидетельства из обеих функций для этого места вызова.'))
     return h(Fragment,null,
+      h(Observations,{packet:data?.observations,edge,site:data?.site,operation:result?.operation,visit}),
+      result?.status!=='compared'?small(t('Both bodies need matching evidence at this call site.',
+        'Нужны свидетельства из обеих функций для этого места вызова.')):h(Fragment,null,
       small(t('Caller → callee. Different widths or signs can reflect a conversion.',
         'Вызывающая функция → вызываемая. Различие в ширине или знаке может объясняться преобразованием.')),
       ...[...result.arguments,result.return].map((value,i)=>h('div',{className:'dpa-fact',key:i},
         h('strong',null,value.index!=null?name('argument')+' '+(value.index+1):name('return'),
           ' · ',name(value.status)),
         h('p',null,bits(value.caller_bits),' · ',sign(value.caller_signed),
-          ' → ',bits(value.callee_bits),' · ',sign(value.callee_signed)))))
+          ' → ',bits(value.callee_bits),' · ',sign(value.callee_signed))))))
   }
 
   function Edge({edge,visit,full,incoming,point,path,compact=false}){
@@ -94,7 +217,7 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
     const origin=previewText(edge.origin),reason=previewText(edge.reason)
     const check=path&&edge.status==='linked'&&edge.id!=null&&h(Fold,{
       tagName:'compare-call',title:t('Compare data at this call','Сверить данные вызова')},
-      ()=>h(CompareCall,{path,id:edge.id}))
+      ()=>h(CompareCall,{path,id:edge.id,edge,visit}))
     if(compact&&target&&edge.status==='linked')return h('article',{
       className:'dpa-edge dpa-hop','data-link':edge.status,'data-edge':edge.id,'data-site':site},
       h('div',{className:'dpa-hop-kind'},h('strong',null,label(kind)),
@@ -465,6 +588,7 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
       h('label',{className:'dpa-check'},
         h('input',tag('refine',{type:'checkbox',checked:refine,onChange:e=>toggle(e.target.checked)})),
         t('Show usage evidence','Показать факты использования')),
+      refine&&h(Observations,{packet:body?.observations,ops,jump}),
       enabled?h(Fragment,null,
         small(t('A use describes an operation at a specific address. The original declaration can remain unknown.',
           'Операции видны по конкретным адресам. Исходное объявление может оставаться неизвестным.')),
