@@ -151,10 +151,10 @@ export function callURL(path,{query,scope,cursor}){
 export function callPage(lookup,data,action,focus=''){
   const {trail}=lookup
   const cursor=data.start_cursor||lookup.cursor
-  if(action==='focus')return {...lookup,cursor,focus}
-  if(action==='next'&&data.next)return {...lookup,cursor:data.next,focus:'',
+  if(action==='focus')return {...lookup,cursor,focus,focusFirst:false}
+  if(action==='next'&&data.next)return {...lookup,cursor:data.next,focus:'',focusFirst:true,
     trail:[...trail.slice(-99),{cursor,focus:focus||lookup.focus}]}
-  if(action==='previous'&&trail.length)return {...lookup,...trail.at(-1),trail:trail.slice(0,-1)}
+  if(action==='previous'&&trail.length)return {...lookup,...trail.at(-1),focusFirst:!trail.at(-1).focus,trail:trail.slice(0,-1)}
   return lookup
 }
 
@@ -440,13 +440,15 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
     useLayoutEffect(()=>{
       type(query)
       aim(lookup.focus)
-      restore.current=lookup.focus||null
+      restore.current=lookup.focus||(lookup.focusFirst?true:null)
     },[url])
     useLayoutEffect(()=>{
       if(!restore.current||!data||problem)return
-      const index=rows.findIndex(row=>row.key===restore.current)
+      const index=restore.current===true&&rows.length?0:rows.findIndex(row=>row.key===restore.current)
       restore.current=null
+      if(typeof document!=='undefined'&&document.activeElement?.matches('input,select,textarea,[contenteditable=true]'))return
       if(index>=0)moveTo(index)
+      else input.current?.focus()
     },[data,url])
     const invalid=!callURL(path,callLookup(draft,scope))
     const changed=draft.trim()!==query
@@ -466,7 +468,9 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
             h('input',tag('api-query',{type:'search',maxLength:256,spellCheck:false,ref:input,value:draft,
               placeholder:t('Leave empty for all recorded sites','Оставьте пустым для всех мест вызова'),
               'aria-invalid':invalid,onChange:e=>type(e.target.value),onKeyDown:e=>{
-                if(e.key==='ArrowDown'&&!changed&&rows.length){e.preventDefault();moveTo(current)}
+                if(e.key==='ArrowDown'&&!e.shiftKey&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!changed&&rows.length){
+                  e.preventDefault();moveTo(current)
+                }
               }}))),
           h('button',tag('api-submit',{type:'submit',className:'primary',disabled:invalid}),t('Find calls','Найти вызовы'))),
         invalid&&h('p',{className:'dpa-warn',role:'status'},t('Use up to 256 characters on one line.',
@@ -501,7 +505,8 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
               'Среди записанных вызовов совпадений нет. Нераспознанные или косвенные вызовы могут не попасть в индекс.')):
           h(Fragment,null,
             h('div',{className:'dpa-head'},
-              h('small',null,t('↑ ↓ choose a site · Enter opens the instruction','↑ ↓ выбрать место · Enter открыть инструкцию')),
+              h('small',null,t('↑ ↓ choose a site · Enter opens the instruction','↑ ↓ выбрать место · Enter открыть инструкцию'),
+                (hasNext||trail.length>0)&&t(' · ← → pages',' · ← → страницы')),
               (hasNext||trail.length>0)&&h('div',{className:'dpa-actions'},
                 button(t('Previous','Назад'),previous,tag('api-previous',{disabled:!trail.length})),
                 h('span',null,number(data.start),'–',number(end),' / ',number(data.total)),

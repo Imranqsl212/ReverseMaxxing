@@ -146,6 +146,7 @@
 .dpa-catalog-row p{color:var(--secondary);margin-block:3px}
 .dpa-catalog-row p.dpa-warn{color:var(--warning)}
 .dpa-catalog-row>.dpa-actions{max-width:320px}
+.dpa-catalog-row button[aria-busy=true]{cursor:progress;color:var(--muted)}
 .dpa-catalog>.dpa-pagination{display:flex;flex-wrap:wrap;align-items:center;gap:10px 28px;padding:8px 0 0}
 .dpa-catalog>.dpa-pagination>.dpa-head{flex:1 1 250px}
 .dpa-catalog>.dpa-pagination form{margin-top:0;flex:1 1 180px;max-width:270px}

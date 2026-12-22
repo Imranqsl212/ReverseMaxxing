@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 import {prepareFiles,importDeep,queryURL,projectURL,post,firstView,timeline,move,verifyReport,
-  selections,targetOf,sameTarget,focusIndex,recentViews,canonicalRva,catalogURL,catalogCoverage,previewDetails,
+  selections,targetOf,sameTarget,focusIndex,adjacentPage,catalogNavigation,recentViews,canonicalRva,catalogURL,catalogCoverage,previewDetails,
   loaderImport,routeNodes,validRangePage,symbolNames} from './deep-model.js'
 import {createInspector} from './deep-inspector.js'
 import {createQuestions,callLookup} from './deep-questions.js'
@@ -579,19 +579,15 @@ export function createDeep(React,{api,download,notify,uiText:t}){
 
   function Pager({page,trail=[],go,start,allowJump=false,prefix=''}){
     const [input,type]=useState('')
-    const current=start.rva?{rva:start.rva}:{cursor:page.start_cursor||start.cursor||'',start:start.start||1}
-    const begin=page.start||current.start,end=begin+page.items.length-1
-    function previous(){
-      if(trail.length)go({...trail.at(-1),trail:trail.slice(0,-1)})
-      else go({cursor:'',start:Math.max(1,begin-60),trail:[]})
-    }
+    const begin=page.start||start.start||1,end=begin+page.items.length-1
+    const previous=adjacentPage(page,start,trail,false,allowJump)
+    const next=adjacentPage(page,start,trail,true,allowJump)
     return h('div',tag(prefix+'pager',{className:'dpa-pagination','data-start':begin,'data-total':page.total}),
       h('div',{className:'dpa-head'},
-        button(t('Previous','Назад'),previous,tag(prefix+'previous',{disabled:!trail.length&&(!allowJump||begin<=1)})),
+        button(t('Previous','Назад'),()=>go(previous),tag(prefix+'previous',{disabled:!previous})),
         h('span',{'aria-live':'polite'},page.items.length?number(begin)+'–'+number(end):'0',
           Number.isFinite(page.total)?' / '+number(page.total):''),
-        button(t('Next','Далее'),()=>go({cursor:page.next,start:end+1,trail:[...trail.slice(-99),current]}),
-          tag(prefix+'next',{disabled:!page.next}))),
+        button(t('Next','Далее'),()=>go(next),tag(prefix+'next',{disabled:!next}))),
       allowJump&&h('form',{onSubmit:e=>{
         e.preventDefault()
         const n=Number(input)
@@ -937,7 +933,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         ...preview.limits.map((limit,i)=>h('li',{key:i,title:limit},previewText(limit)))))
   }
 
-  function Catalog({path,view,go,visit,scope,revision,working,findCalls}){
+  function Catalog({path,view,go,visit:open,scope,revision,working,findCalls}){
     const {catalog:module,catalogKind:kind,catalogPage:page}=view
     const url=catalogURL(path,module.id,kind,page)
     const missing=kind==='missing'
@@ -949,30 +945,61 @@ export function createDeep(React,{api,download,notify,uiText:t}){
     const data=mismatch?null:read.data
     const error=mismatch?{deepProblem:'identity'}:read.error
     const [input,type]=useState(page.rva||'')
-    const anchor=useRef(),shown=useRef('')
+    const controls=useRef(),heading=useRef(),shown=useRef(),field=useRef()
+    const [focus,aim]=useState(null)
+    const selected=focus?.page===page?focus.selection:page.focus
+    const navigation=catalogNavigation(data?.items||[],kind,data?.metadata?.format,selected)
+    const {targets,current}=navigation
+    function point(row,action,top=false){
+      if(!row||!controls.current)return
+      const index='[data-catalog-index="'+row.index+'"]'
+      const node=controls.current.querySelector(index+'[data-action="'+action+'"]')||
+        controls.current.querySelector(index)
+      if(top)node?.closest('.dpa-catalog-row')?.scrollIntoView({block:'start'})
+      node?.focus({preventScroll:top})
+    }
     useEffect(()=>type(page.rva||''),[kind,page.rva])
     useLayoutEffect(()=>{
-      if(!data||!page.rva){shown.current='';return}
-      if(anchor.current&&shown.current!==url){
-        anchor.current.scrollIntoView({block:'start'})
-        anchor.current.querySelector('[data-deep=catalog-preview]')?.focus({preventScroll:true})
-        shown.current=url
-      }
-    },[url,data])
+      if(!data||shown.current===page||!(page.rva||page.focus||page.focusFirst))return
+      shown.current=page
+      const active=typeof document!=='undefined'&&document.activeElement
+      if(active&&active.matches('input,select,textarea,[contenteditable=true]')&&
+        (active!==field.current||!page.rva||canonicalRva(active.value)!==page.rva))return
+      if(navigation.missing||!current)heading.current?.focus()
+      else point(current,selected?.action,!!page.rva&&!page.focus)
+    },[page,data,url])
     const [where,check]=useState(null)
     const wanted=where?.url===url?where.rva:''
     const match=useRead(wanted&&queryURL(path+'/functions',{module:module.id,q:wanted,limit:60}),{revision})
     const meta=data?.metadata
     const coverage=catalogCoverage(data,kind)
     const reset={catalogUnwind:false,catalogRange:null,catalogSite:null}
-    const change=catalogPage=>{check(null);go({catalogPage,catalogPreview:catalogPage.rva||null,...reset})}
+    const capture=selection=>({catalogPage:{...page,focus:selection||selected}})
+    const visit=(row,site,absolute)=>open(row,site,absolute,capture())
+    const change=(catalogPage,selection)=>{
+      check(null)
+      go({catalogPage,catalogPreview:catalogPage.rva||null,...reset},'push',capture(selection))
+    }
+    function navigate(event,i,selection){
+      if(event.altKey||event.metaKey||event.ctrlKey||event.shiftKey)return
+      const index=targets.findIndex(row=>row.index===i)
+      if(index<0)return
+      if(event.key==='ArrowLeft'||event.key==='ArrowRight'){
+        const next=adjacentPage(data,{...page,focus:selection},page.trail,event.key==='ArrowRight',true)
+        if(next){event.preventDefault();change({...next,focusFirst:!next.focus},selection)}
+        return
+      }
+      if(event.key==='ArrowUp'&&!index&&field.current){event.preventDefault();field.current.focus();return}
+      const to=focusIndex(event.key,index,targets.length)
+      if(to!=null){event.preventDefault();point(targets[to],selection.action)}
+    }
     const locate=(rva,site=null,provider=null)=>{
       if(!canonicalRva(rva))return
       check(null)
-      if(provider)go({...reset,catalog:provider,catalogKind:'starts',catalogPage:{rva},catalogPreview:rva})
+      if(provider)go({...reset,catalog:provider,catalogKind:'starts',catalogPage:{rva},catalogPreview:rva},'push',capture())
       else if(!site&&page.rva===rva&&kind==='starts'&&view.catalogPreview===rva)retry()
       else go({catalogKind:'starts',catalogPage:{rva},catalogPreview:rva,catalogUnwind:!!site,
-        catalogSite:site,catalogRange:null})
+        catalogSite:site,catalogRange:null},'push',capture())
     }
     const found=match.data?.items?.find(row=>row.module===module.id&&row.rva===wanted)
     const kinds=['starts','missing','exports','imports','dependencies']
@@ -985,22 +1012,36 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         item.address,item.size!=null&&size(item.size)].filter(Boolean)
       const candidate=(kind==='starts'||missing)&&item.status==='candidate'&&item.rva
       const expanded=!!candidate&&view.catalogPreview===item.rva
+      const row=targets.find(target=>target.index===i)
+      const selection=action=>({...row,action})
+      const action=(command,caption)=>({
+        'data-catalog-index':i,'data-action':command,'data-rva':item.rva,tabIndex:i===current?.index?0:-1,
+        'aria-label':[caption,heading,heading!==item.rva&&item.rva].filter(Boolean).join(' · '),
+        'aria-describedby':targets.length>1?'dpa-catalog-keys':undefined,
+        onFocus:()=>aim({page,selection:selection(command)}),onKeyDown:event=>navigate(event,i,selection(command))
+      })
+      const preview=expanded?t('Hide preview','Скрыть фрагмент'):t('Preview','Просмотреть')
+      const calls=t('Find call sites','Найти места вызова')
+      const checkName=t('Check index','Сверить с индексом'),openName=t('Open function','Открыть функцию')
+      const pending=wanted===item.rva&&match.loading
       return h('div',{className:'dpa-catalog-row',key:kind+'-'+i+'-'+item.rva,'data-rva':item.rva,
-        'data-kind':kind,ref:page.rva&&i===0?anchor:null},
+        'data-kind':kind,role:'listitem','aria-posinset':(data.start||1)+i,'aria-setsize':data.total},
         h('div',null,h('strong',null,heading),
           !!details.length&&h('p',null,details.join(' · ')),h('small',null,source),
           item.size_conflict&&h('p',{className:'dpa-warn'},t('Declared sizes disagree.','В источниках указаны разные размеры.'))),
         kind==='imports'&&meta?.format==='ELF'&&item.symbol&&
-          button(t('Find call sites','Найти места вызова'),()=>findCalls(item.symbol,module),
-            tag('catalog-api',{'data-symbol':item.symbol})),
+          button(calls,()=>findCalls(item.symbol,module,capture(selection('api'))),
+            tag('catalog-api',{'data-symbol':item.symbol,...action('api',calls)})),
         item.rva&&(candidate||kind==='exports')&&h('div',{className:'dpa-actions'},
-          candidate&&button(expanded?t('Hide preview','Скрыть фрагмент'):t('Preview','Просмотреть'),
-            ()=>go({catalogPreview:expanded?null:item.rva,...reset},expanded?'replace':'push'),
-            tag('catalog-preview',{'aria-expanded':expanded,'data-rva':item.rva})),
+          candidate&&button(preview,
+            ()=>go({catalogPreview:expanded?null:item.rva,...reset},expanded?'replace':'push',capture(selection('preview'))),
+            tag('catalog-preview',{'aria-expanded':expanded,...action('preview',preview)})),
           wanted===item.rva&&found?
-            button(t('Open function','Открыть функцию'),()=>visit(found),tag('catalog-open',{className:'primary'})):
-            button(t('Check index','Сверить с индексом'),()=>wanted===item.rva?match.retry():check({url,rva:item.rva}),
-              tag('catalog-check',{'data-rva':item.rva,disabled:wanted===item.rva&&match.loading})),
+            button(openName,()=>open(found,null,null,capture(selection('check'))),
+              tag('catalog-open',{className:'primary',...action('check',openName)})):
+            button(checkName,()=>{if(!pending)wanted===item.rva?match.retry():check({url,rva:item.rva})},
+              tag('catalog-check',{'aria-disabled':pending,'aria-busy':pending,
+                ...action('check',checkName)})),
           wanted===item.rva&&!found&&h(Fragment,null,match.loading&&busy(),h(Failure,{error:match.error}),
             match.data&&h('p',{className:'dpa-warn'},t('No indexed function here yet.','Здесь пока нет функции в индексе.')))),
         expanded&&h(CandidatePreview,{path,module:module.id,candidate:item,format:meta?.format,locate,visit,
@@ -1008,7 +1049,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
           unwind:view.catalogUnwind,extend:catalogUnwind=>go({catalogUnwind},'replace')}))
     }
     return h('section',{className:'dpa-catalog'},
-      h('div',{className:'dpa-head'},h('h2',null,module.name),
+      h('div',{className:'dpa-head'},h('h2',{ref:heading,tabIndex:-1},module.name),
         button(t('Browse functions','Открыть функции'),()=>scope(module.id,module.name),tag('catalog-functions'))),
       h('p',{className:'dpa-dim'},t('The loader declares names, possible starts and dependencies. A declaration alone cannot establish a call or a successfully analyzed function.',
         'Каталог загрузчика содержит имена, возможные начала функций и зависимости. Записи недостаточно, чтобы подтвердить вызов или успешный разбор функции.')),
@@ -1017,13 +1058,17 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         meta.partial&&h('p',{className:'dpa-warn'},t('Incomplete catalog. ','Каталог неполный. '),meta.reasons?.join(' · '))),
       h('div',{className:'dpa-tabs',role:'group','aria-label':t('Catalog sections','Разделы каталога')},
         ...kinds.map(key=>button(label(key)+(meta?.counts?.[key]!=null?' · '+number(meta.counts[key]):''),
-          ()=>{check(null);go({catalogKind:key,catalogPage:{},catalogPreview:null,...reset})},
+          ()=>{check(null);go({catalogKind:key,catalogPage:{},catalogPreview:null,...reset},'push',capture())},
           tag('catalog-'+key,{key,'aria-pressed':key===kind})))),
       (kind==='starts'||missing)&&h('form',{className:'dpa-seek',role:'search',onSubmit:e=>{
         e.preventDefault()
         locate(canonicalRva(input))
       }},h('label',null,t('Exact start RVA in this module','Точный RVA начала в этом модуле'),
-        h('input',tag('catalog-rva',{type:'search',spellCheck:false,placeholder:'0x…',value:input,
+        h('input',tag('catalog-rva',{type:'search',spellCheck:false,placeholder:'0x…',value:input,ref:field,
+          onKeyDown:event=>{
+            if(event.key==='ArrowDown'&&!event.altKey&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&
+              current&&input===(page.rva||'')){event.preventDefault();point(current,selected?.action)}
+          },
           onChange:e=>type(e.target.value),maxLength:19,'aria-invalid':!!input&&!canonicalRva(input)}))),
         h('button',tag('catalog-locate',{type:'submit',disabled:!canonicalRva(input)}),t('Find start','Найти начало')),
         input&&!canonicalRva(input)&&h('small',null,t('Enter a hexadecimal RVA beginning with 0x.',
@@ -1052,7 +1097,13 @@ export function createDeep(React,{api,download,notify,uiText:t}){
           page.start>1?t('This row is outside the current catalog.','Этой строки в текущем каталоге нет.'):
           missing?t('No unmatched starts in this snapshot.','В этом снимке нет начал без точного совпадения.'):
           t('No declarations in this section.','В этом разделе нет записей.')),
-        h('div',null,...data.items.map(entry))))
+        targets.length>1&&h('small',{id:'dpa-catalog-keys'},
+          t('↑ ↓ choose a row · Tab moves between actions · ← → pages',
+            '↑ ↓ выбрать строку · Tab перейти к действиям · ← → страницы')),
+        navigation.missing&&h('p',{role:'status',className:'dpa-warn'},t(
+          'The previous row is no longer on this page. Check the current index.',
+          'Прежняя запись больше не видна на этой странице. Сверьте текущий индекс.')),
+        h('div',{ref:controls,role:'list','aria-label':label(kind)},...data.items.map(entry))))
   }
 
   function RouteResult({data,selected,destination,visit,path,retry}){
@@ -1360,8 +1411,8 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         cursor:'',start:1,trail:[],group:'',position:0,status:'',query:''})
       focusing(false);collapse(false)
     }
-    const findCalls=(query,scope=null)=>{
-      go({panel:'questions',question:{lookup:callLookup(query,scope)}})
+    const findCalls=(query,scope=null,capture)=>{
+      go({panel:'questions',question:{lookup:callLookup(query,scope)}},'push',capture)
       focusing(true)
     }
     const catalog=(item,rva=null,site=null,capture)=>{

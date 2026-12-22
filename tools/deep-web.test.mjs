@@ -926,3 +926,45 @@ test('Build comparisons preserve uncertain diagnostics and refuse a stale counte
     assert.equal(comparisonText(text),text)
   }
 })
+
+test('Catalog keyboard focus covers actionable rows and restores only matching entries',async()=>{
+  const {catalogNavigation}=await import('../port/independent/web/deep-model.js')
+  const rows=Array.from({length:60},(_,i)=>({name:'Shape'+i,status:'candidate',rva:'0x'+(60001+i).toString(16)}))
+  const initial=catalogNavigation(rows,'starts','Mach-O')
+  assert.equal(initial.targets.length,60)
+  assert.equal(initial.current.index,0)
+  const selection={...initial.targets[59],action:'check'}
+  const moved=catalogNavigation(rows.slice(30),'missing','Mach-O',selection)
+  assert.equal(moved.current.index,29)
+  assert.equal(moved.missing,false)
+  assert.equal(catalogNavigation(rows.slice(0,59),'starts','Mach-O',selection).missing,true)
+  const sparse=[{symbol:'s1'},{library:'lib'},{symbol:'s2'}]
+  assert.equal(catalogNavigation(sparse,'imports','Mach-O').targets.length,0)
+  assert.deepEqual(catalogNavigation(sparse,'imports','ELF').targets.map(item=>item.index),[0,2])
+  assert.equal(catalogNavigation(rows,'exports','ELF').targets.length,60)
+  assert.equal(catalogNavigation(rows,'dependencies','ELF').targets.length,0)
+})
+
+test('Paging retains the original cursor, row and action without storing result rows',async()=>{
+  const {adjacentPage}=await import('../port/independent/web/deep-model.js')
+  const focus={key:'row',index:56,action:'check'}
+  const page={start:60001,start_cursor:'first',next:'next',items:Array(60).fill({secret:'omit'})}
+  const after=adjacentPage(page,{start:60001,focus},[],true,true)
+  assert.deepEqual(after,{cursor:'next',start:60061,trail:[{cursor:'first',start:60001,focus}]})
+  const back=adjacentPage({...page,start:60061},after,after.trail,false,true)
+  assert.deepEqual(back,{cursor:'first',start:60001,focus,trail:[]})
+  assert.deepEqual(adjacentPage(page,{start:60001},[],false,true),{cursor:'',start:59941,trail:[]})
+  assert.equal(adjacentPage(page,{start:60001},[],false,false),null)
+  assert.equal(adjacentPage({...page,next:null},{},[],true,true),null)
+  assert.deepEqual(adjacentPage(page,{rva:'0xbeef'},[],true,true).trail,[{rva:'0xbeef'}])
+})
+
+test('API keyboard paging focuses a new page and restores the exact prior call site',()=>{
+  const first=callLookup('width')
+  const next=callPage(first,{start_cursor:'first',next:'second'},'next','a:0x10:0x18')
+  assert.equal(next.focusFirst,true)
+  const previous=callPage(next,{},'previous')
+  assert.equal(previous.focus,'a:0x10:0x18')
+  assert.equal(previous.focusFirst,false)
+  assert.equal(callPage(next,{},'focus','b:0x20:0x28').focusFirst,false)
+})

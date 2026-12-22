@@ -390,6 +390,36 @@ export async function verifyReport(api,id,file,signal){
   return result
 }
 
+// Page buttons and arrow shortcuts must produce the same cursor history.
+// Preserve display selectors only, including the address behind an exact jump.
+export function adjacentPage(page,start,trail=[],forward,allowJump=false){
+  const begin=page.start||start.start||1
+  if(!forward){
+    if(trail.length)return {...trail.at(-1),trail:trail.slice(0,-1)}
+    return allowJump&&begin>1?{cursor:'',start:Math.max(1,begin-60),trail:[]}:null
+  }
+  if(!page.next)return null
+  const current=start.rva?{rva:start.rva}:{cursor:page.start_cursor||start.cursor||'',start:start.start||1}
+  if(start.focus)current.focus=start.focus
+  return {cursor:page.next,start:begin+page.items.length,trail:[...trail.slice(-99),current]}
+}
+
+export function catalogNavigation(items,kind,format,selection){
+  const targets=[]
+  for(const [index,item] of items.entries()){
+    const candidate=(kind==='starts'||kind==='missing')&&item.status==='candidate'
+    const api=kind==='imports'&&format==='ELF'&&item.symbol
+    if(!api&&!(item.rva&&(candidate||kind==='exports')))continue
+    // Re-indexing a missing-start page can move a row. Do not use the old
+    // ordinal alone when returning from an inspected function.
+    const key=JSON.stringify([item.rva,item.symbol,item.name,item.library,item.version,item.ordinal])
+    targets.push({index,key})
+  }
+  const matches=selection?targets.filter(item=>item.key===selection.key):[]
+  const match=matches.length===1?matches[0]:matches.find(item=>item.index===selection?.index)
+  return {targets,current:match||targets[0],missing:!!selection&&!match}
+}
+
 // Roving focus applies to the visible page only. Paging the project remains
 // an explicit action so the background job cannot move the keyboard cursor.
 export function focusIndex(key,current,count,step=10){
