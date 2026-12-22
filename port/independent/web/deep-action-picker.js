@@ -58,7 +58,15 @@ export function createActionPicker(React,{api,t,button,tag,number,status,Failure
       const selector=target.current
       target.current=''
       const at=document.activeElement
-      if(at&&at!==document.body&&(!ref.current?.contains(at)||at.closest?.('.dpa-context')))return
+      if(at&&at!==document.body){
+        // Only the history button in this reader may hand focus to the
+        // loading card. On completion, respect a move to another control.
+        const owner=waiting&&state.job?.restore&&['back','forward'].includes(at.dataset?.deep)&&
+          at.closest('.dpa-content')
+        if(!owner||owner!==ref.current?.closest('.dpa-content')){
+          if(!ref.current?.contains(at)||at.closest?.('.dpa-context'))return
+        }
+      }
       ref.current?.querySelector(selector)?.focus()
     },[state])
     function abort(){

@@ -247,6 +247,36 @@ test('Back uses the captured page and exact row but does not recheck a path or r
   }
 })
 
+test('History returns focus to the selected action without taking it back from a user who moved',async t=>{
+  const saved={keys:['print'],cursor:'held',trail:[],scope}
+  const returned={key:[project,module,digest,'0x100','0x102','0x200','PrintPage'].join(':'),anchors:['First','Second']}
+  const original=globalThis.document
+  t.after(()=>{if(original===undefined)delete globalThis.document;else globalThis.document=original})
+  const owner={},other={}
+  const item=(key,host=owner)=>({dataset:{deep:key},closest:sel=>sel==='.dpa-content'?host:null,
+    focus(){document.activeElement=this}})
+  const cancel=item('action-cancel'),title=item('action-selected')
+  const content={contains:el=>el===cancel||el===title,closest:sel=>sel==='.dpa-content'?owner:null,
+    querySelector:sel=>({'[data-deep=action-cancel]':cancel,'[data-action-focus]':title})[sel]}
+  for(const [start,move,transfer] of [[item('back'),false,true],[item('forward'),false,true],
+      [item('back'),true,true],[item('back',other),false,false],[item('show-overview'),false,false]]){
+    globalThis.document={activeElement:start,body:{}}
+    const ui=picker({saved,returned})
+    ui.one('picker').ref.current=content
+    ui.render()
+    assert.equal(document.activeElement,transfer?cancel:start,'while loading the captured page')
+    const outside=item('show-function')
+    if(move)outside.focus()
+    const [request]=ui.requests
+    request.resolve(reply(request.payload,[row()],{start_cursor:'held'}))
+    await tick()
+    ui.render()
+    assert.equal(document.activeElement,move?outside:transfer?title:start,'after restoring names')
+    assert.equal(ui.requests.length,1)
+    ui.dispose()
+  }
+})
+
 test('An already prepared call picker still checks the exact document and never preselects evidence',()=>{
   const [current]=callRows(reply({},[row()]))
   const request={module,symbol:current.info.symbol,anchors:[],
