@@ -397,6 +397,9 @@ def detail(db, pid, module, rva, refine=True):
     if data is not None and refine is True and 2 <= len(outgoing["items"]) <= 4:
         from .deep_facts_results import with_result_chain
         data["observations"] = with_result_chain(db, pid, image, fn, data, outgoing, enabled=True)
+    if data is not None and refine is True and len(outgoing["items"]) == 1:
+        from .deep_facts_arguments import with_argument_path
+        data["observations"] = with_argument_path(db, pid, image, fn, data, outgoing, enabled=True)
     return {"function": _row(fn), "body": data, "note": note(db, pid, module, rva),
             "incoming": incoming["items"], "outgoing": outgoing["items"],
             "more_incoming": incoming["next"], "more_outgoing": outgoing["next"]}

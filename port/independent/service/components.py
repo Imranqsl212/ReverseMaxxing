@@ -58,7 +58,7 @@ REQUIRED = {
             "deep_addresses", "deep_api", "deep_calculations", "deep_calls", "deep_catalog", "deep_compare",
             "deep_cpp", "deep_declarations", "deep_dependencies", "deep_engine", "deep_engine_fragment",
             "deep_engine_cpp", "deep_engine_plt", "deep_engine_ranges", "deep_engine_symbols", "deep_engine_unwind",
-            "deep_facts", "deep_facts_flow", "deep_facts_layout", "deep_facts_observations",
+            "deep_facts", "deep_facts_arguments", "deep_facts_flow", "deep_facts_layout", "deep_facts_observations",
             "deep_facts_pcode", "deep_facts_reads", "deep_facts_results", "deep_facts_trace", "deep_facts_windows",
             "deep_fragments", "deep_frame_route", "deep_graph", "deep_groups", "deep_index", "deep_inputs", "deep_labels",
             "deep_preview",
