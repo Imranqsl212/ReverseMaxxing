@@ -58,6 +58,22 @@ const problems={
 // The preview decoder still emits explanatory prose. Keep the original
 // available and pass through a newer diagnostic if there is no translation.
 const previewMessages={
+  'No supported native modules.':'Поддерживаемые нативные модули не найдены.',
+  'Project relationships are still pending.':'Связи проекта ещё не установлены.',
+  'Studio closed during analysis.':'Во время анализа Studio закрылась.',
+  'Only the file prefix was inspected.':'Проверено только начало файла.',
+  'Ghidra call instruction':'Инструкция вызова · Ghidra',
+  'Ghidra thunk':'Переходник · Ghidra',
+  'Ghidra computed call candidate':'Возможная цель вычисляемого вызова · Ghidra',
+  'A computed reference does not determine a unique call.':'Вычисляемая ссылка не определяет цель вызова однозначно.',
+  'The provider symbol has no indexed function at that offset.':'По смещению символа в библиотеке нет известной функции.',
+  'Only a candidate destination was observed.':'Обнаружена только возможная цель.',
+  'No identified destination for this call.':'Цель этого вызова не установлена.',
+  'Direct call in this module.':'Прямой вызов в этом модуле.',
+  'Destination not indexed.':'Цель отсутствует в индексе.',
+  'Unavailable destination.':'Цель недоступна.',
+  'Project binding is pending.':'Связи проекта ещё проверяются.',
+  'Both bodies must be available.':'Нужны тела обеих функций.',
   'Background indexing is still in progress.':'Фоновая индексация ещё идёт.',
   'A previous direct-call index did not record imported call sites.':'В предыдущей версии индекса места вызова импорта не сохранялись.',
   'Some images have no supported ELF x86-64 import table or frame index.':'В части образов нет поддерживаемой таблицы импорта ELF x86-64 или индекса кадров.',
@@ -107,6 +123,23 @@ const previewMessages={
   'No supported instruction at the verified start.':'В начале диапазона не удалось прочитать поддерживаемую инструкцию.'
 }
 
+export function russianDiagnostic(value){
+  if(typeof value!=='string')return value
+  if(Object.hasOwn(previewMessages,value))return previewMessages[value]
+  // A terminal diagnostic can contain several independently counted
+  // reasons. Keep unfamiliar output intact, including literal filenames.
+  const parts=value.split('. ')
+  return parts.map((part,i)=>{
+    const text=part+(i<parts.length-1?'.':'')
+    if(Object.hasOwn(previewMessages,text))return previewMessages[text]
+    const unfinished=/^Modules with unfinished or partial results: (\d+)\.$/.exec(text)
+    if(unfinished)return 'Модулей с неполным разбором — '+unfinished[1]+'.'
+    const damaged=/^Unsupported or damaged images: (\d+)\.$/.exec(text)
+    if(damaged)return 'Неподдерживаемых или повреждённых образов — '+damaged[1]+'.'
+    return text
+  }).join(' ')
+}
+
 const active=status=>status==='queued'||status==='running'
 const running=status=>active(status)||status==='uploading'
 
@@ -151,7 +184,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
   const button=(name,onClick,attrs)=>h('button',{type:'button',onClick,...attrs},name)
   const tag=(key,props)=>({'data-deep':key,...props})
   const label=state=>Object.hasOwn(states,state)?t(...states[state]):String(state||'—')
-  const previewText=text=>Object.hasOwn(previewMessages,text)?t(text,previewMessages[text]):text
+  const previewText=text=>t(text,russianDiagnostic(text))
   const number=n=>Number.isFinite(n)?n.toLocaleString(t('en-GB','ru-RU')):'—'
   const exact=bytes=>number(bytes)+t(' B',' Б')
   const size=bytes=>{
@@ -214,11 +247,18 @@ export function createDeep(React,{api,download,notify,uiText:t}){
   function Meter({name,done,total,bytes,unknown}){
     const percent=total>0&&Number.isFinite(done)?100*done/total:null
     const format=bytes?size:number
-    return h('div',{className:'dpa-meter',title:bytes?exact(done)+' / '+exact(total):undefined},
-      h('div',null,h('span',null,name),h('strong',null,format(done),' / ',format(total),unknown?' + ?':'')),
+    const waiting=unknown&&!total
+    return h('div',{className:'dpa-meter',title:bytes&&!waiting?exact(done)+' / '+exact(total):undefined},
+      h('div',null,h('span',null,name),h('strong',null,format(done),' / ',waiting?'—':format(total))),
       percent==null?h('span',{className:'dpa-empty-meter'}):h('progress',{'aria-label':name,max:total,value:done}),
-      h('small',null,percent==null?t('No denominator yet','Пока нет данных'):
+      h('small',null,waiting?t('Total not yet known','Общее число пока неизвестно'):percent==null?t('No data available','Пока нет данных'):
         number(percent<100?Math.floor(percent*10)/10:100)+' %'+(unknown?t(' of known entries',' от известных'):'')))
+  }
+
+  function bodyCount(data){
+    if(!data.indexed&&!data.known)return t('Bodies · total unknown','Тела · всего пока неизвестно')
+    return t('Bodies ','Тела ')+number(data.successful)+' / '+number(data.known)+
+      (data.indexed?'':t(' found so far',' из найденных'))
   }
 
   function Picker({projects,base='',onDone,onClose,open,task}){
@@ -306,17 +346,17 @@ export function createDeep(React,{api,download,notify,uiText:t}){
 
   function Counts({data}){
     const values=[
-      [t('Known functions','Найдено функций'),data.known,!data.indexed],
+      [t('Known functions','Найдено функций'),data.known],
       [t('Bodies analyzed','Разобрано тел'),data.successful],
       [t('Partial','Частично'),data.partial],
       [t('Errors','Ошибки'),data.errors],
       [t('Skipped','Пропущено'),data.skipped],
-      [t('Remaining','Осталось'),data.remaining,!data.indexed],
+      [data.indexed?t('Remaining','Осталось'):t('Queued so far','В очереди'),data.remaining],
       [t('Links','Связи'),data.links],
-      [t('Unresolved','Не разрешено'),data.unresolved]
+      [t('Unresolved','Не установлено'),data.unresolved]
     ]
-    return h('dl',{className:'dpa-counts'},...values.map(([name,n,open])=>h('div',{key:name},
-      h('dt',null,name),h('dd',null,number(n),open?' + ?':''))))
+    return h('dl',{className:'dpa-counts'},...values.map(([name,n])=>h('div',{key:name},
+      h('dt',null,name),h('dd',null,number(n)))))
   }
 
   function Coverage({data}){
@@ -418,7 +458,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
             job.next&&h('span',null,t('Next page saved','Сохранена позиция для продолжения')),
             job.mid&&button(t('Open module','Открыть модуль')+' · '+job.mid.slice(0,12),()=>scope(job.mid),
               {className:'dpa-link',title:job.mid})),
-          job.reason&&h('p',{className:'dpa-warn'},job.reason),
+          job.reason&&h('p',{className:'dpa-warn',title:job.reason},previewText(job.reason)),
           !!times.length&&h('dl',null,...times.map(([title,value])=>
             h('div',{key:title},h('dt',null,title),h('dd',null,ms(value))))))
       }),
@@ -461,7 +501,9 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         h('div',{key:i},
           button(gap.name||gap.module?.slice(0,10),()=>scope(gap.module,gap.name),{className:'dpa-link'}),
           h('code',null,'RVA ',gap.rva),h('span',null,size(gap.size)),gap.reason&&h('small',null,gap.reason)))):
-        h('p',{className:'dpa-dim'},t('No gaps reported in the available ranges.','В доступных диапазонах пропуски не отмечены.')),
+        h('p',{className:'dpa-dim'},!data.executable&&!data.indexed?
+          t('No executable ranges available yet.','Исполняемые диапазоны ещё не определены.'):
+          t('No gaps reported in the available ranges.','В доступных диапазонах пропуски не отмечены.')),
       h('p',{className:'dpa-dim'},t('An unexplained range can hold data, alignment or code outside a detected function.',
         'В таком участке могут находиться данные, выравнивание или код за пределами найденной функции.')),
       h(Activity,{data,scope}),
@@ -500,14 +542,13 @@ export function createDeep(React,{api,download,notify,uiText:t}){
     return h('div',{className:'dpa-module'},
       button(h(Fragment,null,h('span',null,item.name),
         h('small',null,[item.format,item.architecture,size(item.size)].filter(Boolean).join(' · ')),
-        h('small',null,t('Bodies','Тела'),' ',number(item.successful),' / ',number(item.known),!item.indexed?' + ?':'',
-          '   ·   ',label(item.status))),()=>scope(item.id,item.name),
+        h('small',null,bodyCount(item),'   ·   ',label(item.status))),()=>scope(item.id,item.name),
         tag('module',{className:'dpa-row','data-module':item.id})),
       button(t('Loader catalog','Каталог загрузчика'),()=>catalog(item),tag('catalog',{
         className:'dpa-link','data-module':item.id})),
       h('details',null,h('summary',null,t('Coverage and identity','Охват и данные модуля')),
         h(Counts,{data:item}),h(Coverage,{data:item}),
-        item.reason&&h('p',{className:'dpa-warn'},item.reason),
+        item.reason&&h('p',{className:'dpa-warn',title:item.reason},previewText(item.reason)),
         item.reused&&h('p',{className:'dpa-good'},t('Existing index reused','Повторно использован готовый индекс')),
         h('p',null,[item.language,item.imagebase,item.install_name,exact(item.size)].filter(Boolean).join(' · ')),
         item.sha256&&h('code',null,'SHA-256 ',item.sha256),
@@ -567,7 +608,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
       if(table==='groups')return h(GroupRow,{item,view,go,visit})
       if(table==='files')return h('div',{className:'dpa-file'},
         h('span',null,item.path),h('small',null,[item.kind&&label(item.kind),label(item.status),size(item.size)].filter(Boolean).join(' · ')),
-        item.reason&&h('small',{className:'dpa-warn'},item.reason))
+        item.reason&&h('small',{className:'dpa-warn',title:item.reason},previewText(item.reason)))
       const symbol=symbolNames(item)
       return button(h(Fragment,null,h('span',null,symbol.display),
         h('small',null,item.module_name||item.module.slice(0,10)),
@@ -610,7 +651,8 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         'aria-label':label(table),'aria-busy':loading},
         loading&&busy(),h(Failure,{error,retry}),
         error&&cursor&&button(t('Start a new page sequence','Обновить с первой страницы'),()=>change({})),
-        data&&!data.items.length&&h('p',{className:'dpa-empty'},active(summary.status)?
+        data&&!data.items.length&&h('p',{className:'dpa-empty'},functions&&!summary.indexed&&!summary.known?
+          t('The function index is not ready yet.','Индекс функций ещё не готов.'):active(summary.status)?
           t('No matches in the available index yet.','В готовой части индекса совпадений пока нет.'):
           t('No matches in this index.','В этом индексе совпадений нет.')),
         functions&&query&&!canonicalRva(query)&&data&&!data.items.length&&
@@ -626,7 +668,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
   }
 
   const {FunctionView,Edge,Reference,FailedNotes,factLabel,useNoteChanges}=createInspector(React,{
-    t,api,notify,useRead,button,tag,status,label,number,size,Failure,busy,unsaved
+    t,api,notify,useRead,button,tag,status,label,number,size,Failure,busy,unsaved,previewText
   })
   const Questions=createQuestions(React,{
     t,api,notify,useRead,button,tag,status,label,number,Failure,busy,unsaved,Reference,Edge,factLabel,ImportDetails,previewText
@@ -1165,11 +1207,11 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         'data-modules':summary.modules,'data-remaining':summary.remaining,'data-indexed':summary.indexed,
         'data-partial':summary.partial,'data-errors':summary.errors,'data-skipped':summary.skipped},
         h('span',null,label('modules'),' ',number(summary.loaded),' / ',number(summary.modules)),
-        h('span',null,t('Bodies','Тела'),' ',number(summary.successful),' / ',number(summary.known),!summary.indexed?' + ?':''),
+        h('span',null,bodyCount(summary)),
         h('span',null,label('links'),' ',number(summary.links),' · ',label('unresolved'),' ',number(summary.unresolved)),
         h('span',null,label('partial'),' ',number(summary.partial),' · ',t('Errors','Ошибки'),' ',number(summary.errors)),
         button(t('Refresh','Обновить'),refresh,tag('refresh',{className:'dpa-link'}))),
-      summary.reason&&h('p',{className:'dpa-warn'},summary.reason),
+      summary.reason&&h('p',{className:'dpa-warn',title:summary.reason},previewText(summary.reason)),
       !summary.ready&&summary.status==='cancelled'&&h('p',{className:'dpa-warn'},
         t('The input was incomplete. Choose the files again in a new build.',
           'Импорт прерван. Выберите файлы заново в новой сборке.')),

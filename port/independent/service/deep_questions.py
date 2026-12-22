@@ -377,6 +377,15 @@ def saved(db, pid, cursor=None, limit=20, *, public=False):
         if public:
             items.append(dict(receipt, stale=stale))
         else:
-            items.append(dict(id=row["qid"], request=json.loads(row["request"]), status=receipt["status"],
-                              updated=row["updated"], stale=stale))
+            request = json.loads(row["request"])
+            # Resolve only explicit locations in this project. Neither the
+            # stored request nor the portable receipt includes local names.
+            anchors = []
+            for field in ("start", "goal"):
+                if point := request.get(field):
+                    ref = views.reference(db, pid, point["module"], point["rva"])
+                    if ref:
+                        anchors.append(ref)
+            items.append(dict(id=row["qid"], request=request, status=receipt["status"],
+                              anchors=anchors, updated=row["updated"], stale=stale))
     return dict(items=items, next=pack_cursor(scope, rows[limit-1]["seq"]) if len(rows) > limit else None)

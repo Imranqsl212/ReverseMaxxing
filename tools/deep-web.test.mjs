@@ -740,3 +740,33 @@ test('API call rows keep exact module, caller and site identities with uncertain
   }
   assert.deepEqual(callRows({...page,items:[],status:'pending',total:0}),[])
 })
+
+test('RU project status preserves counts, exact draw call provenance and unknown diagnostics',async()=>{
+  const {russianDiagnostic}=await import('../port/independent/web/deep.js')
+  assert.equal(russianDiagnostic('Modules with unfinished or partial results: 1.'),'Модулей с неполным разбором — 1.')
+  assert.equal(russianDiagnostic('Unsupported or damaged images: 2. Modules with unfinished or partial results: 7. Project relationships are still pending.'),
+    'Неподдерживаемых или повреждённых образов — 2. Модулей с неполным разбором — 7. Связи проекта ещё не установлены.')
+  assert.match(russianDiagnostic('Ghidra call instruction'),/вызова/)
+  assert.match(russianDiagnostic('Direct call in this module.'),/Прямой вызов/)
+  assert.match(russianDiagnostic('No compatible supplier declaration is available in this project.'),/поставщика/)
+  for(const text of ['constructor','Unknown reason.', 'Prefix Modules with unfinished or partial results: 1.']){
+    assert.equal(russianDiagnostic(text),text)
+  }
+})
+
+test('Question forms display a symbol from the exact module and RVA without changing the request',async()=>{
+  const {questionTarget}=await import('../port/independent/web/deep-questions.js')
+  const input={module:moduleA,rva:'0x1340'}
+  const anchors=[
+    {...input,name:'same_offset',module:moduleB,module_name:'paint.so'},
+    {...input,name:'same_module',rva:'0x1341',module_name:'editor.so'},
+    {...input,name:'export_image',module_name:'editor.so'}
+  ]
+  const saved=structuredClone(anchors)
+  assert.equal(questionTarget(input,anchors),'export_image · editor.so · RVA 0x1340')
+  assert.ok(!questionTarget(input,anchors.slice(0,2)).includes('same_'))
+  assert.ok(!questionTarget(input,[]).includes('undefined'))
+  assert.deepEqual(anchors,saved)
+  const {request}=questionInput(questionDraft({kind:'return',start:anchors[2]}))
+  assert.deepEqual(request.start,input)
+})

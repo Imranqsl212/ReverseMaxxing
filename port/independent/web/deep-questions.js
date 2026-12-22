@@ -185,14 +185,20 @@ export function callRows(page,scope=null){
 const caption=row=>symbolNames(row).display
 const key=row=>row.module+':'+row.rva
 
+export function questionTarget(row,anchors=[]){
+  if(!targetOf(row))return '—'
+  const point=anchors.find(item=>sameTarget(item,row)&&(item.name||item.display_name||item.raw_name))||row
+  const name=caption(point)
+  return [name!==point.rva&&name,point.module_name||row.module_name||point.module.slice(0,10),
+    'RVA '+point.rva].filter(Boolean).join(' · ')
+}
+
 export function createQuestions(React,{api,t,button,tag,number,label,status,Failure,busy,useRead,Reference,Edge,unsaved,notify,
     factLabel=label,previewText=text=>text,ImportDetails}){
   const {createElement:h,Fragment,useEffect,useLayoutEffect,useRef,useState}=React
   const title=kind=>Object.hasOwn(titles,kind)?t(...titles[kind]):label(kind)
   const role=kind=>Object.hasOwn(roles,kind)?t(...roles[kind]):label(kind)
   const prose=(key,text)=>t(text,questionText(key,text))
-  const visible=row=>[caption(row),row.module_name||row.module.slice(0,10),
-    caption(row)!==row.rva&&'RVA '+row.rva].filter(Boolean).join(' · ')
 
   function useAnswer(path,request,revision){
     const [snapshot,set]=useState({})
@@ -222,7 +228,7 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
       cancel:()=>{controller.current?.abort();set({token,cancelled:true})}}
   }
 
-  function Saved({path,revision,choose}){
+  function Saved({path,revision,choose,anchors=[]}){
     const [trail,set]=useState([])
     const {data,error,loading,retry}=useRead(queryURL(path+'/questions',{cursor:trail.at(-1),limit:10}),{revision})
     return h('div',{className:'dpa-saved-questions'},
@@ -230,11 +236,15 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
       data&&!data.items.length&&h('p',{className:'dpa-dim'},t('No questions saved for this build.','Для этой сборки сохранённых вопросов нет.')),
       ...data?.items.map(item=>{
         const {request}=questionInput(questionDraft(item.request))
+        const refs=[...(item.anchors||[]),...anchors]
+        const where=[item.request.start,item.request.goal].filter(Boolean)
+          .map(ref=>questionTarget(ref,refs)).join(' → ')
         return button(h(Fragment,null,
-          h('span',null,title(item.request.kind),' · ',item.request.query||item.request.start?.rva),
+          h('span',null,title(item.request.kind),' · ',item.request.query||where),
+          item.request.query&&where&&h('small',null,where),
           h('small',null,item.stale?t('Evidence changed · check again','Свидетельства изменились · сверить заново'):
             label(item.status),' · ',new Date(item.updated).toLocaleString(t('en-GB','ru-RU')))),
-        ()=>choose(request,item.id,item.stale),tag('reopen-question',{key:item.id,className:'dpa-row',
+        ()=>choose(request,item.id,item.stale,item.anchors||[]),tag('reopen-question',{key:item.id,className:'dpa-row',
           'data-question':item.id,'data-stale':item.stale,disabled:!request}))
       })||[],
       (trail.length>0||data?.next)&&h('div',{className:'dpa-actions'},
@@ -280,7 +290,6 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
   function Answer({path,session,data,pick,visit,save,saving,stored,retry,conflict}){
     const {request}=session
     const options=[...data.anchors,...data.alternatives]
-    const present=ref=>options.find(row=>sameTarget(row,ref))||ref
     return h('section',tag('answer',{className:'dpa-answer','data-status':data.status,'data-kind':request.kind}),
       h('div',{className:'dpa-head'},
         h('div',{className:'dpa-actions'},status(data.status),h('strong',null,title(request.kind))),
@@ -291,8 +300,8 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
             save,tag('save-question',{disabled:saving||stored||conflict,'data-stored':stored})))),
       session.stale&&!stored&&h('p',{className:'dpa-warn'},t('The data changed since this question was saved. Review the new evidence before saving it again.',
         'После сохранения вопроса данные изменились. Сверьте новые основания перед повторным сохранением.')),
-      h('p',{className:'dpa-question-context'},[request.query,request.start&&visible(present(request.start)),
-        request.goal&&t('Destination · ','Цель · ')+visible(present(request.goal)),
+      h('p',{className:'dpa-question-context'},[request.query,request.start&&questionTarget(request.start,options),
+        request.goal&&t('Destination · ','Цель · ')+questionTarget(request.goal,options),
         request.offset!=null&&t('Offset · ','Смещение · ')+request.offset,
         request.parameter!=null&&t('Input · ','Параметр · ')+(request.parameter+1)].filter(Boolean).join('  /  ')),
       h('h3',tag('claim',{'data-key':data.claim_key,title:data.claim}),prose(data.claim_key,data.claim)),
@@ -320,7 +329,7 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
         tag('ask-'+key,{key,'aria-pressed':kind===key}))))
   }
 
-  function Form({draft,setDraft,current,execute,input,saving,browse}){
+  function Form({draft,setDraft,current,execute,input,saving,browse,anchors}){
     const {problem,request}=questionInput(draft)
     const change=patch=>setDraft({...draft,...patch})
     const choice=location=>{
@@ -328,7 +337,8 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
       if(!row)return null
       const key=location==='start'?t('Start','Начало'):t('Destination','Цель')
       return h('div',{className:'dpa-pinned'},
-        h('span',null,key,' · ',visible(row)),
+        h('span',tag('question-'+location+'-label',{'data-module':row.module,'data-rva':row.rva}),
+          key,' · ',questionTarget(row,anchors)),
         button(t('Remove','Убрать'),()=>change({[location]:null}),
           tag('remove-'+location,{className:'dpa-link','aria-label':t('Remove ','Убрать · ')+key})))
     }
@@ -512,6 +522,7 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
     const [saved,update]=useState({})
     const [library,bump]=useState(0)
     const answer=useAnswer(path,request,revision)
+    const anchors=[...(answer.data?.anchors||[]),...(answer.data?.alternatives||[]),...(session?.anchors||[])]
     useEffect(()=>{mounted.current=true;return ()=>{mounted.current=false}},[])
     useEffect(()=>{setDraft(questionDraft(initial))},[JSON.stringify(initial)])
     const active=saved.signature===signature?saved:{}
@@ -520,12 +531,12 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
       if(active.error)update({})
       answer.retry()
     }
-    const choose=(next,id=null,stale=false)=>{
+    const choose=(next,id=null,stale=false,anchors=[])=>{
       expand(false)
       setDraft(questionDraft(next))
       if(id)update({})
       if(JSON.stringify(next)===signature)retry()
-      if(JSON.stringify(next)!==signature||id)go({question:{request:next,id,stale}})
+      if(JSON.stringify(next)!==signature||id)go({question:{request:next,id,stale,anchors}})
     }
     const pick=(row,location)=>{
       setDraft({...questionDraft(request),...draft,kind:request.kind,[location]:row})
@@ -552,11 +563,11 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
       h('div',{className:'dpa-head'},
         h('h2',null,t('Explore an operation','Разобрать действие')),
         button(t('Saved questions','Сохранённые вопросы'),()=>expand(!open),tag('saved-questions',{'aria-expanded':open}))),
-      open&&h(Saved,{path,revision:revision+':'+library,choose}),
+      open&&h(Saved,{path,revision:revision+':'+library,choose,anchors}),
       lookup?h(ApiCalls,{lookup,path,go,visit,catalog,working,view}):h(Fragment,null,
-      h('p',{className:'dpa-dim'},t('Search the local index and inspect the available evidence. A saved question stays in this project and runs again when reopened.',
+      !answer.data&&h('p',{className:'dpa-dim'},t('Search the local index and inspect the available evidence. A saved question stays in this project and runs again when reopened.',
         'Поиск работает по локальному индексу. Сохранённый вопрос останется в этом проекте. При повторном открытии Studio проверит его заново.')),
-      h(Form,{draft,setDraft,current:view.selected,execute:choose,input,saving:!!active.saving,
+      h(Form,{draft,setDraft,current:view.selected,execute:choose,input,saving:!!active.saving,anchors,
         browse:query=>go({question:{lookup:callLookup(query)}})}),
       answer.loading&&h('div',{className:'dpa-head'},busy(),
         button(t('Stop','Остановить'),answer.cancel,tag('cancel-question'))),

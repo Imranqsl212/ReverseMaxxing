@@ -49,7 +49,8 @@ const names={
 }
 
 const pageSize=100
-export function createInspector(React,{t,api,notify,useRead,button,tag,status,label,number,size,Failure,busy,unsaved}){
+export function createInspector(React,{t,api,notify,useRead,button,tag,status,label,number,size,Failure,busy,unsaved,
+    previewText=text=>text}){
   const {createElement:h,useState,useMemo,useRef,useEffect,useLayoutEffect,useSyncExternalStore,Fragment}=React
   const name=value=>Object.hasOwn(names,value)?t(...names[value]):label(value)
   const bits=value=>Number.isInteger(value)?number(value)+t(' bit',' бит'):'?'
@@ -89,7 +90,8 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
   }
 
   function Edge({edge,visit,full,incoming,point,path,compact=false}){
-    const {source,target,site,kind,origin,library,symbol,reason,candidates}=edge
+    const {source,target,site,kind,library,symbol,candidates}=edge
+    const origin=previewText(edge.origin),reason=previewText(edge.reason)
     const check=path&&edge.status==='linked'&&edge.id!=null&&h(Fold,{
       tagName:'compare-call',title:t('Compare data at this call','Сверить данные вызова')},
       ()=>h(CompareCall,{path,id:edge.id}))
@@ -102,7 +104,7 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
       h('span',{className:'dpa-hop-arrow','aria-hidden':true},'→'),
       h(Reference,{row:target,visit,action:'callee'}),
       h('details',{className:'dpa-hop-facts'},
-        h('summary',null,origin||t('Evidence','Основания')),
+        h('summary',{title:edge.origin},origin||t('Evidence','Основания')),
         h('div',null,status(edge.status),reason&&small(reason),
           (library||symbol)&&h('code',null,[library,symbol].filter(Boolean).join(' · ')),
           edge.declaration&&small([edge.declaration,edge.version,edge.ordinal!=null&&'#'+edge.ordinal].filter(Boolean).join(' · ')),
@@ -115,7 +117,7 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
       !!(library||symbol&&target)&&h('code',null,[library,symbol].filter(Boolean).join(' · ')),
       h('div',{className:'dpa-provenance'},
         site&&(point?button('RVA '+site,()=>point(site),tag('call-site',{className:'dpa-link'})):h('code',null,'RVA ',site)),
-        origin&&h('span',null,origin)),
+        origin&&h('span',{title:edge.origin},origin)),
       edge.declaration&&small([edge.declaration,edge.version,edge.ordinal!=null&&'#'+edge.ordinal].filter(Boolean).join(' · ')),
       reason&&(edge.status==='linked'?small(reason):hint(reason)),
       edge.truncated&&hint(t('Only the first alternatives are shown.','Показана часть вариантов.')),
@@ -665,7 +667,10 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
   function FunctionView({path,detail,refine,toggle,view,go,visit,refresh}){
     const {function:row,note,body}=detail
     const symbol=symbolNames(row)
-    const ask=(kind,choices={})=>go({panel:'questions',question:{request:{kind,query:'',start:targetOf(row),...choices}}})
+    const ask=(kind,choices={})=>go({panel:'questions',question:{
+      request:{kind,query:'',start:targetOf(row),...choices},
+      anchors:[{...targetOf(row),name:symbol.display,module_name:row.module_name}]
+    }})
     const index=useMemo(()=>codeIndex(body),[body])
     const ops=useMemo(()=>new Map((body?.high_operations||[]).map(op=>[op.id,op])),[body])
     const [point,focus]=useState(null)

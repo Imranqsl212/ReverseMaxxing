@@ -206,6 +206,8 @@ class API(unittest.IsolatedAsyncioTestCase):
         await self.api.deep.close()
         record, = (await self.call(pid + "/questions"))["items"]
         self.assertEqual(record["request"], request)
+        self.assertEqual([i["name"] for i in record["anchors"]], ["save", "paint"])
+        self.assertEqual([i["module"] for i in record["anchors"]], [first["id"], second["id"]])
         await self.post(pid + "/note", json=dict(goal, rva="0x1010", text="unrelated", revision=0))
         self.assertFalse((await self.call(pid + "/questions"))["items"][0]["stale"])
         await self.post(pid + "/note", json=dict(start, rva="0x1010", text="review", revision=0))
@@ -214,7 +216,7 @@ class API(unittest.IsolatedAsyncioTestCase):
         report = await self.call(pid + "/report")
         self.assertTrue(report["questions"][0]["stale"])
         self.assertEqual(report["questions"][0]["links"][-1]["target"], goal)
-        for secret in ("private question", "paint.dll", "save_details", "private memo", "/* sample */"):
+        for secret in ("private question", "paint.dll", "editor.dll", "save_details", "private memo", "/* sample */"):
             self.assertNotIn(secret, json.dumps(report))
         self.assertFalse((await self.post(pid + "/questions", json=request))["stale"])
         self.assertEqual(len(self.backend.calls), before)
