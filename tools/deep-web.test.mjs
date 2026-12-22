@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {prepareFiles,manifest,importDeep,queryURL,projectURL,siteAddress,codeIndex,locate,markedText,
   firstView,timeline,move,selections,noteDraft,verifyReport,focusIndex,recentViews,
-  catalogURL,catalogCoverage,previewDetails} from '../port/independent/web/deep-model.js'
+  canonicalRva,catalogURL,catalogCoverage,previewDetails,routeNodes} from '../port/independent/web/deep-model.js'
 
 const id='a'.repeat(32),moduleA='1'.repeat(64),moduleB='2'.repeat(64)
 const target={module:moduleA,rva:'0x1ff'}
@@ -289,7 +289,7 @@ test('Manifest verification preserves raw JSON bytes and never submits over-limi
     assert.equal(request.headers['Content-Type'],'application/json')
     assert.equal(await request.body.text(),text)
     assert.equal(request.signal,signal)
-    return {matches:false,profile_matches:true,matched:1,modules:2,missing:['B'],extra:[]}
+    return {matches:false,profile_matches:true,matched:1,modules:2,missing:[moduleB],extra:[],changed:[],unavailable:[]}
   }
   const result=await verifyReport(api,id,file,signal)
   assert.equal(result.matches,false)
@@ -390,4 +390,121 @@ test('A candidate preview stays partial and bound to the exact loader address',(
   check({edges:[{...data.edges[0],kind:'computed'}]})
   const absent={...data,status:'unavailable',instructions:[],edges:[],reason:'Unsupported processor.'}
   assert.equal(previewDetails(moduleA,candidate,absent).status,'unavailable')
+})
+
+test('Unmatched starts compare committed loader rows with engine starts only',()=>{
+  const path=projectURL(id)
+  assert.equal(catalogURL(path,moduleA,'missing',{start:2049}),
+    path+'/missing?module='+moduleA+'&limit=60&start=2049')
+  const image={metadata:{counts:{starts:60005},indexed:{starts:32000},missing:8617,
+    engine_known:37506,engine_stage:'index',partial:true,status:'queued'},total:8617}
+  assert.deepEqual(catalogCoverage(image,'missing'),{
+    parsed:32000,indexed:8617,visible:8617,queued:true,partial:true,more:false
+  })
+})
+
+test('An entire ELF unwind range can be decoded while the preview stays partial',()=>{
+  const candidate={status:'candidate',rva:'0x20000000000000',address:'0x20000000000000'}
+  const data={candidate,module:moduleA,rva:candidate.rva,address:candidate.address,
+    status:'preview',unwind:true,partial:true,limits:[],engine:{known:false,stage:'index'},
+    instructions:[{...candidate,mnemonic:'ret',text:'ret',bytes:'c3'}],edges:[],
+    extent:{rva:candidate.rva,end:'0x20000000000001',size:1,origin:'ELF',complete:true},
+    returns:[candidate.rva]}
+  const load=value=>previewDetails(moduleA,candidate,value,true)
+  assert.equal(load(data).partial,true)
+  assert.throws(()=>load({...data,extent:{...data.extent,size:2}}),tagged('receipt'))
+  assert.throws(()=>load({...data,returns:['0x20000000000001']}),tagged('receipt'))
+  assert.throws(()=>load({...data,edges:[{kind:'direct',source:candidate.rva,site:'0x404',target:'0x100'}]}),tagged('receipt'))
+  assert.throws(()=>previewDetails(moduleA,candidate,data),tagged('receipt'))
+})
+
+test('Verification distinguishes unreadable copies and changed digests, withholding inconsistent success',async()=>{
+  const result={matches:false,profile_matches:true,matched:0,modules:2,
+    missing:[],extra:[],unavailable:[moduleA],changed:[moduleB]}
+  const check=patch=>verifyReport(async()=>({...result,...patch}),id,new Blob(['{}']))
+  assert.deepEqual(await check({}),result)
+  await assert.rejects(check({matches:true,matched:2}),tagged('receipt'))
+  await assert.rejects(check({changed:['bad digest']}),tagged('receipt'))
+  await assert.rejects(check({unavailable:undefined}),tagged('receipt'))
+  const mixed=await check({matches:true,matched:2,profile_matches:false,changed:[],unavailable:[]})
+  assert.equal(mixed.profile_matches,false)
+})
+
+test('Restored text stays in a manual draft through edits and saves as a new revision only on request',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  const current={text:'Now',group:'Color',revision:10}
+  const archived={text:'Then',group:'Image',revision:8}
+  const writes=[]
+  const note=noteDraft(current,async draft=>{
+    writes.push(draft)
+    return {...draft,revision:draft.revision+1}
+  })
+  assert.equal(note.restore(current),false)
+  assert.ok(note.restore(archived))
+  assert.equal(note.get().restoredFrom,8)
+  assert.equal(note.get().revision,10)
+  assert.equal(note.get().status,'restored')
+  note.change({text:'Reviewed'})
+  t.mock.timers.tick(2000)
+  assert.equal(writes.length,0)
+  assert.equal(note.get().status,'restored')
+  note.discard()
+  assert.equal(note.get().text,current.text)
+  assert.equal(note.get().status,'saved')
+  note.change({text:'Local change'})
+  assert.equal(note.restore(archived),false)
+  note.change({text:current.text})
+  assert.ok(note.restore(archived))
+  await note.write()
+  assert.deepEqual(writes,[{text:'Then',group:'Image',revision:10}])
+  assert.equal(note.get().revision,11)
+  assert.equal(note.get().manual,false)
+  assert.equal(note.get().restoredFrom,null)
+})
+
+test('A newer local edit wins only by explicit choice while reviewing an archived revision',async()=>{
+  const current={text:'Now',revision:8},archived={text:'Then',group:'Image',revision:1}
+  const note=noteDraft(current,async()=>{throw Error('Should not save')})
+  note.restore(archived)
+  note.receive({text:'Newer edit',revision:9})
+  assert.equal(note.get().status,'conflict')
+  assert.equal(note.get().text,'Then')
+  note.discard()
+  assert.equal(note.get().status,'conflict')
+  note.resolve(false)
+  assert.equal(note.get().text,'Newer edit')
+  assert.equal(note.get().revision,9)
+  assert.equal(note.get().manual,false)
+})
+
+test('Exact loader seeks preserve 64-bit offsets without mixing row and cursor forms',()=>{
+  const path=projectURL(id)
+  assert.equal(canonicalRva(' 0x000000Af '),'0xaf')
+  assert.equal(canonicalRva('-0xA'),'-0xa')
+  assert.equal(canonicalRva('0xffffffffffffffff'),'0xffffffffffffffff')
+  for(const invalid of ['0x2ffffffffffabcdef','0x-9','32',32,'','../x','+0x01']){
+    assert.equal(canonicalRva(invalid),'')
+  }
+  const first=catalogURL(path,moduleA,'starts',{rva:'-0x000123'})
+  assert.equal(first,path+'/catalog?module='+moduleA+'&kind=starts&limit=60&rva=-0x123')
+  assert.throws(()=>catalogURL(path,moduleA,'missing',{rva:'0x11'}),tagged('identity'))
+  assert.throws(()=>catalogURL(path,moduleA,'starts',{rva:'0x11',cursor:'x'}),tagged('identity'))
+})
+
+test('The path overview has one node per stop and preserves gaps and module identity',()=>{
+  const via={module:moduleA,rva:'0x204'},goal={module:moduleB,rva:'0x204'}
+  const linked={status:'linked',start:target,goal,steps:[
+    {source:target,target:via,status:'linked',kind:'direct'},
+    {source:via,target:goal,status:'linked',kind:'import'}
+  ]}
+  assert.deepEqual(routeNodes(linked,target,goal),[
+    {row:target,action:'origin'},{row:via,action:'point',kind:'direct'},{row:goal,action:'goal',kind:'import'}
+  ])
+  const unknown={status:'unknown',start:target,goal,steps:[]}
+  assert.equal(routeNodes(unknown,target,goal)[1].kind,'gap')
+  assert.throws(()=>routeNodes({...unknown,status:'linked'},target,goal),tagged('receipt'))
+  assert.throws(()=>routeNodes(linked,target,via),tagged('identity'))
+  const ambiguous={...linked.steps[1],status:'possible'}
+  assert.throws(()=>routeNodes({...linked,steps:[linked.steps[0],ambiguous]},target,goal),tagged('receipt'))
+  assert.equal(routeNodes({...linked,goal:null},target,null).length,3)
 })

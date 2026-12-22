@@ -660,7 +660,7 @@ final class ReverseMaxxing: NSObject, NSApplicationDelegate, NSWindowDelegate, W
     }
     @objc func about() {
         NSApp.orderFrontStandardAboutPanel(options:[.applicationName:"ReverseMaxxing Studio",
-            .applicationVersion:"2.0 Next",.version:"20 · macOS · Apple Silicon", .credits:NSAttributedString(string:"Author · Imransql212\nStudio · Codex · Ollama\nGhidra 12.1.4 · LIEF 0.16.6")])
+            .applicationVersion:"2.0 Next Preview",.version:"\(Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "22") · macOS · Apple Silicon", .credits:NSAttributedString(string:"Author · Imransql212\nStudio · Codex · Ollama\nGhidra 12.1.4 · LIEF 0.16.6")])
     }
     @objc func helpGuide() {
         let alert = NSAlert()

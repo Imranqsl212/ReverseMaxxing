@@ -153,6 +153,11 @@ function integer(value){
   return value.startsWith('-')?-BigInt(value.slice(1)):BigInt(value)
 }
 
+export function canonicalRva(value){
+  const n=typeof value==='string'?integer(value.trim()):null
+  return n===null?'':n<0n?'-0x'+(-n).toString(16):'0x'+n.toString(16)
+}
+
 export function siteAddress(row,site){
   const address=integer(row?.address),start=integer(row?.rva),at=integer(site)
   if(address===null||start===null||at===null)return null
@@ -258,11 +263,12 @@ export function selections(api){
 const textOf=note=>({text:note?.text||'',group:note?.group||'',revision:note?.revision??0})
 const receivedNote=note=>({...textOf(note),inherited:note?.inherited===true})
 const sameNote=(a,b)=>a.text===b.text&&a.group===b.group
+const ordinary={manual:false,restoredFrom:null}
 
 // One draft per project, module and RVA. Its lifecycle is independent of
 // the currently visible function. Only an acknowledged revision is clean.
 export function noteDraft(initial,save,onChange=()=>{}){
-  let saved=receivedNote(initial),state={...saved,status:'saved'},timer,saving=false
+  let saved=receivedNote(initial),state={...saved,...ordinary,status:'saved'},timer,saving=false
   const listeners=new Set()
   function publish(patch){
     state={...state,...patch}
@@ -279,7 +285,11 @@ export function noteDraft(initial,save,onChange=()=>{}){
     if(state.status==='conflict'){publish(fields);return}
     if(!saving&&sameNote(next,saved)){
       clearTimeout(timer)
-      publish({...fields,status:'saved',error:null})
+      publish({...fields,...ordinary,status:'saved',error:null})
+      return
+    }
+    if(state.manual){
+      publish({...fields,status:saving?'saving':'restored',error:null})
       return
     }
     publish({...fields,status:'pending',error:null})
@@ -298,10 +308,10 @@ export function noteDraft(initial,save,onChange=()=>{}){
           result.revision<draft.revision||(result.revision===draft.revision&&
             (!sameNote(saved,draft)||saved.inherited)))throw fail('receipt')
       saved=receivedNote(result)
-      if(sameNote(before,state))publish({...saved,status:'saved',error:null})
+      if(sameNote(before,state))publish({...saved,...ordinary,status:'saved',error:null})
       else{
-        publish({revision:saved.revision,inherited:saved.inherited,status:'pending'})
-        later()
+        publish({revision:saved.revision,inherited:saved.inherited,status:state.manual?'restored':'pending'})
+        if(!state.manual)later()
       }
     }catch(error){
       publish({status:error.status===409?'conflict':'failed',error})
@@ -315,6 +325,20 @@ export function noteDraft(initial,save,onChange=()=>{}){
       if(state.status!=='saved'||!state.inherited)return
       publish({status:'pending'})
       return write()
+    },
+    // A restore is an explicit review draft. Its text may change several
+    // times and it must not be committed by the usual autosave or unmount.
+    restore(note){
+      if(saving||state.status!=='saved'||!Number.isSafeInteger(note?.revision)||note.revision<0||
+          note.revision>=saved.revision||typeof note.text!=='string'||typeof note.group!=='string'||
+          sameNote(saved,note))return false
+      clearTimeout(timer)
+      publish({text:note.text,group:note.group,status:'restored',error:null,manual:true,restoredFrom:note.revision})
+      return true
+    },
+    discard(){
+      if(saving||!state.manual||state.status==='conflict')return
+      publish({...saved,...ordinary,status:'saved',error:null})
     },
     receive(note){
       const remote=receivedNote(note)
@@ -332,7 +356,7 @@ export function noteDraft(initial,save,onChange=()=>{}){
       saved=state.remote
       const next=keepDraft?{...textOf(state),revision:saved.revision,inherited:saved.inherited}:saved
       const dirty=!sameNote(next,saved)
-      publish({...next,status:dirty?'pending':'saved',remote:null,error:null})
+      publish({...next,...(dirty?{}:ordinary),status:dirty?'pending':'saved',remote:null,error:null})
       if(dirty)return write()
     }
   }
@@ -345,9 +369,12 @@ export async function verifyReport(api,id,file,signal){
   const result=await api(projectURL(id)+'/verify',{
     method:'POST',headers:{'Content-Type':'application/json'},body:file,signal
   })
+  const categories=['missing','extra','unavailable','changed']
   if(typeof result?.matches!=='boolean'||typeof result.profile_matches!=='boolean'||
       !Number.isSafeInteger(result.matched)||!Number.isSafeInteger(result.modules)||
-      ![result.missing,result.extra].every(xs=>Array.isArray(xs)&&xs.every(x=>typeof x==='string'))){
+      result.matched<0||result.matched>result.modules||
+      !categories.every(k=>Array.isArray(result[k])&&result[k].every(moduleId))||
+      (result.matches&&(!result.modules||result.matched!==result.modules||categories.some(k=>result[k].length)))){
     throw fail('receipt')
   }
   return result
@@ -364,36 +391,70 @@ export function focusIndex(key,current,count,step=10){
 // The loader knows how many rows it parsed before the catalog pager can
 // show them all. A cursor may refer to an even earlier committed snapshot.
 export function catalogURL(path,module,kind,page={}){
-  if(!moduleId(module)||!['starts','exports','imports','dependencies'].includes(kind))throw fail('identity')
-  return queryURL(path+'/catalog',{module,kind,cursor:page.cursor,limit:60,start:page.cursor?'':page.start||1})
+  if(!moduleId(module)||!['starts','missing','exports','imports','dependencies'].includes(kind))throw fail('identity')
+  const missing=kind==='missing'
+  if(page.rva){
+    if(kind!=='starts'||page.cursor||!canonicalRva(page.rva))throw fail('identity')
+    return queryURL(path+'/catalog',{module,kind,limit:60,rva:canonicalRva(page.rva)})
+  }
+  return queryURL(path+(missing?'/missing':'/catalog'),{module,kind:missing?'':kind,
+    cursor:page.cursor,limit:60,start:page.cursor?'':page.start||1})
 }
 
 export function catalogCoverage(data,kind){
   const meta=data?.metadata
-  const parsed=meta?.counts?.[kind],indexed=meta?.indexed?.[kind],visible=data?.total
+  const parsed=kind==='missing'?meta?.indexed?.starts:meta?.counts?.[kind]
+  const indexed=kind==='missing'?meta?.missing:meta?.indexed?.[kind],visible=data?.total
   return {parsed,indexed,visible,queued:meta?.status==='queued',partial:!!meta?.partial,
     more:Number.isSafeInteger(indexed)&&Number.isSafeInteger(visible)&&visible<indexed}
 }
 
 // Preview rows come from a separate best-effort decoder. A reply must
 // belong to the exact loader record and cannot stand in for a saved body.
-export function previewDetails(module,candidate,data){
+export function previewDetails(module,candidate,data,unwind=false){
   const requested=targetOf({module,rva:candidate?.rva})
   if(!requested||!sameTarget(requested,data)||candidate.status!=='candidate'||
       data.candidate?.rva!==candidate.rva||data.candidate?.status!=='candidate'||
       !rva(candidate.address)||key(data.address)!==key(candidate.address)||
       key(data.candidate.address)!==key(candidate.address))throw fail('identity')
-  if(!['preview','unavailable'].includes(data.status)||data.partial!==true||
+  if(!['preview','unavailable'].includes(data.status)||data.partial!==true||unwind!==!!data.unwind||
       !Array.isArray(data.instructions)||!Array.isArray(data.edges)||
       !Array.isArray(data.limits)||data.limits.some(x=>typeof x!=='string')||
       (data.status==='unavailable'&&(data.instructions.length||data.edges.length)))throw fail('receipt')
+  const decoded=new Set()
   for(const row of data.instructions){
     if(!rva(row?.address)||siteAddress(candidate,row.rva)!==key(row.address)||
         typeof row.mnemonic!=='string'||typeof row.text!=='string'||typeof row.bytes!=='string')throw fail('receipt')
+    decoded.add(row.rva)
   }
   for(const edge of data.edges){
-    if(!rva(edge?.site)||!rva(edge?.source)||typeof edge.kind!=='string'||
+    if(!decoded.has(edge?.site)||edge.source!==candidate.rva||typeof edge.kind!=='string'||
         (edge.target!=null&&(!rva(edge.target)||edge.kind!=='direct')))throw fail('receipt')
   }
+  if(unwind){
+    const {extent,returns}=data
+    if(!Array.isArray(returns)||returns.some(address=>!decoded.has(address)))throw fail('receipt')
+    if(extent!=null&&(extent.rva!==candidate.rva||!rva(extent.end)||!Number.isSafeInteger(extent.size)||
+        extent.size<1||integer(extent.end)-integer(extent.rva)!==BigInt(extent.size)||
+        typeof extent.complete!=='boolean'||typeof extent.origin!=='string'))throw fail('receipt')
+  }
   return data
+}
+
+// A compact path may collapse matching endpoints, never a broken or
+// ambiguous edge. An unreachable destination remains visible after a gap.
+export function routeNodes(result,selected,goal){
+  if(!targetOf(result?.start)||!sameTarget(result.start,selected)||
+      !sameTarget(result.goal,goal)||(goal&&!targetOf(goal)))throw fail('identity')
+  if(!['linked','unknown','partial'].includes(result.status)||!Array.isArray(result.steps))throw fail('receipt')
+  const nodes=[{row:result.start,action:'origin'}]
+  for(const edge of result.steps){
+    if(edge?.status!=='linked'||!targetOf(edge.target)||!sameTarget(nodes.at(-1).row,edge.source))throw fail('receipt')
+    nodes.push({row:edge.target,action:'point',kind:edge.kind})
+  }
+  if(result.status==='linked'){
+    if(goal&&!sameTarget(nodes.at(-1).row,goal))throw fail('receipt')
+    if(goal&&nodes.length>1)nodes.at(-1).action='goal'
+  }else if(goal)nodes.push({row:result.goal,action:'goal',kind:'gap'})
+  return nodes
 }

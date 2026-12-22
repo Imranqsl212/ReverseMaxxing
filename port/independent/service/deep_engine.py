@@ -20,11 +20,12 @@ import time
 from .engine_worker import (Document, InvalidDocument, _MACH, _label, _source_details,
                             _start_jvm, address)
 from .deep_engine_symbols import Symbols
+from .deep_quality import classify
 from .listing import code_tokens
 from .type_info import function_types
 
 
-_PROFILE = "deep-1"
+_PROFILE = "deep-2"
 _MASK = (1 << 64) - 1
 _PAGE_BYTES = 4 << 20
 _PAGE_SECONDS = 1.5
@@ -459,6 +460,9 @@ class DeepReader(Document):
             issues.append("type-catalog-partial")
 
     def _body(self, rva):
+        return classify(self._read_body(rva))
+
+    def _read_body(self, rva):
         import pyghidra
         absolute = self.base + int(rva, 16)
         row = {"rva": rva, "address": hex(absolute), "imagebase": hex(self.base),
@@ -471,6 +475,7 @@ class DeepReader(Document):
                 row["reason"] = "no-function-at-rva"
                 return row
             row["name"] = _label(fn.getName())
+            row["thunk"] = bool(fn.isThunk())
             row["instructions"], locations, row["listing_clipped"] = self._listing(fn)
             if row["listing_clipped"]:
                 row["evidence_limits"].append("listing-partial")

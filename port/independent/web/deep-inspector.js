@@ -38,7 +38,14 @@ const names={
   'field-mixed':['Different field uses','Разные трактовки поля'],
   saved:['Saved locally','Сохранено локально'],pending:['Unsaved','Не сохранено'],
   saving:['Saving…','Сохраняем…'],failed:['Save failed','Сохранить не удалось'],
-  conflict:['A newer revision exists','Есть более новая версия']
+  conflict:['A newer revision exists','Есть более новая версия'],
+  restored:['Review draft','Черновик для проверки'],
+  'no-instruction-listing':['No local instruction listing.','Нет локального списка инструкций.'],
+  'bad-instruction-data':['The engine flagged invalid instruction data.','Движок сообщил об ошибке в данных инструкций.'],
+  'listing-partial':['Incomplete instruction listing.','Список инструкций неполный.'],
+  'pseudocode-limit':['Pseudocode reached a display limit.','Достигнуто ограничение объёма псевдокода.'],
+  'prototype-only':['Only a prototype is available.','Доступен только прототип.'],
+  'no-pseudocode':['Pseudocode unavailable.','Псевдокод недоступен.']
 }
 
 const pageSize=100
@@ -80,8 +87,25 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
           ' → ',bits(value.callee_bits),' · ',sign(value.callee_signed)))))
   }
 
-  function Edge({edge,visit,full,incoming,point,path}){
+  function Edge({edge,visit,full,incoming,point,path,compact=false}){
     const {source,target,site,kind,origin,library,symbol,reason,candidates}=edge
+    const check=path&&edge.status==='linked'&&edge.id!=null&&h(Fold,{
+      tagName:'compare-call',title:t('Compare data at this call','Сверить данные вызова')},
+      ()=>h(CompareCall,{path,id:edge.id}))
+    if(compact&&target&&edge.status==='linked')return h('article',{
+      className:'dpa-edge dpa-hop','data-link':edge.status,'data-edge':edge.id,'data-site':site},
+      h('div',{className:'dpa-hop-kind'},h('strong',null,label(kind)),
+        site&&button('RVA '+site,()=>visit(source,site),tag('call-site',{className:'dpa-link',
+          title:t('Open the caller at this site','Открыть вызывающую функцию в этом месте')}))),
+      h(Reference,{row:source,visit,site,action:'caller'}),
+      h('span',{className:'dpa-hop-arrow','aria-hidden':true},'→'),
+      h(Reference,{row:target,visit,action:'callee'}),
+      h('details',{className:'dpa-hop-facts'},
+        h('summary',null,origin||t('Evidence','Основания')),
+        h('div',null,status(edge.status),reason&&small(reason),
+          (library||symbol)&&h('code',null,[library,symbol].filter(Boolean).join(' · ')),
+          edge.declaration&&small([edge.declaration,edge.version,edge.ordinal!=null&&'#'+edge.ordinal].filter(Boolean).join(' · ')),
+          check)))
     return h('article',{className:'dpa-edge','data-link':edge.status,'data-edge':edge.id,'data-site':site},
       h('div',{className:'dpa-head'},h('span',null,label(kind)),status(edge.status)),
       (full||incoming)&&h(Reference,{row:source,visit,site,action:'caller'}),
@@ -98,9 +122,7 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
         h('summary',null,t('Rejected candidates','Отклонённые варианты'),' · ',number(edge.conflicts.length)),
         ...edge.conflicts.map((row,i)=>h('p',{key:i},[row.library||row.name,row.symbol,row.version,
           row.mismatches?.join(', ')].filter(Boolean).join(' · ')))),
-      path&&edge.status==='linked'&&edge.id!=null&&h(Fold,{
-        tagName:'compare-call',title:t('Compare data at this call','Сверить данные вызова')},
-        ()=>h(CompareCall,{path,id:edge.id})),
+      check,
       !!candidates?.length&&h('details',null,
         h('summary',null,t('Candidates','Кандидаты'),' · ',number(candidates.length)),
         ...candidates.map((row,i)=>h(Reference,{row,visit,key:i,action:'candidate'}))))
@@ -213,7 +235,8 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
     const comments=useMemo(()=>commentStarts(index.source,index.spans),[index])
     useEffect(()=>{if(point?.side==='address')change('both')},[point])
     const linked=links.instructions.size&&links.lines.size
-    const note=linked?number(links.lines.size)+t(' lines ↔ ',' строк ↔ ')+number(links.instructions.size)+t(' instructions',' инструкций'):
+    const note=linked?t('Lines · ','Строки · ')+number(links.lines.size)+'  ↔  '+
+      t('Instructions · ','Инструкции · ')+number(links.instructions.size):
       !point?t('Choose a line or instruction to see its matches.','Выберите строку или инструкцию, чтобы увидеть соответствия.'):
         point.side==='address'&&!links.instructions.size?t('This address is outside the available listing.','Этот адрес отсутствует в доступном листинге.'):
           t('No exact mapping at this location.','Для этой позиции нет точной привязки.')
@@ -489,21 +512,26 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
         drafts.set(key,record)
         unsaved.add(key)
       }
-      const report=state.status==='failed'||state.status==='conflict'
-      if(report!==failed.includes(record)){
-        failed=report?[...failed,record]:failed.filter(r=>r!==record)
+      const report=['failed','conflict','restored'].includes(state.status)
+      const prior=record.status
+      record.status=state.status
+      if(report!==failed.includes(record)||report&&prior!==state.status){
+        failed=failed.filter(r=>r!==record)
+        if(report)failed.push(record)
         for(const fn of watchers)fn()
-        if(report)notify(name(state.status)+' · '+row.name+' · '+row.rva)
+        if(report&&state.status!=='restored')notify(name(state.status)+' · '+row.name+' · '+row.rva)
       }
     })
     record.draft=draft
     return draft
   }
 
-  function FailedNotes({path,visit,open}){
-    const items=useSyncExternalStore(observe,getFailures,getFailures)
+  function FailedNotes({path,visit,open,editing}){
+    const all=useSyncExternalStore(observe,getFailures,getFailures)
+    const items=all.filter(item=>item.status!=='restored'||item.path!==path||
+      item.row.module!==editing?.module||item.row.rva!==editing?.rva)
     if(!items.length)return null
-    return h('div',{className:'dpa-error'},
+    return h('div',{className:'dpa-error'+(items.every(item=>item.status==='restored')?' dpa-warn':'')},
       h('span',{role:'status'},t('Check unsaved notes','Проверьте несохранённые заметки'),' · ',number(items.length)),
       ...items.slice(0,3).map(({row,path:source})=>{
         const id=source.split('/').at(-1)
@@ -512,10 +540,32 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
       }))
   }
 
+  function History({path,row,state,draft}){
+    const [trail,set]=useState([])
+    const cursor=trail.at(-1)
+    const {data,error,loading,retry}=useRead(queryURL(path+'/history',{...targetOf(row),cursor,limit:8}))
+    return h('div',{className:'dpa-history'},
+      loading&&busy(),h(Failure,{error,retry}),
+      data&&!data.items.length&&small(t('No archived revisions for this function.','Для этой функции предыдущих версий нет.')),
+      data?.items.map(item=>h('details',{key:item.revision,'data-revision':item.revision},
+        h('summary',null,t('Revision ','Версия '),number(item.revision),
+          item.updated&&' · '+new Date(item.updated).toLocaleString(t('en-GB','ru-RU'))),
+        item.inherited&&hint(t('Carried over from an identical module.','Перенесено из идентичного модуля.')),
+        h('pre',null,item.text||'—'),
+        h('p',null,t('Subsystem','Подсистема'),' · ',item.group||'—'),
+        button(t('Restore to draft','Вернуть в черновик'),()=>draft.restore(item),
+          tag('restore-note',{'data-revision':item.revision,disabled:state.status!=='saved'||
+            item.revision>=state.revision||(item.text===state.text&&item.group===state.group)})))),
+      (trail.length>0||data?.next)&&h('div',{className:'dpa-actions'},
+        button(t('Newer revisions','Более новые'),()=>set(trail.slice(0,-1)),{disabled:!trail.length}),
+        button(t('Older revisions','Более ранние'),()=>set([...trail,data.next]),{disabled:!data?.next})))
+  }
+
   function Notes({path,row,note,refresh,changed}){
     const draft=useMemo(()=>editNote(path,row,note),[path,row.module,row.rva])
     const state=useSyncExternalStore(draft.subscribe,draft.get,draft.get)
     const revision=useRef(note?.revision||0)
+    const input=useRef()
     useEffect(()=>{draft.receive(note)},[draft,note])
     useEffect(()=>()=>{if(draft.get().status==='pending')draft.write()},[draft])
     useEffect(()=>{
@@ -525,21 +575,28 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
         changed()
       }
     },[state.status,state.revision])
+    useEffect(()=>{if(state.manual)input.current?.focus()},[state.restoredFrom])
     return h('div',{className:'dpa-note'},
-      state.inherited&&hint(t('Copied from an identical module in a previous build. Review the surrounding links.',
+      state.inherited&&!state.manual&&hint(t('Copied from an identical module in a previous build. Review the surrounding links.',
         'Скопировано из идентичного модуля прошлой сборки. Сверьте связи с другими модулями.')),
       state.inherited&&state.status==='saved'&&button(t('Mark as reviewed for this build','Подтвердить для этой сборки'),
         draft.acknowledge,tag('review-note')),
+      state.manual&&hint(t('Restored revision ','Восстановлена версия ')+number(state.restoredFrom)+
+        t('. Autosave is off for this draft. Choose Save to create a new revision.',
+          '. Автосохранение для этого черновика отключено. Нажмите «Сохранить», чтобы создать новую версию.')),
       h('label',null,t('Local note','Локальная заметка'),
-        h('textarea',tag('note',{rows:6,maxLength:16000,value:state.text,onChange:e=>draft.change({text:e.target.value})}))),
+        h('textarea',tag('note',{ref:input,rows:6,maxLength:16000,value:state.text,onChange:e=>draft.change({text:e.target.value})}))),
       h('label',null,t('Assign to a subsystem','Назначить подсистему'),
         h('input',tag('group-name',{maxLength:120,value:state.group,onChange:e=>draft.change({group:e.target.value})}))),
       small(t('Leave the subsystem blank to use automatic grouping. This note belongs to the current build and function.',
         'Оставьте поле пустым для автоматической группировки. Заметка относится к этой сборке и функции.')),
       h('div',{className:'dpa-head'},
-        h('span',{role:'status','data-note-state':state.status},name(state.status)),
+        h('span',{role:'status','data-note-state':state.status,'data-revision':state.revision},
+          name(state.status),' · ',t('Rev. ','Версия '),number(state.revision)),
+        state.manual&&state.status!=='conflict'&&button(t('Discard draft','Отменить восстановление'),draft.discard,
+          tag('discard-restore',{disabled:state.status==='saving'})),
         button(state.status==='failed'?t('Retry','Повторить'):t('Save','Сохранить'),draft.write,
-          tag('save-note',{disabled:!['pending','failed'].includes(state.status)}))),
+          tag('save-note',{disabled:!['pending','failed','restored'].includes(state.status)}))),
       state.status==='failed'&&h(Failure,{error:state.error}),
       state.status==='conflict'&&(state.remote?
         h('div',{role:'alert',className:'dpa-conflict'},
@@ -549,7 +606,9 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
             'Сверьте обе версии перед заменой. Свой текст можно отредактировать выше.')),
           button(t('Use saved version','Принять сохранённую'),()=>draft.resolve(false)),
           button(t('Replace with my edit','Заменить моей правкой'),()=>draft.resolve(true))):
-        button(t('Load newer note','Загрузить новую запись'),refresh)))
+        button(t('Load newer note','Загрузить новую запись'),refresh)),
+      h(Fold,{tagName:'note-history',title:t('Earlier revisions','Предыдущие версии')},
+        ()=>h(History,{key:state.revision,path,row,state,draft})))
   }
 
   function SelectionFacts({body,index,links,jump}){
@@ -598,8 +657,15 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
           row.module_name||row.module.slice(0,10),row.namespace,'RVA '+row.rva,row.address,size(row.size),
           row.exported&&label('export'),row.thunk&&t('Thunk','Переходник'),row.group
         ].filter(Boolean).map((text,i)=>h('span',{key:i},text))),
-        row.signature&&h('code',{className:'dpa-signature'},row.signature),
-        (row.reason||body?.reason)&&hint(row.reason||body.reason)),
+        row.signature&&h('div',{className:'dpa-signature'},
+          h('small',null,t('Index signature','Сигнатура в индексе')),h('code',null,row.signature),
+          /\bundefined\d*\b/.test(row.signature)&&h('small',null,
+            t('Unresolved type. Pseudocode may infer a different signature.',
+              'Тип не установлен. Псевдокод может содержать другую оценку сигнатуры.'))),
+        body&&row.thunk&&!index.listing.length&&hint(t('No local instructions for this thunk. Pseudocode may be a placeholder. Check the target in Calls.',
+          'У этого переходника нет локальных инструкций. Псевдокод может быть заглушкой. Сверьте цель в разделе «Вызовы».')),
+        [...new Set([row.reason,body?.reason,...body?.quality_flags||[]].filter(Boolean))]
+          .map(reason=>h('small',{className:'dpa-warn',key:reason},name(reason)))),
       h('div',{className:'dpa-function-grid'},
         body?h(Code,{index,links,jump,point,body}):
           h('div',{className:'dpa-empty'},

@@ -265,6 +265,18 @@ class DeepEngine(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(possible["kind"], "indirect")
         self.assertEqual(view._edge(source, site)["kind"], "unknown")
 
+    def test_placeholder_is_retained_and_counted_as_partial_by_the_body_page(self):
+        _, view = self.reader(1, base=0x10000)
+        raw = {"status": "ok", "reason": "", "rva": "0x0", "thunk": True, "instructions": [],
+               "pseudocode": "void width(void) { halt_baddata(); }", "evidence_limits": []}
+        view._read_body = lambda rva: raw
+        row, = view.read("bodies", None, 1, ["0x0"])["items"]
+        self.assertEqual((row["status"], row["engine_status"]), ("partial", "ok"))
+        self.assertEqual(row["reason"], "no-instruction-listing")
+        self.assertEqual(row["pseudocode"], raw["pseudocode"])
+        self.assertTrue(row["thunk"])
+        self.assertEqual(raw["status"], "ok")
+
     async def test_reuse_reimport_and_shutdown_are_isolated_from_legacy(self):
         source = self.home / "test"
         source.write_bytes(b"example")

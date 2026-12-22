@@ -13,7 +13,7 @@ import time
 # Keep the original Reader/Studio database and transfer schema independent.
 # Version the physical schema separately from the interpretation of observations.
 SCHEMA = 1
-PROFILE = "studio-deep/1"
+PROFILE = "studio-deep/2"
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS projects(
