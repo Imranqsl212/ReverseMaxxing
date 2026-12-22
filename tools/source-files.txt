@@ -158,6 +158,7 @@ port/independent/service/deep_compare.py
 port/independent/service/deep_cpp.py
 port/independent/service/deep_engine.py
 port/independent/service/deep_engine_cpp.py
+port/independent/service/deep_engine_fragment.py
 port/independent/service/deep_engine_plt.py
 port/independent/service/deep_engine_ranges.py
 port/independent/service/deep_engine_symbols.py
@@ -169,6 +170,7 @@ port/independent/service/deep_facts_observations.py
 port/independent/service/deep_facts_pcode.py
 port/independent/service/deep_facts_results.py
 port/independent/service/deep_facts_trace.py
+port/independent/service/deep_fragments.py
 port/independent/service/deep_graph.py
 port/independent/service/deep_groups.py
 port/independent/service/deep_index.py
@@ -330,6 +332,7 @@ tests/test_deep_facts_observations.py
 tests/test_deep_facts_paths.py
 tests/test_deep_facts_pcode.py
 tests/test_deep_facts_results.py
+tests/test_deep_fragments.py
 tests/test_deep_graph.py
 tests/test_deep_groups.py
 tests/test_deep_index.py

@@ -21,6 +21,7 @@ class Runner:
         self.active = None
         self.worker = None
         self.request = None
+        self.rendering = None
         self.stopping = threading.Event()
         self.closing = False
         self.generation = 0
@@ -36,6 +37,8 @@ class Runner:
             if self.closing:
                 raise ValueError("Studio is closing.")
             await asyncio.to_thread(self.store.transition, pid, action)
+            if self.rendering and not self.rendering.done() and action in ("start", "resume", "cancel"):
+                self.rendering.cancel()
             if action in ("pause", "cancel"):
                 if self.active == pid:
                     self._halt()
@@ -44,10 +47,23 @@ class Runner:
             if not self.worker or self.worker.done():
                 self.worker = asyncio.create_task(self._drain(), name="deep-analysis")
 
+    async def fragment(self, pid, mid, rva):
+        from . import deep_fragments
+        async with self.actions:
+            if self.closing or any(t and not t.done() for t in (self.worker, self.rendering)):
+                raise deep_fragments.Busy("The local reader is busy.")
+            self.rendering = asyncio.create_task(
+                deep_fragments.read(self.store, pid, mid, rva, self.backend.fragment), name="frame-preview")
+        return await self.rendering
+
     async def close(self):
         async with self.actions:
             self.closing = True
             self._halt()
+            if self.rendering and not self.rendering.done():
+                self.rendering.cancel()
+        if self.rendering:
+            await asyncio.gather(self.rendering, return_exceptions=True)
         if self.worker:
             await self.worker
         await asyncio.to_thread(self.store.recover)

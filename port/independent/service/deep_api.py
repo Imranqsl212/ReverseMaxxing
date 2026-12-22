@@ -207,6 +207,28 @@ class Service:
             return await deep_catalog.preview(self.local().store, pid, item.module, item.rva,
                                               unwind=True, label=item.label)
 
+        @api.post("/deep/{pid}/fragment")
+        async def fragment(pid: ProjectID, item: Location, request: Request, response: Response):
+            from .deep_fragments import Busy
+            response.headers["Cache-Control"] = "no-store"
+            task = asyncio.create_task(self.local().fragment(pid, item.module, item.rva))
+            try:
+                while not task.done():
+                    await asyncio.wait([task], timeout=.15)
+                    if not task.done() and await request.is_disconnected():
+                        task.cancel()
+                if task.cancelled():
+                    raise HTTPException(409, "Fragment stopped.")
+                return task.result()
+            except Busy:
+                raise HTTPException(409, "Wait for the local reader and keep the project paused.") from None
+            except (ValueError, RuntimeError, OSError):
+                raise HTTPException(422, "A checked isolated rendering is unavailable for this frame.") from None
+            finally:
+                if not task.done():
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
+
         @api.get("/deep/{pid}/classes")
         async def classes(pid: ProjectID, module: ModuleID, cursor: str | None = None,
                           limit: PageSize = 20, rtti: RVA | None = None):

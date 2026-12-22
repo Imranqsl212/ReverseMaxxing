@@ -716,6 +716,11 @@ def main():
                     if not documents.deep or document.digest != command["digest"]:
                         raise InvalidDocument("Reopen the selected Deep Analysis module.")
                     data = document.read(command["action"], command["cursor"], command["limit"], command["rvas"])
+                elif operation == "fragment":
+                    if documents.deep or document.program is not None or documents.previous is not None:
+                        raise InvalidDocument("The current document cannot be replaced by a fragment.")
+                    from .deep_engine_fragment import render
+                    data = render(command["packet"])
                 elif operation == "listing":
                     try:
                         data = search_listing(document.program, **command["options"])

@@ -434,6 +434,48 @@ class API(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(point["label"], str(await self.call(pid + "/report")))
         self.assertEqual(state, await self.call(pid))
 
+    async def test_frame_endpoint_accepts_only_stored_locations_and_cancels_with_project(self):
+        from test_deep_fragments import example, receipt, frames
+        if not frames.CAPSTONE:
+            self.skipTest("Needs the optional x86-64 decoder")
+        started = asyncio.Event()
+
+        async def render(packet):
+            if packet["rva"] != "0x1000":
+                started.set()
+                await asyncio.Future()
+            return receipt(packet)
+
+        self.backend.fragment = render
+        self.backend.block = ("paint", "open")
+        pid = await self.submit([("graphic", example())])
+        await asyncio.wait_for(self.backend.started.wait(), 5)
+        mid = (await self.call(pid + "/modules"))["items"][0]["id"]
+        point = {"module": mid, "rva": "0x1000"}
+        path = pid + "/fragment"
+        await self.post(path, json=point, code=409)
+        await self.post(pid + "/pause")
+        paused = await self.finish(pid, "paused")
+        await self.post(path, json=dict(point, instructions=[]), code=422)
+        await self.post(path, json=dict(point, module="0"*64), code=404)
+        saved = await self.post(path, json=point)
+        self.assertTrue(saved["partial"])
+        self.assertFalse(saved["cached"])
+        await self.api.deep.close()
+        self.runner()
+        result = await self.client.post(str(self.client.base_url).rstrip("/") + path, json=point)
+        self.assertIn("no-store", result.headers["cache-control"])
+        self.assertEqual(result.json(), dict(saved, cached=True))
+        self.assertEqual(paused, await self.call(pid))
+        self.assertNotIn(saved["body"]["pseudocode"], str(await self.call(pid+"/report")))
+        await self.post(path, json=dict(point, rva="0x1007"), code=404)
+        pending = asyncio.create_task(self.post(path, json=dict(point, rva="0x1008"), code=409))
+        await asyncio.wait_for(started.wait(), 5)
+        await self.post(path, json=point, code=409)
+        await self.post(pid + "/cancel")
+        await asyncio.wait_for(pending, 5)
+        self.assertEqual((await self.call(pid))["status"], "cancelled")
+
     async def test_find_exact_start_and_reject_unobserved_addresses(self):
         pid = await self.submit()
         summary = await self.finish(pid)

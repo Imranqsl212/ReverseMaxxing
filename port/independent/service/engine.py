@@ -37,6 +37,7 @@ _temporary = None
 _links = None
 _active = None
 _compact = False
+_fragment_timer = None
 
 # Opt-in smoke diagnostics for a disposable, single-import profile. The
 # worker's stderr stays private. Only these fixed labels can leave the service,
@@ -116,7 +117,10 @@ async def _dispose(worker, directory, links, interrupted_load):
 
 
 async def _stop(*, interrupted_load=False):
-    global _process, _temporary, _active, _links
+    global _process, _temporary, _active, _links, _fragment_timer
+    if _fragment_timer is not None:
+        _fragment_timer.cancel()
+        _fragment_timer = None
     worker, directory, links = _process, _temporary, _links
     _active = _temporary = _process = _links = None
     if worker is None and directory is None and links is None:
@@ -265,7 +269,7 @@ async def _request(operation, timeout, **values):
     except (asyncio.CancelledError, TimeoutError, OSError, EOFError, ValueError, RuntimeError) as exc:
         # A partial reply must never be read as the result of a subsequent command.
         cancelled = isinstance(exc, asyncio.CancelledError)
-        await _stop(interrupted_load=cancelled and operation in ("load", "deep_load", "deep_read"))
+        await _stop(interrupted_load=cancelled and operation in ("load", "deep_load", "deep_read", "fragment"))
         if cancelled:
             raise
         if isinstance(exc, TimeoutError):
@@ -411,6 +415,36 @@ async def deep(path: Path, digest: str, action: str = "open", *, cursor=None, li
                                     elapsed=round((time.monotonic() - started) * 1000, 3))
         report["loaded"] = loaded
         return report
+
+
+async def _expire_fragment(owner):
+    async with _LOCK:
+        if _active is owner:
+            await _stop()
+
+
+async def fragment(packet):
+    """Use the idle compact worker for a short sequence of isolated previews."""
+    from .deep_fragments import Busy
+    global _active, _fragment_timer
+    if _LOCK.locked():
+        raise Busy("The local engine is busy.")
+    async with _LOCK:
+        if _active is not None and not (isinstance(_active, tuple) and _active[0] == "fragment"):
+            raise Busy("The local engine belongs to an open document.")
+        if _active is None and _process is not None and _process.returncode is None:
+            raise Busy("Another reader owns the local engine.")
+        await _start(compact=True)
+        if _fragment_timer is not None:
+            _fragment_timer.cancel()
+            _fragment_timer = None
+        owner = _active = ("fragment", object())
+        try:
+            return await _request("fragment", 45, packet=packet)
+        finally:
+            if _active is owner:
+                loop = asyncio.get_running_loop()
+                _fragment_timer = loop.call_later(30, lambda: loop.create_task(_expire_fragment(owner)))
 
 
 async def deep_close() -> None:
