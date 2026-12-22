@@ -7,6 +7,7 @@ import re
 import time
 import zlib
 
+from . import deep_cpp
 from .deep_index import hexadecimal, pack_cursor, stamp, unpack_cursor
 from .deep_store import _active, available, member, one, project
 
@@ -113,7 +114,8 @@ def _row(row):
     fields = ("rva", "address", "name", "size", "signature", "namespace", "status", "reason", "module_name")
     return {k: row[k] for k in fields} | {"module": row["mid"], "thunk": bool(row["thunk"]),
                "exported": bool(row["exported"]), "entry_point": bool(row["entry"]),
-               "group": row["label"] or row["cluster"] or "", "component": row["component"] or ""}
+               "group": row["label"] or row["cluster"] or "", "component": row["component"] or "",
+               **deep_cpp.observe(row["name"])}
 
 
 _FROM = """ FROM functions f JOIN members s USING(mid)
@@ -160,9 +162,14 @@ def functions(db, pid, module=None, q="", status="", group="", cursor=None, limi
             args.extend((hexadecimal(q), hexadecimal(q)))
         else:
             value = q.lower()
-            where.append("""(instr(lower(f.name),?) OR instr(lower(f.namespace),?) OR
-                             instr(lower(f.signature),?) OR instr(lower(s.name),?))""")
+            clause = """instr(lower(f.name),?) OR instr(lower(f.namespace),?) OR
+                        instr(lower(f.signature),?) OR instr(lower(s.name),?)"""
             args.extend([value] * 4)
+            if "::" in q:
+                db.create_function("deep_cpp_name", 1, deep_cpp.display, deterministic=True)
+                clause += " OR (f.name GLOB '*_ZN*' AND instr(lower(deep_cpp_name(f.name)),?))"
+                args.append(value)
+            where.append("(" + clause + ")")
     if group:
         where.append("""(a.component=? OR (coalesce(n.label,'')='' AND a.cluster=?)
                       OR ('manual:' || n.label)=?)""")
@@ -187,7 +194,8 @@ def functions(db, pid, module=None, q="", status="", group="", cursor=None, limi
 def reference(db, pid, mid, rva):
     row = db.execute("""SELECT f.name,f.rva,f.address,s.name FROM functions f JOIN members s USING(mid)
                     WHERE s.pid=? AND f.mid=? AND f.rva=?""", (pid, mid, rva)).fetchone()
-    return (dict(module=mid, rva=row[1], name=row[0], address=row[2], module_name=row[3]) if row else None)
+    return (dict(module=mid, rva=row[1], name=row[0], address=row[2], module_name=row[3],
+                 **deep_cpp.observe(row[0])) if row else None)
 
 
 def body(db, pid, mid, rva):

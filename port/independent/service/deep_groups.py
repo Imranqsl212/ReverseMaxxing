@@ -5,6 +5,7 @@ from math import log2
 import sqlite3
 from time import monotonic
 
+from . import deep_cpp
 from .deep_index import pack_cursor, stamp, unpack_cursor
 from .deep_inputs import space
 from .deep_store import _counter, project
@@ -375,10 +376,12 @@ def groups(db, pid, cursor=None, limit=60):
                 sql += " AND coalesce(n.label,'')=''"
             sql += " ORDER BY a.fid LIMIT 3"
             params = (pid, row["key"])
-        anchors = [dict(x) for x in db.execute(sql, params)]
+        anchors = [dict(x, **deep_cpp.observe(x["name"])) for x in db.execute(sql, params)]
         name = row["name"]
         if changes and row["kind"] == "group" and anchors:
             name = anchors[0]["name"]
+        if row["kind"] != "manual":
+            name = deep_cpp.display(name)
         result.append({"id": row["key"], "name": name, "size": row["amount"], "kind": row["kind"],
                        "reason": row["reason"], "anchors": anchors})
     return {"items": result, "start": start+1,
