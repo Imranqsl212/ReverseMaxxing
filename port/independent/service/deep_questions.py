@@ -361,7 +361,8 @@ def save(db, pid, prepared):
            updated=excluded.updated""", (pid, qid, dump(request), dump(receipt),
                                          dump(prepared["dependencies"]), prepared["version"], now))
     db.execute("UPDATE projects SET updated=? WHERE id=?", (now, pid))
-    return dict(id=qid, request=request, status=receipt["status"], updated=now, stale=False)
+    return dict(id=qid, request=request, status=receipt["status"], updated=now, stale=False,
+                token=identity(pid, request, prepared["version"], receipt))
 
 
 def saved(db, pid, cursor=None, limit=20, *, public=False):
@@ -386,6 +387,9 @@ def saved(db, pid, cursor=None, limit=20, *, public=False):
                     ref = views.reference(db, pid, point["module"], point["rva"])
                     if ref:
                         anchors.append(ref)
+            # Reconstruct the saved answer's token, even if the live index has
+            # advanced. Only the private list needs it for a current comparison.
             items.append(dict(id=row["qid"], request=request, status=receipt["status"],
+                              token=identity(pid, request, row["version"], receipt),
                               anchors=anchors, updated=row["updated"], stale=stale))
     return dict(items=items, next=pack_cursor(scope, rows[limit-1]["seq"]) if len(rows) > limit else None)

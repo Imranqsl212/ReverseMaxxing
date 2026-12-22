@@ -119,9 +119,11 @@ export function questionInput(draft){
   return {request}
 }
 
+const digest=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value)
+
 export function validAnswer(data){
   if(!['observed','partial','unknown'].includes(data?.status)||
-    (data.token!=null&&(typeof data.token!=='string'||!/^[a-f0-9]{64}$/.test(data.token)))||
+    (data.token!=null&&!digest(data.token))||
     typeof data.claim!=='string'||typeof data.scope!=='string'||
     !['anchors','steps','links','alternatives','limits'].every(key=>Array.isArray(data[key])))return false
   if(!data.anchors.every(targetOf)||!data.alternatives.every(targetOf)||!data.limits.every(s=>typeof s==='string'))return false
@@ -138,6 +140,18 @@ export function validAnswer(data){
 export function questionSave(request,answer){
   if(!validAnswer(answer))throw malformed()
   return answer.token?{...request,expected:answer.token}:request
+}
+
+export function questionReceipt(session,data,record){
+  return digest(record?.id)&&(!session.id||session.id===record.id)&&record.stale===false&&
+    record.status===data.status&&record.token===data.token&&(data.token==null||digest(data.token))
+}
+
+export function questionStored(session,active,data){
+  // A local save supersedes the receipt that opened this history entry.
+  const record=active.id?active:session
+  if(!digest(record.id)||record.stale||session.id&&record.id!==session.id)return false
+  return digest(data.token)?record.token===data.token:active.legacy===data
 }
 
 const malformed=()=>Object.assign(Error('Invalid local answer'),{deepProblem:'receipt'})
@@ -257,7 +271,7 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
           item.request.query&&where&&h('small',null,where),
           h('small',null,item.stale?t('Evidence changed · check again','Свидетельства изменились · сверить заново'):
             label(item.status),' · ',new Date(item.updated).toLocaleString(t('en-GB','ru-RU')))),
-        ()=>choose(request,item.id,item.stale,item.anchors||[]),tag('reopen-question',{key:item.id,className:'dpa-row',
+        ()=>choose(request,item.id,item.stale,item.anchors||[],item.token),tag('reopen-question',{key:item.id,className:'dpa-row',
           'data-question':item.id,'data-stale':item.stale,disabled:!request}))
       })||[],
       (trail.length>0||data?.next)&&h('div',{className:'dpa-actions'},
@@ -302,7 +316,7 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
           'data-rva':row.rva,'data-module':row.module,'data-address':step.address})))
   }
 
-  function Answer({path,session,data,pick,visit,save,saving,stored,retry,conflict}){
+  function Answer({path,session,data,pick,visit,save,saving,stored,retry,conflict,review}){
     const {request}=session
     const options=[...data.anchors,...data.alternatives]
     return h('section',tag('answer',{className:'dpa-answer','data-status':data.status,'data-kind':request.kind}),
@@ -311,10 +325,10 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
         h('div',{className:'dpa-actions'},
           button(t('Check again','Сверить заново'),retry,tag('repeat-question',{className:'dpa-link',disabled:saving})),
           button(saving?t('Saving…','Сохраняем…'):stored?t('Saved locally','Сохранено локально'):
-            session.id?t('Save reviewed result','Сохранить после проверки'):t('Save question','Сохранить вопрос'),
+            review?t('Save reviewed result','Сохранить после проверки'):t('Save question','Сохранить вопрос'),
             save,tag('save-question',{disabled:saving||stored||conflict,'data-stored':stored})))),
-      session.stale&&!stored&&h('p',{className:'dpa-warn'},t('The data changed since this question was saved. Review the new evidence before saving it again.',
-        'После сохранения вопроса данные изменились. Сверьте новые основания перед повторным сохранением.')),
+      review&&!stored&&h('p',{className:'dpa-warn'},t('This answer is not verified against the saved result. Review the evidence before saving it again.',
+        'Совпадение с сохранённым результатом не подтверждено. Сверьте данные перед повторным сохранением.')),
       h('p',{className:'dpa-question-context'},[request.query,request.start&&questionTarget(request.start,options),
         request.goal&&t('Destination · ','Цель · ')+questionTarget(request.goal,options),
         request.offset!=null&&t('Offset · ','Смещение · ')+request.offset,
@@ -558,12 +572,12 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
       if(active.error)update({})
       answer.retry()
     }
-    const choose=(next,id=null,stale=false,anchors=[])=>{
+    const choose=(next,id=null,stale=false,anchors=[],token)=>{
       expand(false)
       setDraft(questionDraft(next))
       if(id)update({})
       if(JSON.stringify(next)===signature)retry()
-      if(JSON.stringify(next)!==signature||id)go({question:{request:next,id,stale,anchors}})
+      if(JSON.stringify(next)!==signature||id)go({question:{request:next,id,stale,anchors,token}})
     }
     const pick=(row,location)=>{
       setDraft({...questionDraft(request),...draft,kind:request.kind,[location]:row})
@@ -576,9 +590,9 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
       unsaved.add(task)
       try{
         const record=await task
-        if(!record?.id||typeof record.id!=='string')throw malformed()
+        if(!questionReceipt(session,answer.data,record))throw malformed()
         if(mounted.current){
-          update({signature,id:record.id,token:answer.data.token})
+          update({signature,id:record.id,token:record.token,legacy:record.token?null:answer.data})
           bump(n=>n+1)
         }
       }catch(error){
@@ -626,6 +640,6 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
         'До сохранения данные успели измениться. Сверьте вопрос заново и проверьте новый результат.')):
         h(Failure,{error:active.error,retry:save}),
       answer.data&&h(Answer,{path,session,data:answer.data,pick,visit,save,retry,conflict,
-        saving:!!active.saving,stored:!!(active.id&&active.token===answer.data.token||(session.id&&!session.stale))})))
+        saving:!!active.saving,review:!!(session.id||active.id),stored:questionStored(session,active,answer.data)})))
   }
 }

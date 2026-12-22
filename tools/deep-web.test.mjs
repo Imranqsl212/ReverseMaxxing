@@ -15,6 +15,24 @@ const GiB=1024**3
 const file=(name,size,path='')=>({name,size,webkitRelativePath:path})
 const tagged=deepProblem=>({deepProblem})
 
+test('Saved questions identify one reviewed answer even when the query and status match',async()=>{
+  const {questionStored,questionReceipt}=await import('../port/independent/web/deep-questions.js')
+  const token='1'.repeat(64),other='2'.repeat(64)
+  const session={id:moduleA,token,stale:false},data={token,status:'partial'}
+  assert.equal(questionStored(session,{},data),true)
+  assert.equal(questionStored({...session,stale:true},{},data),false)
+  assert.equal(questionStored({...session,token:undefined},{},{status:'partial'}),false)
+  assert.equal(questionStored(session,{},{...data,token:other}),false)
+  assert.equal(questionStored(session,{id:moduleA,token:other},data),false)
+  assert.equal(questionStored(session,{id:moduleA,token:other},{...data,token:other}),true)
+  assert.equal(questionStored(session,{id:moduleB,token},data),false)
+  const receipt={id:moduleA,token,status:'partial',stale:false}
+  assert.equal(questionReceipt(session,data,receipt),true)
+  for(const patch of [{id:moduleB},{token:other},{status:'unknown'},{stale:true},{token:undefined},{id:'x'}]){
+    assert.equal(questionReceipt(session,data,{...receipt,...patch}),false)
+  }
+})
+
 test('Free space before import uses exact bytes and separates inspection from a working estimate',async()=>{
   const {selectionSpace}=await import('../port/independent/web/deep-model.js')
   const plan=prepareFiles([file('one',12000),file('zero',0)])
