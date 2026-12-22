@@ -3,8 +3,10 @@
 
 The public cursor is the last committed catalog sequence. Each batch describes
 all considered declarations and only the direct calls landing on another exact
-catalog entry of this module. A range can be a fragment. These observations
-never change an engine function, body, reference, score or project status.
+catalog entry of this module. The optional import stream has a separate
+snapshot. It supplies named loader observations without choosing a provider.
+A range can be a fragment. These observations never change an engine
+function, body, reference, score or project status.
 """
 from __future__ import annotations
 
@@ -12,6 +14,7 @@ from array import array
 from bisect import bisect_left
 import hashlib
 from importlib.metadata import PackageNotFoundError, version
+import json
 import os
 import stat
 import time
@@ -26,12 +29,17 @@ except PackageNotFoundError:
     _VERSION = ""
 
 RANGE_PROFILE = "deep-ranges/1/Capstone-" + (_VERSION or "unavailable")
+IMPORT_PROFILE = RANGE_PROFILE + "/plt-1"
 _MAX_BYTES = 16 << 10
 _MAX_STEPS = 2048
 _MAX_BLOCKS = 256
 _BLOCK = 128
 _BATCH_EDGES = 1024
 _MAX_ROWS = 512
+_IMPORTS_PER_RANGE = 256
+_IMPORT_BATCH = 256
+_STUB_BYTES = 2048
+_TABLE_BYTES = 4 << 20
 _STOP = frozenset(("ret", "retf", "retfq", "retaa", "retab", "ud2", "int3", "hlt", "brk"))
 _BRANCH = frozenset(("b", "br", "cbz", "cbnz", "tbz", "tbnz"))
 _BOUNDARIES = tuple(bytes([i]) + b"\xff" * (i - 1) for i in range(16))
@@ -83,9 +91,13 @@ def _decoder(arm):
 class RangeReader:
     """Use on one worker thread, in a context manager. No writes are performed."""
 
-    def __init__(self, store, pid, mid, cancelled=None):
+    def __init__(self, store, pid, mid, cancelled=None, *, collect_imports=False):
         from . import deep_catalog as catalog
         from .deep_index import identity
+        if type(collect_imports) is not bool:
+            raise ValueError("Choose whether to include import observations.")
+        self.collect_imports = collect_imports
+        self._stubs = {}
         self.stopped = cancelled or (lambda: False)
         self._cancel()
         self.stream = self.core = None
@@ -119,6 +131,13 @@ class RangeReader:
                                "verify": round((verified - loaded) * 1000, 3),
                                "decoder": _clock(verified), "elapsed": _clock(started)},
             }
+            if collect_imports:
+                started_plt = time.monotonic()
+                plt = self._imports(store, pid, mid, state)
+                self._check()
+                self.snapshot = identity(IMPORT_PROFILE, self.snapshot, plt)
+                self.metadata.update(profile=IMPORT_PROFILE, snapshot=self.snapshot, plt=plt)
+                self.metadata["timings_ms"].update(plt=_clock(started_plt), elapsed=_clock(started))
         except BaseException:
             self.close()
             raise
@@ -131,6 +150,7 @@ class RangeReader:
 
     def close(self):
         self.core = None
+        self._stubs.clear()
         if self.stream is not None:
             self.stream.close()
             self.stream = None
@@ -193,8 +213,72 @@ class RangeReader:
                 or self.initial.st_ctime_ns != current.st_ctime_ns or self.initial.st_mtime_ns != current.st_mtime_ns):
             raise Unavailable("The staged file changed during observation.")
 
+    def _imports(self, store, pid, mid, state):
+        """Use only this module's checked file and committed loader declarations."""
+        from . import deep_catalog as catalog
+        from .deep_engine_plt import Imports
+        digest = hashlib.sha256()
+        omitted = 0
+        truncated = False
+
+        def report(reason):
+            status = "unavailable" if not self._stubs else "partial" if reason else "available"
+            return {"status": status, "reason": reason, "stubs": len(self._stubs), "omitted": omitted,
+                    "digest": digest.hexdigest(), "partial": True, "per_range_limit": _IMPORTS_PER_RANGE,
+                    "truncated": truncated}
+
+        if self.arm:
+            return report("unsupported-architecture")
+        self._cancel()
+        declarations = Imports()
+        file = _File(self.stream, set(), self.stopped)
+        declarations.read(file, self.base)
+        if declarations.reason or file.issues:
+            return report("unavailable-plt")
+        if not declarations.stubs:
+            return report("no-verified-plt")
+        budget = _TABLE_BYTES
+        with store.db() as db:
+            db.execute("BEGIN")
+            catalog._member(db, pid, mid)
+            current = catalog._state(db, mid)
+            if current is None or any(current[k] != state[k] for k in ("cid", "snapshot", "status")):
+                raise Unavailable("The declaration snapshot changed.")
+            for index, (target, stub) in enumerate(sorted(declarations.stubs.items())):
+                if index % 64 == 0:
+                    self._cancel()
+                records = db.execute("""SELECT
+                    CASE WHEN length(CAST(library AS BLOB))<=512 THEN library END,
+                    CASE WHEN length(CAST(version AS BLOB))<=512 THEN version END FROM catalog_symbols
+                    WHERE cid=? AND kind='imports' AND symbol=? AND origin='ELF .dynsym' LIMIT 2""",
+                                     (state["cid"], stub["symbol"])).fetchall()
+                if len(records) != 1:
+                    omitted += 1
+                    continue
+                library, version = records[0]
+                # Keep each name intact or omit the entire association. A
+                # shortened symbol could falsely match a different export.
+                if any(name is None or len(name.encode()) > 512 or name and not name.isprintable()
+                       for name in (stub["symbol"], library, version)):
+                    truncated = True
+                    omitted += 1
+                    continue
+                value = dict(stub, library=library, version=version)
+                encoded = json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+                if len(encoded) > min(_STUB_BYTES, budget):
+                    truncated = True
+                    omitted += 1
+                    continue
+                self._stubs[target] = value
+                budget -= len(encoded)
+                digest.update(encoded)
+        return report("import-evidence-limit" if truncated else "ambiguous-or-missing-import" if omitted else "")
+
     def summary(self):
-        return dict(self.metadata, timings_ms=dict(self.metadata["timings_ms"]))
+        result = dict(self.metadata, timings_ms=dict(self.metadata["timings_ms"]))
+        if self.collect_imports:
+            result["plt"] = dict(self.metadata["plt"])
+        return result
 
     def batches(self, after=0, limit=128):
         """Yield complete, bounded batches. Resume only from a matching snapshot."""
@@ -212,20 +296,27 @@ class RangeReader:
                 if str(exc) == "loader-metadata-budget":
                     raise Unavailable("Unwind metadata budget exhausted.") from exc
                 frames = None
-            items, edges = [], []
+            items, edges, imports = [], [], []
+            omitted = 0
             first = after + 1
             for index in range(after, min(self.total, after + limit)):
                 self._cancel()
-                item, observations = self._range(reader, frames, index)
+                item, observations, additional, skipped = self._range(reader, frames, index)
                 items.append(item)
                 edges.extend(observations)
+                imports.extend(additional)
+                omitted += skipped
                 after += 1
-                if len(edges) >= _BATCH_EDGES or time.monotonic() - began >= 1.5:
+                if len(edges) >= _BATCH_EDGES or len(imports) >= _IMPORT_BATCH or time.monotonic() - began >= 1.5:
                     break
             self._check()
-            yield {"snapshot": self.snapshot, "first": first, "last": after,
-                   "next": after if after < self.total else None, "items": items, "edges": edges,
-                   "partial": True, "timings_ms": {"read": _clock(began)}}
+            result = {"snapshot": self.snapshot, "first": first, "last": after,
+                      "next": after if after < self.total else None, "items": items, "edges": edges,
+                      "partial": True, "timings_ms": {"read": _clock(began)}}
+            if self.collect_imports:
+                result.update(imports=imports, imports_omitted=omitted,
+                              imports_reason="import-site-limit" if omitted else "")
+            yield result
 
     def _range(self, reader, frames, index):
         start = self.starts[index]
@@ -250,18 +341,20 @@ class RangeReader:
                     length = min(length, self.starts[index + 1] - start)
                 row.update(end=extent["end"], size=extent["size"], origin=extent["origin"],
                            cie_rva=extent["cie_rva"], fde_rva=extent["fde_rva"])
-                return row, self._walk(row, reader.read(offset, length), address)
+                return (row, *self._walk(row, reader.read(offset, length), address))
             except _Invalid as exc:
                 if str(exc) == "loader-metadata-budget":
                     raise Unavailable("Unwind metadata budget exhausted.") from exc
                 row["reason"] = "unsupported-frame"
-        return row, []
+        return row, [], [], 0
 
     def _walk(self, row, data, address):
         from .deep_preview import _branch, _direct
         # Only direct transfers within this FDE are traversed. A branch to
         # the interior of another instruction invalidates this range's edges.
         pending, visited, edges = [0], bytearray(len(data)), []
+        imports, omitted = [], 0
+        stubs = self._stubs
         arm, base = self.arm, self.base
         blocks = count = decoded = computed = unknown = 0
         problems = set()
@@ -307,6 +400,17 @@ class RangeReader:
                                 unknown += 1
                             continue
                         target = direct - base
+                        if stubs and target in stubs:
+                            # This extra observation never promotes a call to an
+                            # exact-start edge or reduces the unknown count.
+                            text = (mnemonic + " " + operands).rstrip()
+                            if len(imports) >= _IMPORTS_PER_RANGE or len(text.encode()) > 256:
+                                omitted += 1
+                            else:
+                                imports.append({"source_seq": row["seq"], "source": row["rva"],
+                                                "site": hex(location - base), "address": hex(location),
+                                                "bytes": raw.hex(" "), "text": text, "origin": self.origin,
+                                                "stub": dict(stubs[target])})
                         pos = bisect_left(self.starts, target)
                         if pos == self.total or self.starts[pos] != target:
                             unknown += 1
@@ -343,9 +447,13 @@ class RangeReader:
             problems.add("traversal-limit")
         if "overlapping-instructions" in problems or "invalid-boundary" in problems:
             edges.clear()
+            imports.clear()
+            omitted = 0
         if decoded < row["size"] and not problems:
             problems.add("unvisited-bytes")
         row.update(decoded_bytes=decoded, instructions=count, matched=len(edges), computed=computed,
                    unknown=unknown, status="partial" if problems else "observed", reason=",".join(sorted(problems)))
         edges.sort(key=lambda edge: int(edge["site"], 16))
-        return edges
+        if imports:
+            imports.sort(key=lambda edge: int(edge["site"], 16))
+        return edges, imports, omitted

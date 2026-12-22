@@ -61,7 +61,7 @@ class DeepStore:
     """One writer per committed page. Never keep a transaction open during an engine request."""
 
     def __init__(self, home, engine, *, profile=PROFILE):
-        from . import deep_ranges
+        from . import deep_calls, deep_ranges
         self.root = _private_folder(Path(home) / "deep-v1")
         self.pending = _private_folder(self.root / "upload")
         self.blobs = _private_folder(self.root / "objects")
@@ -75,7 +75,7 @@ class DeepStore:
             if version not in (0, SCHEMA):
                 raise RuntimeError("A newer Deep Analysis index requires a compatible application.")
             db.execute("PRAGMA journal_mode=WAL")
-            db.executescript("BEGIN IMMEDIATE;\n" + SCHEMA_SQL + deep_catalog.TABLES + deep_ranges.TABLES
+            db.executescript("BEGIN IMMEDIATE;\n" + SCHEMA_SQL + deep_catalog.TABLES + deep_ranges.TABLES + deep_calls.TABLES
                              + f"\nPRAGMA user_version={SCHEMA};\nCOMMIT;")
 
     @contextmanager

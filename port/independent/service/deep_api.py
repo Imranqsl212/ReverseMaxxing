@@ -186,6 +186,12 @@ class Service:
             from . import deep_ranges
             return read(deep_ranges.page, pid, module, rva, direction, cursor, limit)
 
+        @api.get("/deep/{pid}/api-calls")
+        def api_calls(pid: ProjectID, q: str = "", module: ModuleID | None = None,
+                      cursor: str | None = None, limit: Annotated[int, Field(ge=1, le=60)] = 24):
+            from . import deep_calls
+            return read(deep_calls.page, pid, q, module, cursor, limit)
+
         @api.get("/deep/{pid}/preview")
         async def preview(pid: ProjectID, module: ModuleID, rva: RVA, unwind: bool = False):
             return await deep_catalog.preview(self.local().store, pid, module, rva, unwind=unwind)

@@ -4,7 +4,7 @@ import json
 import sqlite3
 from time import monotonic
 
-from . import deep_catalog as catalog, deep_engine_ranges as reader
+from . import deep_calls, deep_catalog as catalog, deep_engine_ranges as reader
 from .deep_index import dump, hexadecimal, pack_cursor, stamp, unpack_cursor
 from .deep_inputs import space
 
@@ -31,17 +31,20 @@ CREATE INDEX IF NOT EXISTS range_in ON range_calls(rid,dst,link);
 
 
 def _state(db, cid):
-    return db.execute("SELECT * FROM range_state WHERE cid=? AND profile=?",
-                      (cid, reader.RANGE_PROFILE)).fetchone()
+    # Existing direct-only projects keep their exact snapshot, including the
+    # continuation token. Fresh passes add the supplementary import index.
+    return db.execute("""SELECT * FROM range_state WHERE cid=? AND profile IN (?,?)
+                      ORDER BY (profile=?) DESC LIMIT 1""",
+                      (cid, deep_calls.PROFILE, reader.RANGE_PROFILE, deep_calls.PROFILE)).fetchone()
 
 
 def waiting(db, pid):
     """List unfinished ELF passes in project priority order, skipping unsupported images."""
     rows = db.execute("""SELECT s.mid FROM members s JOIN catalog_state c ON s.mid=c.mid AND c.profile=?
-        LEFT JOIN range_state r ON r.cid=c.cid AND r.profile=?
+        LEFT JOIN range_state r ON r.cid=c.cid AND r.profile IN (?,?)
         JOIN modules m ON m.mid=s.mid WHERE s.pid=? AND m.format='ELF' AND c.status='ready'
         AND (r.rid IS NULL OR r.status='running') ORDER BY s.rank,s.mid""",
-                      (catalog.Catalog.profile, reader.RANGE_PROFILE, pid))
+                      (catalog.Catalog.profile, reader.RANGE_PROFILE, deep_calls.PROFILE, pid))
     return [mid for (mid,) in rows if reader.supported(db, pid, mid)]
 
 
@@ -62,10 +65,11 @@ def _begin(store, pid, mid, info, start):
         cid = initial["cid"]
         db.execute("""INSERT OR IGNORE INTO range_state(cid,profile,snapshot,origin,total,status,reason)
                   VALUES(?,?,?,?,?,'running','')""",
-                   (cid, reader.RANGE_PROFILE, info["snapshot"], info["origin"], info["total"]))
+                   (cid, info["profile"], info["snapshot"], info["origin"], info["total"]))
         row = _state(db, cid)
         if row["snapshot"] != info["snapshot"] or row["total"] != info["total"]:
             raise ValueError("The reference snapshot changed.")
+        deep_calls.begin(db, row["rid"], info)
         _record(db, pid, mid, start, first=row["processed"]+1, last=row["processed"], outcome="opened",
                 timings=info["timings_ms"], more=row["processed"]+1)
         return dict(row)
@@ -101,6 +105,7 @@ def _commit(store, pid, mid, state, batch, started):
                 raise ValueError("Unbound candidate call.")
         db.executemany("INSERT INTO range_rows VALUES(?,?,?)",
                        ((rid, item["seq"], dump(item)) for item in items))
+        deep_calls.commit(db, state, batch, starts)
         db.executemany("""INSERT INTO range_calls(rid,src,dst,site,address,bytes,text) VALUES(?,?,?,?,?,?,?)""",
                        ((rid, e["source_seq"], e["target_seq"], e["site"], e["address"], e["bytes"], e["text"])
                         for e in links))
@@ -118,6 +123,7 @@ def _commit(store, pid, mid, state, batch, started):
 def run(store, pid, mid, cancelled=lambda: False, *, batch_size=128):
     """Preserve every committed source. A decoder failure cannot disable the normal pass."""
     started = monotonic()
+    profile = deep_calls.PROFILE
     try:
         with store.db() as db:
             if catalog._member(db, pid, mid)["project_status"] != "running" or not reader.supported(db,pid,mid):
@@ -126,7 +132,9 @@ def run(store, pid, mid, cancelled=lambda: False, *, batch_size=128):
             last = _state(db, initial["cid"])
             if last and last["status"] != "running":
                 return True
-        with reader.RangeReader(store, pid, mid, cancelled) as stream:
+            if last:
+                profile = last["profile"]
+        with reader.RangeReader(store, pid, mid, cancelled, collect_imports=profile == deep_calls.PROFILE) as stream:
             state = _begin(store,pid,mid,stream.summary(),started)
             if not state:
                 return False
@@ -154,7 +162,7 @@ def run(store, pid, mid, cancelled=lambda: False, *, batch_size=128):
             db.execute("""INSERT INTO range_state(cid,profile,snapshot,origin,total,status,reason)
                  VALUES(?,?,'','',?,'unavailable',?) ON CONFLICT(cid,profile)
                  DO UPDATE SET status='partial',reason=excluded.reason""",
-                       (info["cid"],reader.RANGE_PROFILE,json.loads(info["indexed"])["starts"],reason))
+                       (info["cid"],profile,json.loads(info["indexed"])["starts"],reason))
             _record(db,pid,mid,started,first=1,last=0,outcome="unavailable",reason=reason)
         return True
 

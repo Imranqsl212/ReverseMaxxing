@@ -141,6 +141,9 @@ class API(unittest.IsolatedAsyncioTestCase):
         await self.post(pid + "/start", code=422)
         await self.call(pid + "/files?limit=201", code=422)
         await self.call(pid + "/functions?start=0", code=422)
+        await self.call(pid + "/api-calls?limit=61", code=422)
+        await self.call(pid + "/api-calls", params=dict(q="i"*257), code=422)
+        self.assertTrue((await self.call(pid + "/api-calls"))["partial"])
         await self.call("/" + "1" * 32, code=404)
         self.assertEqual(self.backend.calls, [])
 
