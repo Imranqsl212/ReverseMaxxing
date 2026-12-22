@@ -1,0 +1,102 @@
+{
+  "LICENSE-APACHE": {
+    "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+    "url": "https://raw.githubusercontent.com/WebAssembly/wasi-libc/main/LICENSE-APACHE"
+  },
+  "LICENSE-APACHE-LLVM": {
+    "sha256": "268872b9816f90fd8e85db5a28d33f8150ebb8dd016653fb39ef1f94f2686bc5",
+    "url": "https://raw.githubusercontent.com/WebAssembly/wasi-libc/main/LICENSE-APACHE-LLVM"
+  },
+  "LICENSE-MIT": {
+    "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+    "url": "https://raw.githubusercontent.com/WebAssembly/wasi-libc/main/LICENSE-MIT"
+  },
+  "clang-LICENSE": {
+    "sha256": "24b67da19b1422a819395738cb83ea34eee3fdce52870b0d1758524ba1615069",
+    "url": "https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-8.0.1/clang/LICENSE.TXT"
+  },
+  "clang-fs.tar.gz": {
+    "sha256": "7ed12063619882e4dfa710ab371fc91848b256f85a4075747e8bd5c167902b50",
+    "url": "https://runno.dev/langs/clang-fs.tar.gz"
+  },
+  "clang.wasm": {
+    "sha256": "2a466f0e990329d3230b869d04fc20803eae96a7feb3a3f6c93e25a77b8aed1d",
+    "url": "https://runno.dev/langs/clang.wasm"
+  },
+  "compiler-rt-LICENSE": {
+    "sha256": "dd27f8c290bcdc8368549cd7cd98710a9dbdc34122f2e096a1edb97824ed4148",
+    "url": "https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-8.0.1/compiler-rt/LICENSE.TXT"
+  },
+  "libc-bottom-half_cloudlibc_LICENSE": {
+    "sha256": "c8b789cf5a746611e6300a0cc7750dbf92b61912a709d04e639245f7290656d0",
+    "url": "https://raw.githubusercontent.com/WebAssembly/wasi-libc/main/libc-bottom-half/cloudlibc/LICENSE"
+  },
+  "libcxx-LICENSE": {
+    "sha256": "c3b21ee90de785b9e45590253fd08fb22b269abccaadb175c4d96d7f420340cd",
+    "url": "https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-8.0.1/libcxx/LICENSE.TXT"
+  },
+  "libcxxabi-LICENSE": {
+    "sha256": "4ce86cf966c41a381f04ae1c82e22ea13043cd693fd726e26872620d49e94580",
+    "url": "https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-8.0.1/libcxxabi/LICENSE.TXT"
+  },
+  "lld-LICENSE": {
+    "sha256": "a6c2a7ad246b567fd1828561ee8c244e35f73f164f031c82a7f28eff9634d23d",
+    "url": "https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-8.0.1/lld/LICENSE.TXT"
+  },
+  "lua-license": {
+    "sha256": "913122d16f44f7acdc0af033d5626023e462c6128c3d57ccd67483c34aa6b43a",
+    "url": "https://www.lua.org/license.html"
+  },
+  "lua.tgz": {
+    "sha256": "2b69ee6e70c4e1ed4c7b30488a7464e11303b2f54941dc54bd5d02ff1ce54a49",
+    "url": "https://registry.npmjs.org/@antonz/lua-wasi/-/lua-wasi-5.4.6.tgz"
+  },
+  "musl-LICENSE": {
+    "sha256": "b870108ec5e7790e9f9919064f1b9421d62d5f9b0e6c230c6adf7ea2da62e97b",
+    "url": "https://raw.githubusercontent.com/WebAssembly/wasi-libc/main/libc-top-half/musl/COPYRIGHT"
+  },
+  "python-3.11.3.tar.gz": {
+    "sha256": "8c42694e45f2f1162114c70507c3da4c7cf983663e2b95660af521a9685d2a0c",
+    "url": "https://runno.dev/langs/python-3.11.3.tar.gz"
+  },
+  "python-3.11.3.wasm": {
+    "sha256": "658cb6add2bbf8dfe84d67fb85430956d5a8b2b1d694d33432d654cdf048f813",
+    "url": "https://runno.dev/langs/python-3.11.3.wasm"
+  },
+  "python-LICENSE": {
+    "sha256": "3b2f81fe21d181c499c59a256c8e1968455d6689d269aa85373bfb6af41da3bf",
+    "url": "https://raw.githubusercontent.com/python/cpython/v3.11.3/LICENSE"
+  },
+  "quickjs-LICENSE": {
+    "sha256": "598fd7fc928e4350abce36e337ba5a1346923c5c692f5be92c3d8e29ddd7c18d",
+    "url": "https://raw.githubusercontent.com/bellard/quickjs/master/LICENSE"
+  },
+  "vmware-LICENSE": {
+    "sha256": "a7e361ef8f8946dbb02df66d10999fbf96a4d118618941199cfadc19efc668b5",
+    "url": "https://raw.githubusercontent.com/vmware-labs/webassembly-language-runtimes/main/LICENSE"
+  },
+  "wasi-libc-LICENSE": {
+    "sha256": "2711a8b5a5cdfef0e639f96c1aca12ae23d7d64a02d0507f1bdf14d2b27bbc3a",
+    "url": "https://raw.githubusercontent.com/WebAssembly/wasi-libc/main/LICENSE"
+  },
+  "wasi.tgz": {
+    "sha256": "5079d8d5ac9d783cbf82fcdcae8476d6d770264e8e088dc3c4588efaa5f3b4ef",
+    "url": "https://registry.npmjs.org/@runno/wasi/-/wasi-0.10.3.tgz"
+  },
+  "wasm-clang-LICENSE": {
+    "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "url": "https://raw.githubusercontent.com/binji/wasm-clang/master/LICENSE"
+  },
+  "wasm-ld.wasm": {
+    "sha256": "36419ed202011765222098d7701218378b67f634d50f0a4625059ae2c9860f48",
+    "url": "https://runno.dev/langs/wasm-ld.wasm"
+  },
+  "wasmedge-LICENSE": {
+    "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+    "url": "https://raw.githubusercontent.com/second-state/wasmedge-quickjs/main/LICENSE"
+  },
+  "wasmedge_quickjs.wasm": {
+    "sha256": "85922baafd4385bc908d766989948df9ab28f8f0c8afd2ab6b35a4950570d0f6",
+    "url": "https://runno.dev/langs/wasmedge_quickjs.wasm"
+  }
+}

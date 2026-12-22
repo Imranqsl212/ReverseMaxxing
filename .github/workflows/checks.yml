@@ -1,0 +1,141 @@
+name: Public tests
+
+"on":
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      keep_source_archives:
+        description: Retain the checked source and site ZIPs, standalone demo and SBOMs as a short-lived CI artifact
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  service:
+    name: Service · ${{ matrix.os }} · Python 3.12
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: tests/requirements.txt
+      - run: "python -m pip install --only-binary=:all: -r tests/requirements.txt"
+      - run: python -m pip check
+      - run: python -I -B -X utf8 -m unittest discover -s tests -v
+      - run: python -I -B -X utf8 tools/test_public_check.py -v
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: runner.os == 'Linux'
+        with:
+          node-version: "22"
+      - name: Reader and Studio round trip with exact JSON boundaries
+        if: runner.os == 'Linux'
+        run: python -IB tools/transfer_test.py
+
+  map:
+    name: Architecture map, standalone demo and site
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: tools/browser/package-lock.json
+      - name: Check launch links, localized guides, lessons and browser modules
+        run: node --test tools/*.test.mjs portable/*.test.mjs tools/mac/example_test.cjs
+      - run: node tools/build-demo.mjs --check
+      - name: Check the offline viewer in a clean browser
+        run: |
+          npm ci --prefix tools/browser --ignore-scripts --no-audit --no-fund
+          export NODE_PATH="$PWD/tools/browser/node_modules"
+          export RMX_BROWSER="$(command -v google-chrome)"
+          test -n "$RMX_BROWSER"
+          node tools/demo-ui.cjs
+          node tools/lesson-proof-ui.cjs
+          node tools/studio-ui.cjs
+          node tools/editor-ui.cjs
+          node tools/pipeline-ui.cjs
+          node tools/arithmetic-ui.cjs
+          node tools/playground-ui.cjs
+          node tools/site.mjs --out build/site
+          unzip -q build/site/ReverseMaxxing-site.zip -d build/browser
+          export RMX_SITE_OUTPUT=build/site
+          export RMX_SITE_DIR=build/browser/ReverseMaxxing-site
+          RMX_SITE_SERVE=1 node tools/site-ui.cjs
+  sources:
+    name: Clean trees, unpacked sources and CycloneDX
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: Stage the explicit source inventory and verify both editions
+        run: |
+          python3 -IB tools/package_source.py --output build/archives --tree build/github --reader-tree build/reader
+          python3 -IB tools/public_check.py --tree build/github --archive build/archives/ReverseMaxxing-source.zip
+          python3 -IB tools/public_check.py --reader --tree build/reader --archive build/archives/ReverseMaxxing-Reader-source.zip
+          node tools/site.mjs --out build/site
+          node tools/site.mjs --check build/site
+          python3 -IB tools/mac/sbom.py generate build/archives build/site --scope sources --output build/bom
+          python3 -IB tools/mac/sbom.py verify build/archives build/site --scope sources --output build/bom
+      - name: Check an independent extraction with no installed project packages
+        run: |
+          unzip -q build/archives/ReverseMaxxing-source.zip -d build/fresh
+          unzip -q build/archives/ReverseMaxxing-Reader-source.zip -d build/fresh
+          python3 -IB tools/public_check.py --tree build/fresh/ReverseMaxxing-source
+          python3 -IB tools/public_check.py --reader --tree build/fresh/ReverseMaxxing-Reader-source
+          for edition in source Reader-source; do
+            (
+              cd "build/fresh/ReverseMaxxing-$edition"
+              if [[ "$edition" == source ]]; then
+                python3 -IB tools/package_source.py --check
+                python3 -IB tools/package_source.py --output ../../repacked
+                node tools/site.mjs --out ../../second-site
+                cmp ../../site/ReverseMaxxing-site.zip ../../second-site/ReverseMaxxing-site.zip
+                cmp ../../archives/ReverseMaxxing-source.zip ../../repacked/ReverseMaxxing-source.zip
+                cmp ../../archives/ReverseMaxxing-Reader-source.zip ../../repacked/ReverseMaxxing-Reader-source.zip
+                python3 -IB tools/mac/sbom.py verify ../../repacked ../../second-site --scope sources --output ../../bom
+              fi
+              node tools/build-demo.mjs --check
+              node --test tools/map.test.mjs tools/playground.test.mjs tools/worksheet.test.mjs tools/lesson-proof.test.mjs portable/*.test.mjs
+            )
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'workflow_dispatch' && inputs.keep_source_archives
+        with:
+          name: ReverseMaxxing-source-review
+          path: |
+            build/archives/ReverseMaxxing-*.zip
+            build/archives/ReverseMaxxing-*.zip.sha256
+            build/site/ReverseMaxxing-site.zip
+            build/site/ReverseMaxxing-site.zip.sha256
+            build/bom/*.cdx.json
+            docs/demo/index.html
+          retention-days: 7
+          if-no-files-found: error

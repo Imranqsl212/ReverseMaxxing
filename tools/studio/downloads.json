@@ -1,0 +1,277 @@
+{
+  "LICENSE-APACHE": {
+    "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+    "size": 10847,
+    "url": "https://raw.githubusercontent.com/WebAssembly/wasi-libc/main/LICENSE-APACHE"
+  },
+  "LICENSE-APACHE-LLVM": {
+    "sha256": "268872b9816f90fd8e85db5a28d33f8150ebb8dd016653fb39ef1f94f2686bc5",
+    "size": 12243,
+    "url": "https://raw.githubusercontent.com/WebAssembly/wasi-libc/main/LICENSE-APACHE-LLVM"
+  },
+  "LICENSE-MIT": {
+    "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+    "size": 1023,
+    "url": "https://raw.githubusercontent.com/WebAssembly/wasi-libc/main/LICENSE-MIT"
+  },
+  "annotated_types-0.8.0-py3-none-any.whl": {
+    "sha256": "f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0",
+    "size": 13427,
+    "url": "https://files.pythonhosted.org/packages/99/91/8acff4f5e50511b911bbccb72b8628a49c68ce14148cd9f6431094859a90/annotated_types-0.8.0-py3-none-any.whl"
+  },
+  "anyio-4.16.0-py3-none-any.whl": {
+    "sha256": "c66ae634e0b8228396b801741beb3294326d4b6102f7bba4041c0dfb58c29026",
+    "size": 134521,
+    "url": "https://files.pythonhosted.org/packages/a9/16/7757fb84c819accc7d7e9af5291b261e4abb8627ee040f99e7d35ef2457a/anyio-4.16.0-py3-none-any.whl"
+  },
+  "certifi-2026.11.20-py3-none-any.whl": {
+    "sha256": "7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f",
+    "size": 127913,
+    "url": "https://files.pythonhosted.org/packages/6d/39/5eec3296860b94ac20bb8ed807725b88f6adfab3f343df592afd975f5f86/certifi-2026.11.20-py3-none-any.whl"
+  },
+  "clang-8.0.1-LICENSE": {
+    "sha256": "bdc41b826a9a50c7a31c1b613ca5d46415be68d5cc6da06f91f5bc1db8ad87aa",
+    "size": 2749,
+    "url": "https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-8.0.1/clang/LICENSE.TXT"
+  },
+  "clang-LICENSE": {
+    "sha256": "24b67da19b1422a819395738cb83ea34eee3fdce52870b0d1758524ba1615069",
+    "size": 3192,
+    "url": "https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-8.0.1/llvm/LICENSE.TXT"
+  },
+  "clang-fs.tar.gz": {
+    "sha256": "7ed12063619882e4dfa710ab371fc91848b256f85a4075747e8bd5c167902b50",
+    "size": 1790862,
+    "url": "https://runno.dev/langs/clang-fs.tar.gz"
+  },
+  "clang.wasm": {
+    "sha256": "2a466f0e990329d3230b869d04fc20803eae96a7feb3a3f6c93e25a77b8aed1d",
+    "size": 31214472,
+    "url": "https://runno.dev/langs/clang.wasm"
+  },
+  "click-8.5.1-py3-none-any.whl": {
+    "sha256": "8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37",
+    "size": 126163,
+    "url": "https://files.pythonhosted.org/packages/31/7d/164b7ffc8624fe9efb4221bf9af485d5c1e41b9ae118045d2b6dc5457d8b/click-8.5.1-py3-none-any.whl"
+  },
+  "compiler-rt-LICENSE": {
+    "sha256": "dd27f8c290bcdc8368549cd7cd98710a9dbdc34122f2e096a1edb97824ed4148",
+    "size": 4289,
+    "url": "https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-8.0.1/compiler-rt/LICENSE.TXT"
+  },
+  "esbuild.tgz": {
+    "sha256": "2e0d011f852e45046ca5c107db54cfc56338f77aca49d227a063696d958451d7",
+    "size": 4191694,
+    "url": "https://registry.npmjs.org/@esbuild/darwin-arm64/-/darwin-arm64-0.25.12.tgz"
+  },
+  "fastapi-0.115.12-py3-none-any.whl": {
+    "sha256": "e94613d6c05e27be7ffebdd6ea5f388112e5e430c8f7d6494a9d1d88d43e814d",
+    "size": 95164,
+    "url": "https://files.pythonhosted.org/packages/50/b3/b51f09c2ba432a576fe63758bddc81f78f0c6309d9e5c10d194313bf021e/fastapi-0.115.12-py3-none-any.whl"
+  },
+  "ghidra.zip": {
+    "sha256": "ddac49f903da9d5bac833e5cc79395098b9c33cfd3279be5f31bd00387d2d4db",
+    "size": 569649598,
+    "url": "https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_12.1.4_build/ghidra_12.1.4_PUBLIC_20260921.zip"
+  },
+  "h11-0.16.0-py3-none-any.whl": {
+    "sha256": "63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86",
+    "size": 37515,
+    "url": "https://files.pythonhosted.org/packages/04/4b/29cac41a4d98d144bf5f6d33995617b185d14b22401f75ca86f384e87ff1/h11-0.16.0-py3-none-any.whl"
+  },
+  "httpcore-1.0.9-py3-none-any.whl": {
+    "sha256": "2d400746a40668fc9dec9810239072b40b4484b640a8c38fd654a024c7a1bf55",
+    "size": 78784,
+    "url": "https://files.pythonhosted.org/packages/7e/f5/f66802a942d491edb555dd61e3a9961140fd64c90bce1eafd741609d334d/httpcore-1.0.9-py3-none-any.whl"
+  },
+  "httpx-0.28.1-py3-none-any.whl": {
+    "sha256": "d909fcccc110f8c7faf814ca82a9a4d816bc5a6dbfea25d6591d6985b8ba59ad",
+    "size": 73517,
+    "url": "https://files.pythonhosted.org/packages/2a/39/e50c7c3a983047577ee07d2a9e53faf5a69493943ec3f6a384bdc792deb2/httpx-0.28.1-py3-none-any.whl"
+  },
+  "idna-3.22-py3-none-any.whl": {
+    "sha256": "31a31af1332d71003834bba75d6ace36b5c68932a27e803d745d3fb0e78988e4",
+    "size": 70668,
+    "url": "https://files.pythonhosted.org/packages/30/a7/caf58945e4b58d65a2e1600a58874c054186ed409c4ea39de423a0862dcb/idna-3.22-py3-none-any.whl"
+  },
+  "jaraco.classes-3.4.0-py3-none-any.whl": {
+    "sha256": "f662826b6bed8cace05e7ff873ce0f9283b5c924470fe664fff1c2f00f581790",
+    "size": 6777,
+    "url": "https://files.pythonhosted.org/packages/7f/66/b15ce62552d84bbfcec9a4873ab79d993a1dd4edb922cbfccae192bd5b5f/jaraco.classes-3.4.0-py3-none-any.whl"
+  },
+  "jaraco_context-6.1.2-py3-none-any.whl": {
+    "sha256": "bf8150b79a2d5d91ae48629d8b427a8f7ba0e1097dd6202a9059f29a36379535",
+    "size": 7871,
+    "url": "https://files.pythonhosted.org/packages/f2/58/bc8954bda5fcda97bd7c19be11b85f91973d67a706ed4a3aec33e7de22db/jaraco_context-6.1.2-py3-none-any.whl"
+  },
+  "jaraco_functools-4.6.0-py3-none-any.whl": {
+    "sha256": "99e3dc0060c5cbe8fcd1cdb36258e2a65ca40f1566b2033b12abb1bb44dd3c30",
+    "size": 11677,
+    "url": "https://files.pythonhosted.org/packages/02/36/ecc85bc96c273dc8a11273ed4782272975e6338d4a3e9228621175edf0e3/jaraco_functools-4.6.0-py3-none-any.whl"
+  },
+  "jdk.tar.gz": {
+    "sha256": "3623232f33a9c3baadf304480b2535f9a3cba8a58d42ecbb438ba267315d9998",
+    "size": 200073404,
+    "url": "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.12.1%2B1/OpenJDK21U-jdk_aarch64_mac_hotspot_21.0.12.1_1.tar.gz"
+  },
+  "jpype1-1.5.2-cp312-cp312-macosx_10_9_universal2.whl": {
+    "sha256": "1e1db9ac909ad2ae0e40b04c2aa88cb14250d5245d69715561507681f2b08b2f",
+    "size": 583445,
+    "url": "https://files.pythonhosted.org/packages/8d/e4/0c27352e8222dcc0e3ce44b298015072d2057d08dd353541c980a31d26c9/jpype1-1.5.2-cp312-cp312-macosx_10_9_universal2.whl"
+  },
+  "keyring-25.6.0-py3-none-any.whl": {
+    "sha256": "552a3f7af126ece7ed5c89753650eec89c7eaae8617d0aa4d9ad2b75111266bd",
+    "size": 39085,
+    "url": "https://files.pythonhosted.org/packages/d3/32/da7f44bcb1105d3e88a0b74ebdca50c59121d2ddf71c9e34ba47df7f3a56/keyring-25.6.0-py3-none-any.whl"
+  },
+  "libc-bottom-half_cloudlibc_LICENSE": {
+    "sha256": "c8b789cf5a746611e6300a0cc7750dbf92b61912a709d04e639245f7290656d0",
+    "size": 1292,
+    "url": "https://raw.githubusercontent.com/WebAssembly/wasi-libc/main/libc-bottom-half/cloudlibc/LICENSE"
+  },
+  "libcxx-LICENSE": {
+    "sha256": "c3b21ee90de785b9e45590253fd08fb22b269abccaadb175c4d96d7f420340cd",
+    "size": 3493,
+    "url": "https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-8.0.1/libcxx/LICENSE.TXT"
+  },
+  "libcxxabi-LICENSE": {
+    "sha256": "4ce86cf966c41a381f04ae1c82e22ea13043cd693fd726e26872620d49e94580",
+    "size": 3499,
+    "url": "https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-8.0.1/libcxxabi/LICENSE.TXT"
+  },
+  "lief-0.16.6-cp312-cp312-macosx_11_0_arm64.whl": {
+    "sha256": "c61dab95d7afed02b839ee1718700d4fab4634043c56b4f28d0557d0f7d4849f",
+    "size": 2643355,
+    "url": "https://files.pythonhosted.org/packages/22/87/2b298f7ac6f9ec988b68873adf70709659ff3766c4bdb6db741a4497d47c/lief-0.16.6-cp312-cp312-macosx_11_0_arm64.whl"
+  },
+  "lld-LICENSE": {
+    "sha256": "a6c2a7ad246b567fd1828561ee8c244e35f73f164f031c82a7f28eff9634d23d",
+    "size": 2735,
+    "url": "https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-8.0.1/lld/LICENSE.TXT"
+  },
+  "lua-license": {
+    "sha256": "913122d16f44f7acdc0af033d5626023e462c6128c3d57ccd67483c34aa6b43a",
+    "size": 3798,
+    "url": "https://www.lua.org/license.html"
+  },
+  "lua.tgz": {
+    "sha256": "2b69ee6e70c4e1ed4c7b30488a7464e11303b2f54941dc54bd5d02ff1ce54a49",
+    "size": 117666,
+    "url": "https://registry.npmjs.org/@antonz/lua-wasi/-/lua-wasi-5.4.6.tgz"
+  },
+  "more_itertools-11.2.1-py3-none-any.whl": {
+    "sha256": "35a7377edd1dd6608dcb2cdf534ded55ea32d49448875ad042cd3f879fb1ded0",
+    "size": 74405,
+    "url": "https://files.pythonhosted.org/packages/5d/57/3c4b1c6f2e0cc29ba023802458ea3d2a996f87085559e4a5f2192d549532/more_itertools-11.2.1-py3-none-any.whl"
+  },
+  "musl-LICENSE": {
+    "sha256": "b870108ec5e7790e9f9919064f1b9421d62d5f9b0e6c230c6adf7ea2da62e97b",
+    "size": 6196,
+    "url": "https://raw.githubusercontent.com/WebAssembly/wasi-libc/main/libc-top-half/musl/COPYRIGHT"
+  },
+  "packaging-25.0-py3-none-any.whl": {
+    "sha256": "29572ef2b1f17581046b3a2227d5c611fb25ec70ca1ba8554b24b0e69331a484",
+    "size": 66469,
+    "url": "https://files.pythonhosted.org/packages/20/12/38679034af332785aac8774540895e234f4d07f7545804097de4b666afd8/packaging-25.0-py3-none-any.whl"
+  },
+  "pydantic-2.11.5-py3-none-any.whl": {
+    "sha256": "f9c26ba06f9747749ca1e5c94d6a85cb84254577553c8785576fd38fa64dc0f7",
+    "size": 444229,
+    "url": "https://files.pythonhosted.org/packages/b5/69/831ed22b38ff9b4b64b66569f0e5b7b97cf3638346eb95a2147fdb49ad5f/pydantic-2.11.5-py3-none-any.whl"
+  },
+  "pydantic_core-2.33.2-cp312-cp312-macosx_11_0_arm64.whl": {
+    "sha256": "3c6db6e52c6d70aa0d00d45cdb9b40f0433b96380071ea80b09277dba021ddf7",
+    "size": 1847996,
+    "url": "https://files.pythonhosted.org/packages/a1/02/6224312aacb3c8ecbaa959897af57181fb6cf3a3d7917fd44d0f2917e6f2/pydantic_core-2.33.2-cp312-cp312-macosx_11_0_arm64.whl"
+  },
+  "python-3.11.3.tar.gz": {
+    "sha256": "8c42694e45f2f1162114c70507c3da4c7cf983663e2b95660af521a9685d2a0c",
+    "size": 4066590,
+    "url": "https://runno.dev/langs/python-3.11.3.tar.gz"
+  },
+  "python-3.11.3.wasm": {
+    "sha256": "658cb6add2bbf8dfe84d67fb85430956d5a8b2b1d694d33432d654cdf048f813",
+    "size": 20538911,
+    "url": "https://runno.dev/langs/python-3.11.3.wasm"
+  },
+  "python-LICENSE": {
+    "sha256": "3b2f81fe21d181c499c59a256c8e1968455d6689d269aa85373bfb6af41da3bf",
+    "size": 13936,
+    "url": "https://raw.githubusercontent.com/python/cpython/v3.11.3/LICENSE"
+  },
+  "python.tar.gz": {
+    "sha256": "7b8d00b751db21cea87dc551a8f8165147c5fbc5251d5537d7e5497dde00a219",
+    "size": 25017408,
+    "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261021/cpython-3.12.15%2B20261021-aarch64-apple-darwin-install_only_stripped.tar.gz"
+  },
+  "python_multipart-0.0.36-py3-none-any.whl": {
+    "sha256": "e6d7a974551954caacf5ac128d33f7908a36c75e703eeb532a2a65184ed17e80",
+    "size": 33000,
+    "url": "https://files.pythonhosted.org/packages/e3/a2/d2348b0d28c7aa56c453e2d0d2594f2e6e2628c255ea15b5ff36e4ba712f/python_multipart-0.0.36-py3-none-any.whl"
+  },
+  "quickjs-LICENSE": {
+    "sha256": "598fd7fc928e4350abce36e337ba5a1346923c5c692f5be92c3d8e29ddd7c18d",
+    "size": 1130,
+    "url": "https://raw.githubusercontent.com/bellard/quickjs/master/LICENSE"
+  },
+  "starlette-0.46.2-py3-none-any.whl": {
+    "sha256": "595633ce89f8ffa71a015caed34a5b2dc1c0cdb3f0f1fbd1e69339cf2abeec35",
+    "size": 72037,
+    "url": "https://files.pythonhosted.org/packages/8b/0c/9d30a4ebeb6db2b25a841afbb80f6ef9a854fc3b41be131d249a977b4959/starlette-0.46.2-py3-none-any.whl"
+  },
+  "typing_extensions-4.16.0-py3-none-any.whl": {
+    "sha256": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8",
+    "size": 45571,
+    "url": "https://files.pythonhosted.org/packages/49/d3/b8441a820a491ddfc024b0b0cf0393375b75ea13866d9c66727e54c2fc80/typing_extensions-4.16.0-py3-none-any.whl"
+  },
+  "typing_inspection-0.4.5-py3-none-any.whl": {
+    "sha256": "bc210535442b39e1bf2805e0c7a17dfd6a4ace760c84c7f7d16245d23a6b1c39",
+    "size": 14874,
+    "url": "https://files.pythonhosted.org/packages/de/0c/ea2544850a7c135e15033a5c7a8e7211136184b7ae63e2239d557c2b3019/typing_inspection-0.4.5-py3-none-any.whl"
+  },
+  "uvicorn-0.34.3-py3-none-any.whl": {
+    "sha256": "16246631db62bdfbf069b0645177d6e8a77ba950cfedbfd093acef9444e4d885",
+    "size": 62431,
+    "url": "https://files.pythonhosted.org/packages/6d/0d/8adfeaa62945f90d19ddc461c55f4a50c258af7662d34b6a3d5d1f8646f6/uvicorn-0.34.3-py3-none-any.whl"
+  },
+  "vmware-LICENSE": {
+    "sha256": "a7e361ef8f8946dbb02df66d10999fbf96a4d118618941199cfadc19efc668b5",
+    "size": 10449,
+    "url": "https://raw.githubusercontent.com/vmware-labs/webassembly-language-runtimes/main/LICENSE"
+  },
+  "wasi-libc-LICENSE": {
+    "sha256": "2711a8b5a5cdfef0e639f96c1aca12ae23d7d64a02d0507f1bdf14d2b27bbc3a",
+    "size": 910,
+    "url": "https://raw.githubusercontent.com/WebAssembly/wasi-libc/main/LICENSE"
+  },
+  "wasi.tgz": {
+    "sha256": "5079d8d5ac9d783cbf82fcdcae8476d6d770264e8e088dc3c4588efaa5f3b4ef",
+    "size": 34621,
+    "url": "https://registry.npmjs.org/@runno/wasi/-/wasi-0.10.3.tgz"
+  },
+  "wasm-clang-LICENSE": {
+    "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "size": 11358,
+    "url": "https://raw.githubusercontent.com/binji/wasm-clang/master/LICENSE"
+  },
+  "wasm-ld.wasm": {
+    "sha256": "36419ed202011765222098d7701218378b67f634d50f0a4625059ae2c9860f48",
+    "size": 19490094,
+    "url": "https://runno.dev/langs/wasm-ld.wasm"
+  },
+  "wasmedge-LICENSE": {
+    "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+    "size": 11357,
+    "url": "https://raw.githubusercontent.com/second-state/wasmedge-quickjs/main/LICENSE"
+  },
+  "wasmedge_quickjs.wasm": {
+    "sha256": "85922baafd4385bc908d766989948df9ab28f8f0c8afd2ab6b35a4950570d0f6",
+    "size": 3974159,
+    "url": "https://runno.dev/langs/wasmedge_quickjs.wasm"
+  },
+  "websockets-15.0.1-cp312-cp312-macosx_11_0_arm64.whl": {
+    "sha256": "0701bc3cfcb9164d04a14b149fd74be7347a530ad3bbf15ab2c678a2cd3dd9a2",
+    "size": 173332,
+    "url": "https://files.pythonhosted.org/packages/3d/69/1a681dd6f02180916f116894181eab8b2e25b31e484c5d0eae637ec01f7c/websockets-15.0.1-cp312-cp312-macosx_11_0_arm64.whl"
+  }
+}

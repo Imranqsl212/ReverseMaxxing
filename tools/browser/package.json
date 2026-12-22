@@ -1,0 +1,7 @@
+{
+  "name": "reversemaxxing-browser-checks",
+  "private": true,
+  "devDependencies": {
+    "playwright-core": "1.61.1"
+  }
+}

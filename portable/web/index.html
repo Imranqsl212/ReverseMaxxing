@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#090a09">
+<meta name="description" content="ReverseMaxxing Reader. Browse a program map, explore a file and keep notes on this computer.">
+<link rel="icon" href="mark.svg">
+<link rel="stylesheet" href="reader.css">
+<link rel="stylesheet" href="playground.css">
+<link rel="stylesheet" href="playground-lab.css">
+<link rel="stylesheet" href="lab.css">
+<title>ReverseMaxxing Reader</title>
+</head>
+<body>
+<section id="startup" role="status">
+ <h1>ReverseMaxxing Reader</h1>
+ <p>Opening the local workspace… If this message stays here, open the same address in a current browser with JavaScript enabled.</p>
+ <p lang="ru">Открываем рабочую область… Если сообщение осталось на экране, откройте тот же адрес в современном браузере с поддержкой JavaScript.</p>
+</section>
+<header>
+ <a id="home" href="#library" aria-label="ReverseMaxxing — my files"><img src="mark.svg" width="30" height="24" alt=""><strong>Reverse<em>Maxxing</em></strong><span>Reader</span></a>
+ <nav aria-label="Workspace">
+  <button id="library" aria-pressed="true" aria-keyshortcuts="Alt+1" title="Files and notes · Alt+1">Files</button>
+  <button id="playground" aria-pressed="false" aria-keyshortcuts="Alt+2" title="Six programming lessons · Alt+2">Playground</button>
+  <button id="map" aria-pressed="false" aria-keyshortcuts="Alt+3" title="Program map · Alt+3">Map</button>
+ </nav>
+ <div class="commands">
+  <button id="settings" aria-haspopup="dialog" aria-keyshortcuts="Control+, Meta+," aria-label="Reader settings" title="Reader settings">
+   <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+    <circle cx="10" cy="10" r="8"/><ellipse cx="10" cy="10" rx="3.5" ry="8"/><path d="M2 10h16"/>
+   </svg><span id="language">EN</span>
+  </button>
+  <button id="save" aria-keyshortcuts="Control+S Meta+S" disabled>Export project</button>
+  <button class="primary" id="open" aria-keyshortcuts="Control+O Meta+O">Open…</button>
+ </div>
+</header>
+<input id="file" type="file" hidden multiple>
+<div id="notice" hidden><span id="notice-text" role="status" aria-atomic="true"></span>
+ <div class="notice-actions"><button id="saved" hidden>I saved the file</button><button id="stop-reading" hidden aria-keyshortcuts="Escape">Stop reading</button><button id="dismiss" aria-label="Dismiss message">Dismiss</button></div>
+</div>
+<main id="workspace">
+ <section id="welcome">
+  <div class="intro">
+   <div class="caption"><span class="dot"></span>Local to this computer</div>
+   <h1>Inspect<br>a binary<span>.</span></h1>
+   <p>Explore sections and symbols in PE, ELF and Mach-O files. Bookmark addresses and keep notes in your project.</p>
+   <p id="project-info" hidden></p>
+   <div class="row">
+    <button class="primary" id="choose">Choose file</button>
+    <button id="try">Explore the map <span aria-hidden="true">↗</span></button>
+    <button id="legacy-empty" hidden>1.5 manifest</button>
+    <button id="close-empty" hidden>Close project</button>
+   </div>
+   <div class="more-start"><button id="predict" aria-haspopup="dialog">Predict a result</button><button id="lessons-start">Start a lesson</button></div>
+  </div>
+  <button id="drop" aria-label="Choose file or project">
+   <span class="stack" aria-hidden="true"><b></b><b></b><b></b><i>+</i></span>
+   <strong>Drop a file here</strong>
+   <span>PE · ELF · Mach-O · Project, manifest, map or Studio review JSON</span>
+  </button>
+ </section>
+ <section id="studio" hidden>
+  <aside>
+   <label for="title">Project</label>
+   <input id="title" type="text" autocomplete="off" spellcheck="false">
+   <div class="revision-tools" role="group" aria-label="Project edits">
+    <button id="undo" disabled aria-keyshortcuts="Control+Z Meta+Z" title="Undo project edit" aria-label="Undo project edit"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 3-5 5 5 5M3 8h9a5 5 0 0 1 0 10H9"/></svg></button>
+    <button id="redo" disabled aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y" title="Redo project edit" aria-label="Redo project edit"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 5 5-5 5m5-5H8a5 5 0 0 0 0 10h3"/></svg></button>
+    <button id="history" disabled aria-haspopup="dialog">History</button>
+   </div>
+   <button id="find-all" aria-haspopup="dialog" aria-keyshortcuts="Control+Shift+F Meta+Shift+F" title="Find in project · Ctrl+Shift+F">
+    <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="m13 13 5 5"/></svg>
+    Find in project
+   </button>
+   <div id="files" role="group" aria-label="Project files"></div>
+   <button id="add">+ Add file</button>
+   <button id="save-as" hidden aria-keyshortcuts="Control+Shift+S Meta+Shift+S" title="Save a complete project, including all original files">Save project as…</button>
+   <div id="copy-info" hidden>
+    <span>Linked copy</span><bdi id="copy-name"></bdi>
+    <button id="forget-copy">Unlink</button>
+    <button id="download-copy">Download JSON</button>
+   </div>
+   <button id="manifest" title="Save file names, sizes, SHA-256 and notes without the files or lessons">Save manifest</button>
+   <button id="legacy" hidden title="Includes original metadata, layout and updated notes">1.5 manifest</button>
+   <input id="review-file" type="file" accept=".json" hidden>
+   <button id="review" title="Compare notes from a project or manifest with this file" aria-haspopup="dialog">Review notes…</button>
+   <button id="close">Close project</button>
+  </aside>
+  <section class="detail">
+   <h1 id="filename" tabindex="-1"></h1>
+   <div id="facts" class="metadata"></div>
+   <div class="identity"><span>SHA-256</span><code id="digest"></code></div>
+   <div id="segments" role="group" aria-label="Section sizes in memory"></div>
+   <div class="toolbar"><div class="tabs" role="group" aria-label="File details">
+    <button id="sections" aria-pressed="true">Sections</button>
+    <button id="symbols" aria-pressed="false">Symbols</button>
+    <button id="notes" aria-pressed="false">Notes</button>
+   </div><input id="search" aria-label="Search this list" type="search" placeholder="Name or address" title="Find · Ctrl+F" autocomplete="off" maxlength="256"></div>
+   <div id="matches"><span id="result-count" role="status"></span>
+    <label class="check" id="marked-label" hidden><input type="checkbox" id="marked"> Bookmarks only</label>
+    <button id="new-note" aria-haspopup="dialog" title="Create a note at an address · Alt+N" aria-keyshortcuts="Alt+N">+ Note</button>
+   </div>
+   <div id="results" role="group" aria-label="File records"></div>
+  </section>
+  <aside class="notes">
+   <div class="address-bar"><div class="caption" id="selector">Select an address</div>
+    <button id="rename" aria-haspopup="dialog" aria-keyshortcuts="F2" title="Rename this address · F2" disabled>Add a name</button>
+   </div>
+   <h2 id="current"></h2>
+   <p id="explain"></p>
+   <form id="annotation">
+    <label for="comment">Note</label>
+    <textarea id="comment" rows="5" placeholder="What matters here?" autocomplete="off" spellcheck="false" aria-describedby="note-help" disabled></textarea>
+    <div class="address-bar"><label class="check"><input id="bookmark" type="checkbox" disabled> Bookmark</label>
+     <button type="button" id="remove-note" hidden>Remove note</button>
+    </div>
+    <p id="note-help">Export the project to keep your changes. The JSON includes original files and notes.</p>
+   </form>
+   <button id="report" aria-haspopup="dialog" disabled>Preview notes report</button>
+   <details id="shortcuts"><summary>Keyboard</summary>
+    <p>Alt+1 · Files<br>Alt+2 · Playground<br>Alt+3 · Map<br>Ctrl+O · Open<br>Ctrl+S · Export<br>Ctrl+F · Search this list</p>
+    <p>Arrow keys select a row. Enter opens the note. Escape returns to the list. F2 changes a name. Alt+N adds a note at an address.</p>
+    <p>Use Ctrl+Z and Ctrl+Shift+Z outside text fields for project undo and redo. Text fields keep the browser shortcuts.</p>
+    <p>Ctrl+Shift+F · Search all files and notes</p>
+    <p id="save-as-help" hidden>Ctrl+Shift+S · Save a project copy. Ctrl+S asks before updating this copy.</p>
+   </details>
+  </aside>
+ </section>
+</main>
+<dialog id="review-dialog" aria-labelledby="review-title" aria-describedby="review-help">
+ <h2 id="review-title">Review shared notes</h2>
+ <p id="review-file-names"></p>
+ <p id="review-help">Choose changes for this file only. Each checked replacement updates the name, text and bookmark together. You can undo this batch in History.</p>
+ <div class="review-toolbar">
+  <select id="review-scope" aria-label="Types of changes">
+   <option value="all">All changes</option>
+   <option value="new">New notes</option>
+   <option value="replace">Replacements</option>
+  </select>
+  <button type="button" id="review-new">Select new on this page</button>
+  <button type="button" id="review-clear">Clear selection</button>
+ </div>
+ <p id="review-summary" role="status"></p>
+ <div id="review-list" role="group" aria-labelledby="review-title"></div>
+ <div class="review-toolbar" id="review-pages">
+  <button type="button" id="review-prev">Previous</button>
+  <span id="review-page"></span>
+  <button type="button" id="review-next">Next</button>
+ </div>
+ <p id="review-status" role="status"></p>
+ <form method="dialog" class="note-actions">
+  <button id="review-close">Cancel</button>
+  <button id="review-apply" type="button" class="primary">Apply selection</button>
+ </form>
+</dialog>
+<dialog id="report-dialog" aria-labelledby="report-title" aria-describedby="report-help">
+ <form method="dialog" id="report-form">
+  <h2 id="report-title">Notes report</h2>
+  <p id="report-help">Only the preview is exported. Original files, file names, project settings and other files’ notes stay private.</p>
+  <label for="report-scope">Include from the current file</label>
+  <select id="report-scope">
+   <option value="current">Selected note</option>
+   <option value="bookmarks">Bookmarks only</option>
+   <option value="file">All notes</option>
+  </select>
+  <div class="report-fields">
+   <label><input id="report-names" type="checkbox"> Address names</label>
+   <label><input id="report-comments" type="checkbox"> Note text</label>
+  </div>
+  <label for="report-preview">Plain text preview</label>
+  <textarea id="report-preview" readonly spellcheck="false" autocomplete="off" rows="6"></textarea>
+  <p id="report-status" role="status"></p>
+  <div class="note-actions">
+   <button id="report-close" type="submit">Close</button>
+   <button id="report-select" type="button">Select text</button>
+   <button id="report-save" type="button" class="primary">Download .txt</button>
+  </div>
+ </form>
+</dialog>
+<dialog id="find-dialog" aria-labelledby="find-title">
+ <h2 id="find-title">Find in project</h2>
+ <div class="find-input">
+  <input id="find-query" type="search" spellcheck="false" autocomplete="off" placeholder="Name, note or 0x address" aria-label="Name, note or 0x address" aria-controls="find-list" maxlength="256">
+  <select id="find-scope" aria-label="Search in">
+   <option value="all">All entries</option>
+   <option value="files">Files</option>
+   <option value="notes">Notes</option>
+   <option value="bookmarks">Bookmarks</option>
+   <option value="symbols">Symbols</option>
+   <option value="sections">Sections</option>
+  </select>
+ </div>
+ <p id="find-count" role="status"></p>
+ <div id="find-list" role="group" aria-labelledby="find-title"></div>
+ <form method="dialog" class="note-actions"><button>Cancel</button></form>
+</dialog>
+<dialog id="pixel-dialog" aria-label="Pixel Lab"><div id="pixel-panel"></div></dialog>
+<dialog id="history-dialog" aria-labelledby="history-title" aria-describedby="history-help">
+ <h2 id="history-title">Project history</h2>
+ <p id="history-help">Restore project names, notes and files added after the first file. Lesson progress and files on disk stay unchanged. Up to 80 edits stay in this tab until you close the project.</p>
+ <div id="history-list" role="group" aria-labelledby="history-title"></div>
+ <form method="dialog" class="note-actions"><button class="primary">Done</button></form>
+</dialog>
+<dialog id="settings-dialog" aria-labelledby="settings-title">
+ <h2 id="settings-title">Reader settings</h2>
+ <p id="language-label">Interface language</p>
+ <div role="group" aria-labelledby="language-label" class="locale-options">
+  <button lang="en" data-locale="en" aria-pressed="true">English</button>
+  <button lang="ru" data-locale="ru" aria-pressed="false">Русский</button>
+ </div>
+ <p id="settings-help">This device remembers the language you select. Project files and notes stay in memory until you export them.</p>
+ <p id="settings-course">You can opt in to saving personal course progress from Playground. That record never includes your programs, notes or practice code.</p>
+ <p id="settings-state" role="status"></p>
+ <form method="dialog" class="note-actions">
+  <button type="button" id="end-session">End session</button>
+  <button class="primary" id="settings-close">Done</button>
+ </form>
+</dialog>
+<dialog id="note-dialog" aria-labelledby="note-title">
+ <form id="note-editor" autocomplete="off" spellcheck="false" novalidate>
+  <h2 id="note-title">New note</h2>
+  <label for="note-address">Address</label>
+  <input id="note-address" placeholder="0x1000" autocapitalize="off">
+  <label for="note-name">Name in this project</label>
+  <input id="note-name" placeholder="ticketPrice" aria-describedby="name-help" autocapitalize="off">
+  <p id="name-help">Start with a Latin letter or _. Digits are allowed after that. The name appears on the map and in lists. The original file stays intact.</p>
+  <div id="new-fields">
+   <label for="note-text">Note</label>
+   <textarea id="note-text" rows="4" placeholder="What matters here?"></textarea>
+   <label class="check"><input type="checkbox" id="note-mark"> Bookmark</label>
+  </div>
+  <p id="note-error" role="alert" hidden></p>
+  <div class="note-actions">
+   <button id="note-cancel" type="button">Cancel</button>
+   <button id="note-apply" class="primary" type="submit">Add</button>
+  </div>
+ </form>
+</dialog>
+<dialog id="lesson-dialog" aria-labelledby="lesson-title" aria-describedby="lesson-target lesson-result lesson-summary">
+ <h2 id="lesson-title">Merge lessons</h2>
+ <p id="lesson-target"></p>
+ <p id="lesson-result"></p>
+ <p id="lesson-summary">Keep every completed exercise and the higher attempt count for each. Files and notes stay unchanged.</p>
+ <dl>
+  <dt>Current exercise</dt><dd id="lesson-current"></dd>
+  <dt>From the file</dt><dd id="lesson-incoming"></dd>
+ </dl>
+ <label id="lesson-option"><input type="checkbox" id="lesson-resume">Use the exercise and numbers from the file</label>
+ <p id="lesson-feedback" role="status"></p>
+ <div class="note-actions">
+  <button type="button" id="lesson-cancel" autofocus>Cancel</button>
+  <button type="button" id="lesson-apply" class="primary">Merge</button>
+ </div>
+</dialog>
+<input id="course-file" type="file" accept=".json" hidden>
+<section id="course-panel" hidden aria-label="Programming lessons">
+ <div id="tracking"><span id="course-status" role="status"></span>
+  <div class="course-actions">
+   <button id="course-scope" hidden>Personal course</button>
+   <button id="course-share" hidden title="Save progress without the project name, files, notes or settings">Export lessons only</button>
+   <button id="course-merge" aria-haspopup="dialog" title="Choose a lessons-only JSON to review before merging">Merge lessons…</button>
+   <select id="lab-drafts" aria-label="Open an edited example" hidden></select>
+   <button id="remember" hidden>Remember progress</button>
+  </div>
+ </div>
+ <div id="lessons"></div>
+</section>
+<dialog id="lab-dialog" aria-labelledby="lab-title" aria-describedby="lab-scope">
+ <header class="lab-top">
+  <div class="lab-heading">
+   <div class="caption">
+    <svg aria-hidden="true" width="17" height="16" viewBox="0 0 20 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="m6 4-5 5 5 5M14 4l5 5-5 5M12 1 8 17"/></svg>
+    Playground · Practice editor
+   </div>
+   <h2 id="lab-title"></h2>
+  </div>
+  <div id="lab-languages" role="group" aria-label="Example language"></div>
+  <button id="lab-close" aria-keyshortcuts="Escape">Back to lesson <kbd>Esc</kbd></button>
+ </header>
+ <div class="lab-panels">
+  <section class="lab-program" aria-label="Example code">
+   <div class="lab-bar">
+    <label for="lab-source" id="lab-name"></label>
+    <span id="lab-edit" hidden>Edited</span>
+    <button id="lab-reset" class="lab-text" title="Restore the original code and lesson values">Reset</button>
+   </div>
+   <div class="lab-code">
+    <pre id="lab-lines" aria-hidden="true"></pre>
+    <textarea id="lab-source" aria-describedby="lab-scope" wrap="off" maxlength="131072" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off"></textarea>
+   </div>
+   <div class="lab-foot"><span id="lab-position"></span><span>In this window only</span></div>
+  </section>
+  <section class="lab-controls" aria-label="Run and check">
+   <div class="lab-bar">
+    <h3 id="lab-values">Input</h3>
+    <button id="lab-restore" class="lab-text" title="Use the values from the lesson">From lesson</button>
+   </div>
+   <div id="lab-inputs" role="group" aria-labelledby="lab-values"></div>
+   <div class="lab-actions">
+    <button id="lab-run" class="primary" aria-keyshortcuts="Control+Enter Meta+Enter">
+     <svg aria-hidden="true" width="13" height="14" viewBox="0 0 13 14"><path fill="currentColor" d="M1 1v12l11-6z"/></svg>
+     Run <kbd id="lab-shortcut">Ctrl ↵</kbd>
+    </button>
+    <button id="lab-stop" disabled><svg aria-hidden="true" width="11" height="11"><rect x="1" y="1" width="9" height="9" fill="currentColor" rx="1"/></svg>Stop</button>
+   </div>
+   <section id="lab-report" aria-labelledby="lab-output-label">
+    <div class="lab-bar"><h3 id="lab-output-label">Output</h3><span id="lab-time"></span></div>
+    <pre id="lab-output" tabindex="0" aria-labelledby="lab-output-label"></pre>
+    <p id="lab-feedback" role="status" aria-atomic="true"></p>
+    <button id="lab-goto" class="lab-text" hidden></button>
+   </section>
+   <p class="lab-rule">This checks only the output for these inputs. It does not count as a lesson answer.</p>
+  </section>
+ </div>
+ <footer id="lab-scope">
+  <span>A teaching subset of Java and Rust runs in this browser without the JVM or rustc.</span>
+  <span>The project and profile exclude code and inputs.</span>
+ </footer>
+</dialog>
+<dialog id="evidence-dialog" aria-labelledby="evidence-title"></dialog>
+<iframe id="demo" title="Program map" hidden></iframe>
+<footer>
+ <span id="service"><span class="dot" aria-hidden="true"></span><span role="status" aria-atomic="true" id="connection">On this device</span></span>
+ <span id="status">Files are never run</span>
+ <span title="ReverseMaxxing Reader 2.0.0 RC 2 · build 21">Reader 2.0 RC 2 · 21</span>
+</footer>
+<script type="module" src="reader.js"></script>
+</body>
+</html>

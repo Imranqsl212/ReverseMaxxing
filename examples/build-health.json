@@ -1,0 +1,36 @@
+{
+  "format": "rmx-report-v1",
+  "id": "build-health",
+  "title": "Build health",
+  "metrics": [
+    {
+      "label": "New exports",
+      "group": "exports",
+      "operation": "count",
+      "statuses": [
+        "added"
+      ]
+    },
+    {
+      "label": "Removed exports",
+      "group": "exports",
+      "operation": "count",
+      "statuses": [
+        "removed"
+      ]
+    },
+    {
+      "label": "Section size",
+      "group": "sections",
+      "operation": "bytesDelta"
+    },
+    {
+      "label": "Changed function records",
+      "group": "functions",
+      "operation": "count",
+      "statuses": [
+        "changed"
+      ]
+    }
+  ]
+}

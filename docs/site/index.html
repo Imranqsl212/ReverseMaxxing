@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; media-src 'self'; img-src 'self'; form-action 'none'; base-uri 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#090b0a">
+  <title>ReverseMaxxing · A local reverse engineering workbench</title>
+  <meta name="description" content="Inspect PE, ELF and Mach-O files locally. Download Studio Next and Reader for macOS, Windows or Linux. Compare disassembly with Ghidra pseudocode in Studio.">
+  <link rel="canonical" href="https://imranqsl212.github.io/ReverseMaxxing/">
+  <meta property="og:title" content="ReverseMaxxing · A local reverse engineering workbench">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://imranqsl212.github.io/ReverseMaxxing/">
+  <meta property="og:description" content="Inspect binaries on your machine. Browse sections and symbols in Reader. Follow function calls and compare disassembly with pseudocode in Studio.">
+  <meta property="og:image" content="https://imranqsl212.github.io/ReverseMaxxing/media/social.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="ReverseMaxxing Studio showing a function and its generated pseudocode.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://imranqsl212.github.io/ReverseMaxxing/media/social.png">
+  <meta name="twitter:image:alt" content="ReverseMaxxing Studio showing a function and its generated pseudocode.">
+  <link rel="icon" type="image/svg+xml" href="media/favicon.svg">
+  <link rel="stylesheet" href="site.css">
+  <script src="site.js" defer></script>
+</head>
+<body>
+  <header class="nav">
+    <div class="wrap">
+      <a class="skip-link" href="#top" data-ru="Перейти к содержимому">Skip to content</a>
+      <a class="brand" href="#top"><img width="31" height="24" alt="" src="media/mark.svg">ReverseMaxxing</a>
+      <nav id="navigation" class="nav__links" aria-label="Main" data-label-ru="Навигация">
+        <a href="#editions" data-ru="Версии">Editions</a>
+        <a href="#studio-setup" data-ru="Скачать">Downloads</a>
+        <a href="#map" data-ru="Карта вызовов">Call map</a>
+        <a href="#pixel-lab">Pixel Lab</a>
+        <a href="#privacy" data-ru="Вопросы">FAQ</a>
+      </nav>
+      <div class="actions">
+        <button class="language" type="button" data-locale title="Русский" aria-label="Русский" hidden>RU</button>
+        <a class="btn btn--secondary" href="https://github.com/Imranqsl212/ReverseMaxxing">
+          <span data-ru="Код на GitHub">View on GitHub</span>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m5 19 14-14M6 5h13v13"/></svg>
+        </a>
+        <button class="nav__toggle" type="button" aria-expanded="false" aria-controls="navigation" aria-label="Menu" data-label-ru="Меню" hidden>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 8h18M3 16h18"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+  <main id="top" tabindex="-1">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="wrap">
+        <div class="hero-text">
+          <h1 id="hero-title"><span data-ru="Реверс-инжиниринг">Reverse engineering</span> <span data-ru="на вашем компьютере.">on your machine.</span></h1>
+          <p class="hero__lead" data-ru="Открывайте PE, ELF и Mach-O в Studio Next. Сопоставляйте инструкции с псевдокодом Ghidra и сравнивайте две сборки на своём компьютере.">Inspect PE, ELF and Mach-O files in Studio Next. Match instructions to Ghidra pseudocode and compare two builds on your machine.</p>
+          <div class="btn-row">
+            <a class="btn btn--primary" href="#studio-setup">
+              <span data-ru="Скачать Studio Next">Download Studio Next</span>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+            </a>
+            <a class="btn btn--secondary" href="#downloads">
+              <span data-ru="Скачать Reader">Download Reader</span>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+            </a>
+          </div>
+          <p class="hero__note">
+            <a class="link" href="../demo/index.html#en" data-lesson="map"><span data-ru="Демо карты">Try the map demo</span>
+              <svg class="m-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></svg>
+            </a>
+            <span data-ru="Без установки доступны только карта и Pixel Lab.">The browser demo includes only the map and Pixel Lab.</span>
+          </p>
+        </div>
+        <figure class="studio">
+          <a href="media/studio.png">
+            <img width="1360" height="740" src="media/studio.png" fetchpriority="high" alt="Studio compares the original C and generated pseudocode for the sample admission function" data-alt-ru="Studio показывает исходный код на C и псевдокод функции admission из примера">
+            <span><strong>Studio</strong> · macOS <span data-ru="Увеличить снимок">View full size</span>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></svg>
+            </span>
+          </a>
+        </figure>
+      </div>
+    </section>
+
+    <section id="editions" class="section ground-surface" aria-labelledby="editions-title">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 id="editions-title" data-ru="Выберите версию">Choose an edition</h2>
+          <p data-ru="Studio Next разбирает функции и сравнивает сборки. В Reader можно быстро проверить формат файла, секции и символы. Обе программы работают локально.">Use Studio Next to inspect functions and compare builds. Choose Reader for a quick look at file headers, sections and symbols. Both run locally.</p>
+        </div>
+        <div class="editions">
+          <article>
+            <h3><svg aria-hidden="true" viewBox="0 0 28 28"><rect x="2" y="4" width="24" height="17" rx="3"/><path d="M8 25h12m-6-4v4M10 9l-4 3 4 3m8-6 4 3-4 3m-5 1 2-8"/></svg>Studio Next</h3>
+            <p class="platform">macOS · Windows · Linux</p>
+            <div><p data-ru="Переходите от графа к инструкциям, изучайте типы и сравнивайте сборки. Нажмите «Разобрать», чтобы записать решение со ссылками на обе сборки и передать коллеге JSON. ИИ подключается по желанию.">Follow a graph to its instructions, inspect types and compare builds. Choose Review to record a decision with references to both builds and share a JSON file. AI assistance is optional.</p>
+              <a class="link" href="#studio-setup" data-ru="Скачать Studio Next">Download Studio Next</a></div>
+          </article>
+          <article>
+            <h3><svg aria-hidden="true" viewBox="0 0 28 28"><path d="M14 7c-4-2-7-2-12-2v17c5 0 8 0 12 2 4-2 7-2 12-2V5c-5 0-8 0-12 2Zm0 0v17M6 10l4 .5m-4 4 4 .5M18 11l4-.5m-4 4 4-.5"/></svg>Reader</h3>
+            <p class="platform">Windows · Linux · macOS</p>
+            <div><p data-ru="Изучайте секции и символы PE, ELF и Mach-O для одной архитектуры. Откройте разбор из Studio, сверьте хеши местных копий и сохраните ответ для автора.">Inspect sections and symbols in PE, ELF and single-architecture Mach-O files. Open a review from Studio, compare local file hashes and save a reply for the author.</p>
+              <p data-ru="Версии для Windows, Linux и Intel Mac экспериментальные.">Windows, Linux and Intel Mac builds are experimental.</p>
+              <a class="link" href="#downloads" data-ru="Скачать Reader для своей системы">Download Reader for your system</a></div>
+          </article>
+          <article>
+            <h3><svg aria-hidden="true" viewBox="0 0 28 28"><rect x="2" y="4" width="24" height="20" rx="3"/><path d="M2 10h24M6 7h.1m3 0h.1M7 15h8m-8 4h14"/></svg><span data-ru="Браузер">Browser</span></h3>
+            <p class="platform" data-ru="Современный браузер">Modern browser</p>
+            <div><p data-ru="Откройте демонстрационную карту вызовов или свою карту в JSON. Проверьте фильтры Pixel Lab и сохраните отчёт Markdown.">Explore a sample call map or open an exported map in JSON. Try the Pixel Lab filters and save a Markdown report.</p>
+              <p data-ru="Браузерное демо не открывает исполняемые файлы. Дизассемблирование и декомпиляция доступны только в Studio.">The browser demo cannot open binaries. Disassembly and decompilation require Studio.</p>
+              <a class="link" href="../demo/index.html" download="ReverseMaxxing-demo.html" data-ru="Скачать демо одним файлом HTML">Download the offline demo (HTML)</a></div>
+          </article>
+        </div>
+        <section id="studio-setup" class="downloads" aria-labelledby="setup-title" tabindex="-1">
+          <div class="downloads__about">
+            <h3 id="setup-title" data-ru="Скачать Studio Next">Download Studio Next</h3>
+            <p class="downloads__version" data-ru="2.0.0 Next · Сборка 21 · Предварительная версия">2.0.0 Next · Build 21 · Pre-release</p>
+            <p data-ru="Сверьте SHA-256, распакуйте архив и откройте ReverseMaxxing Studio. При первом запуске потребуется интернет для загрузки компонентов объёмом до 900 МБ и 5 ГиБ свободного места. При обрыве установщик повторит загрузку.">Check the SHA-256 checksum, extract the archive and open ReverseMaxxing Studio. The first launch needs an internet connection for up to 900 MB of downloads and 5 GiB of free disk space. The installer retries interrupted downloads.</p>
+            <p data-ru="На Mac откроется окно приложения, в Windows и Linux — локальная вкладка браузера. После установки файлы можно анализировать без сети.">Studio opens a native window on Mac and a local browser tab on Windows and Linux. After setup you can analyze files offline.</p>
+          </div>
+          <div class="downloads__files">
+            <div class="downloads__platform">
+              <strong>macOS 14+</strong>
+              <a class="btn btn--secondary studio-installer" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.21/ReverseMaxxing-Studio-Next-macos-arm64.zip" aria-label="Download Studio Next for macOS 14+, Apple Silicon (ARM64), ZIP" data-label-ru="Скачать Studio Next для macOS 14+, Apple Silicon (ARM64), ZIP" aria-describedby="setup-mac">Apple Silicon · ZIP<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></a>
+              <p id="setup-mac" data-ru="Локальная подпись без нотариального заверения Apple.">Ad hoc signature. Apple has not notarized this build.</p>
+            </div>
+            <div class="downloads__platform">
+              <strong>Windows</strong>
+              <a class="btn btn--secondary studio-installer" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.21/ReverseMaxxing-Studio-Next-windows-x86_64.zip" aria-label="Download Studio Next for Windows, x64, ZIP" data-label-ru="Скачать Studio Next для Windows, x64, ZIP" aria-describedby="setup-windows">x64 · ZIP<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></a>
+              <p id="setup-windows" data-ru="Экспериментальная сборка. Запуск в Windows не проверен.">Experimental. This build has not been run on Windows.</p>
+            </div>
+            <div class="downloads__platform">
+              <strong>Linux</strong>
+              <a class="btn btn--secondary studio-installer" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.21/ReverseMaxxing-Studio-Next-linux-x86_64.tar.gz" aria-label="Download Studio Next for Linux, x64, TAR.GZ" data-label-ru="Скачать Studio Next для Linux, x64, TAR.GZ" aria-describedby="setup-linux">x64 · TAR.GZ<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></a>
+              <p id="setup-linux" data-ru="Проверено в Debian 12 под эмуляцией x86-64.">Tested in Debian 12 under x86-64 emulation.</p>
+            </div>
+            <div class="downloads__links">
+              <a class="link" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.21/SHA256SUMS.txt" data-ru="Контрольные суммы SHA-256">SHA-256 checksums</a>
+              <a class="link" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-next.21" data-ru="Описание выпуска">Release notes</a>
+              <a class="link" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.21/ReverseMaxxing-source.zip" data-ru="Исходники (ZIP)">Source code (ZIP)</a>
+            </div>
+          </div>
+        </section>
+        <section id="downloads" class="downloads" aria-labelledby="downloads-title" tabindex="-1">
+          <div class="downloads__about">
+            <h3 id="downloads-title" data-ru="Скачать Reader">Download Reader</h3>
+            <p class="downloads__version" data-ru="2.0.0 RC 2 · Сборка 21 · ZIP">2.0.0 RC 2 · Build 21 · ZIP</p>
+            <p data-ru="Выберите архив для своей системы и процессора. Распакуйте его в новую папку. Reader откроется в установленном браузере. Выберите JSON с разбором из Studio, чтобы оставить отзыв.">Choose your system and processor. Extract the ZIP to a new folder. Reader opens in your installed browser. Select a review JSON file from Studio to reply.</p>
+            <p data-ru="Это предварительная версия без подтверждённой подписи издателя. Перед запуском проверьте контрольную сумму.">This release candidate has no verified publisher signature. Check the SHA-256 checksum before opening it.</p>
+          </div>
+          <div class="downloads__files">
+            <div class="downloads__platform">
+              <strong>macOS</strong>
+              <a class="btn btn--secondary" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Reader-macOS-arm64.zip" aria-label="Download Reader for macOS, Apple Silicon (ARM64), ZIP" data-label-ru="Скачать Reader для macOS, Apple Silicon (ARM64), ZIP">Apple Silicon<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></a>
+              <a class="btn btn--secondary" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Reader-macOS-x64.zip" aria-label="Download Reader for macOS, Intel (x64), ZIP" data-label-ru="Скачать Reader для macOS, Intel (x64), ZIP">Intel<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></a>
+            </div>
+            <div class="downloads__platform">
+              <strong>Windows</strong>
+              <a class="btn btn--secondary" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Windows-x64.zip" aria-label="Download Reader for Windows, x64, ZIP" data-label-ru="Скачать Reader для Windows, x64, ZIP">x64<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></a>
+              <a class="btn btn--secondary" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Windows-arm64.zip" aria-label="Download Reader for Windows, ARM64, ZIP" data-label-ru="Скачать Reader для Windows, ARM64, ZIP">ARM64<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></a>
+            </div>
+            <div class="downloads__platform">
+              <strong>Linux</strong>
+              <a class="btn btn--secondary" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Linux-x64.zip" aria-label="Download Reader for Linux, x64, ZIP" data-label-ru="Скачать Reader для Linux, x64, ZIP">x64<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></a>
+              <a class="btn btn--secondary" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Linux-arm64.zip" aria-label="Download Reader for Linux, ARM64, ZIP" data-label-ru="Скачать Reader для Linux, ARM64, ZIP">ARM64<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></a>
+            </div>
+            <div class="downloads__links">
+              <a class="link" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/SHA256SUMS" data-ru="Контрольные суммы SHA-256">SHA-256 checksums</a>
+              <a class="link" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/v2.0.0-rc.2" data-ru="Описание выпуска">Release notes</a>
+              <a class="link" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Reader-source.zip" data-ru="Исходники Reader (ZIP)">Reader source (ZIP)</a>
+              <a class="link" href="https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-site.zip" data-ru="Сайт для работы без сети (ZIP)">Offline site (ZIP)</a>
+            </div>
+          </div>
+        </section>
+        <section id="build" class="install" aria-labelledby="build-title">
+          <h3 id="build-title" data-ru="Сборка Reader из исходников">Build Reader from source</h3>
+          <div>
+            <p data-ru="Установите Go 1.26.4 и Python 3.12 или новее. В корне исходников выполните команду ниже. В Windows замените python3 на python.">Install Go 1.26.4 and Python 3.12 or later. Run this command from the source root. On Windows, use python in place of python3.</p>
+            <code>python3 portable/release_test.py</code>
+            <a class="link" href="https://github.com/Imranqsl212/ReverseMaxxing/blob/main/docs/BUILD.md" data-ru="Инструкция по сборке Reader и Studio">Build instructions for Reader and Studio</a>
+          </div>
+        </section>
+      </div>
+    </section>
+    <section id="map" class="section" aria-labelledby="map-title">
+      <div class="wrap">
+        <div class="story">
+          <h2 id="map-title" data-ru="Карта вызовов в браузере">Explore a call map</h2>
+          <p data-ru="Проследите путь от invoice до shipping на карте примера. Добавьте пятый товар за 225 центов и найдите условие, которое меняет итоговую сумму.">Follow the calls from invoice to shipping in the sample map. Add a fifth item at 225 cents to see which condition changes the total.</p>
+          <dl class="receipts">
+            <div><dt data-ru="4 товара">4 items</dt><dd><span>857</span>¢</dd></div>
+            <div><dt data-ru="5 товаров">5 items</dt><dd><span>1,040</span>¢</dd></div>
+          </dl>
+          <a class="link" data-lesson="map" href="../demo/index.html#en"><span data-ru="Открыть карту чека">Open the receipt map</span>
+            <svg class="m-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></svg>
+          </a>
+        </div>
+        <img class="receipt" src="media/receipt.png" width="768" height="579" loading="lazy" alt="A receipt chart connects invoice to item total, discount, shipping and packing" data-alt-ru="Карта расчёта чека со стоимостью товаров, скидкой, доставкой и упаковкой">
+      </div>
+    </section>
+
+    <section id="pixel-lab" class="section ground-surface" aria-labelledby="pixel-title">
+      <div class="wrap">
+        <div class="story">
+          <h2 id="pixel-title" data-ru="Pixel Lab в браузере">Pixel Lab in the browser</h2>
+          <p data-ru="Выберите цвет и сдвиньте границу. В демо можно сравнить функцию фильтра на C с записанным выводом компилятора LLVM.">Choose a color and drag the divider. Open the demo to compare the grayscale function in C with its recorded LLVM compiler output.</p>
+          <a class="link" href="../demo/index.html" data-lesson="lab"><span data-ru="Открыть Pixel Lab">Open Pixel Lab</span>
+            <svg class="m-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></svg>
+          </a>
+          <div class="hero__fact">
+            <a href="#challenge" data-ru="Решить задачу">Try the challenge</a>
+            <a href="#video" data-play>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 5l11 7-11 7z"/></svg>
+              <span data-ru="Видео · 28 с">Watch 28s</span>
+            </a>
+          </div>
+        </div>
+        <div class="hero__art">
+          <div class="sample"><img src="media/preview.png" width="1600" height="1000" alt="Pixel Lab with editable RGB values alongside the C calculation"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="challenge" class="section" aria-labelledby="challenge-title" tabindex="-1">
+      <div class="wrap">
+        <div class="problem">
+          <h2 id="challenge-title" data-ru="Станет ли небо светлее?">Will the sky get brighter?</h2>
+          <p data-question><span data-ru="Зелёный канал">Green</span> <strong>131</strong> <span data-ru="даёт серый 158. Что получится, если прибавить к зелёному единицу?">gives us gray 158. Add one to green. What will the filter return?</span></p>
+          <div data-answers role="group" aria-labelledby="challenge-title" hidden>
+            <button class="btn btn--secondary" type="button" data-guess="0" data-ru="Те же 158">Still 158</button>
+            <button class="btn btn--secondary" type="button" data-guess="1" data-ru="Светлее, 159">Brighter, 159</button>
+          </div>
+          <p class="result" role="status" data-result></p>
+          <button class="btn btn--primary" type="button" data-next hidden></button>
+          <div class="share" hidden>
+            <button type="button" class="link" data-copy>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7 .1l3-3a5 5 0 0 0-7-7l-2 2m3 6a5 5 0 0 0-7-.1l-3 3a5 5 0 0 0 7 7l2-2"/></svg>
+              <span data-ru="Скопировать ссылку на задачу">Copy challenge link</span>
+            </button>
+            <p role="status" data-copy-status></p>
+            <textarea rows="2" readonly aria-label="Challenge link" data-label-ru="Ссылка на задачу" hidden></textarea>
+          </div>
+          <noscript><a class="link" href="../demo/index.html">Try this calculation in Pixel Lab with JavaScript enabled.</a></noscript>
+        </div>
+        <div class="trace">
+          <div class="trace__file"><span>pixel.c</span><span>grayscale()</span></div>
+          <code><span><b>unsigned</b> red_part = red * 3;</span>
+            <span><b>unsigned</b> green_part = <strong>green</strong> * 6;</span>
+            <span><b>unsigned</b> weighted = red_part + green_part + blue;</span>
+            <span><b>return</b> weighted / 10;</span></code>
+          <table aria-labelledby="challenge-title">
+            <thead><tr>
+              <th scope="col" data-ru="Небо">Sky</th>
+              <th scope="col" data-ru="Зелёный">Green</th>
+              <th scope="col" data-ru="Сумма">Sum</th>
+              <th scope="col" data-ru="Серый">Gray</th>
+            </tr></thead>
+            <tbody>
+              <tr><th scope="row"><canvas aria-label="Original sky" data-label-ru="Исходный цвет неба" width="192" height="96"></canvas></th><td>131</td><td>1581</td><td>158</td></tr>
+              <tr><th scope="row"><canvas aria-label="Adjusted sky" data-label-ru="Новый цвет неба" width="192" height="96"></canvas></th><td>132</td><td>1587</td><td>?</td></tr>
+            </tbody>
+          </table>
+          <p data-ru="Красный 240 и синий 75 остаются прежними.">Red stays at 240 and blue at 75.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="video" class="section ground-surface" aria-labelledby="video-title" tabindex="-1">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 id="video-title" data-ru="Как работает фильтр">Inside the filter</h2>
+          <p data-ru="Проверьте прогноз и сравните два расчёта в Pixel Lab. Выберите главу, чтобы перейти к нужному действию в 28-секундном видео без звука.">Watch two calculations side by side in Pixel Lab. Pick a chapter to jump to any step in this silent 28-second walkthrough.</p>
+        </div>
+        <div class="app-frame">
+          <video controls playsinline preload="none" poster="media/preview.png" width="1600" height="1000" aria-label="Pixel Lab walkthrough, 28 seconds, silent" data-label-ru="Урок Pixel Lab длительностью 28 секунд без звука">
+            <source src="media/walkthrough.mp4" type="video/mp4">
+          </video>
+          <div class="chapters">
+            <h3 data-ru="Главы видео">Video chapters</h3>
+            <ol>
+              <li><button type="button" data-time="0"><time datetime="PT0S">00:00</time><span data-ru="Выберите небо и задайте зелёный 131.">Pick the sky and set green to 131.</span></button></li>
+              <li><button type="button" data-time="4"><time datetime="PT4S">00:04</time><span data-ru="Введите 158 и проверьте прогноз.">Enter 158 and check your prediction.</span></button></li>
+              <li><button type="button" data-time="8"><time datetime="PT8S">00:08</time><span data-ru="Сдвиньте границу и сравните оттенки.">Drag the divider across the lake.</span></button></li>
+              <li><button type="button" data-time="12"><time datetime="PT12S">00:12</time><span data-ru="Найдите вклад зелёного в расчёт.">Trace the green channel through the code.</span></button></li>
+              <li><button type="button" data-time="16"><time datetime="PT16S">00:16</time><span data-ru="Сравните с расчётом для зелёного 132.">Compare with green at 132.</span></button></li>
+              <li><button type="button" data-time="22"><time datetime="PT22S">00:22</time><span data-ru="Узнайте, почему результат снова 158.">See why the result is still 158.</span></button></li>
+            </ol>
+            <a href="media/walkthrough.mp4" class="link" download="ReverseMaxxing-Pixel-Lab.mp4" data-ru="Скачать видео MP4">Download MP4</a>
+            <p role="status" data-video-error hidden data-ru="Браузер не открыл видео. Скачайте MP4 или пройдите урок в Pixel Lab.">Playback is unavailable. Download the MP4 or try the steps in Pixel Lab.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <footer id="privacy" class="closing" aria-labelledby="privacy-title">
+    <div class="wrap">
+      <div class="closing__cta">
+        <div>
+          <h2 id="privacy-title" data-ru="Вопросы и ответы">Common questions</h2>
+          <a class="btn btn--primary" href="../demo/index.html" data-lesson="lab"><span data-ru="Открыть Pixel Lab">Open Pixel Lab</span>
+            <svg class="m-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></svg>
+          </a>
+        </div>
+        <div class="faq">
+          <details open>
+            <summary data-ru="Куда попадают мои данные?">Where does my data go?</summary>
+            <p data-ru="Демо хранит цвета, ответы и открытые карты в памяти вкладки. При загрузке сайта сервер видит обычные запросы браузера. Для работы без сети скачайте демо. Ссылка на задачу содержит только адрес страницы, язык и раздел.">The demo keeps colors, answers and imported maps in tab memory. The host can log page requests. Download the demo to work offline. The challenge link includes only the public page address, language and section.</p>
+          </details>
+          <details>
+            <summary data-ru="В какой версии можно открыть свой файл?">Which edition opens my binaries?</summary>
+            <p data-ru="Reader показывает структуру файла и символы. Studio Next открывает дизассемблированный код, графы и псевдокод. В Windows и Linux Studio работает в локальной вкладке браузера. Демо на сайте принимает только карты в JSON.">Use Reader to inspect file structure and symbols. Studio Next adds disassembly, graphs and pseudocode. On Windows and Linux, Studio opens a local browser tab. The website demo accepts exported JSON maps only.</p>
+          </details>
+          <details>
+            <summary data-ru="Всегда ли доступен исходный код на C?">Is the original C always available?</summary>
+            <p data-ru="Для совпадающих встроенных примеров Studio показывает исходник на C рядом с псевдокодом. Декомпилятор реконструирует логику функции. Исходные имена и комментарии могут отсутствовать.">Studio shows the original C alongside pseudocode for matching bundled examples. A decompiler reconstructs a possible representation of a function. Original names and comments can be missing.</p>
+          </details>
+          <details>
+            <summary data-ru="Нужен ли доступ к ИИ?">Do I need an AI service?</summary>
+            <p data-ru="Демо и Reader работают без ИИ. В Studio можно работать локально. Если подключите удалённую модель, проверяйте отправляемый ей контекст.">Reader and the demo need no AI service. Studio can work locally. If you enable a remote provider, review the context you send to it.</p>
+          </details>
+          <details>
+            <summary data-ru="Как сохранить разбор?">How can I keep my work?</summary>
+            <p data-ru="Сохраните проект в Reader или воспользуйтесь библиотекой Studio. В браузере выберите «Отчёт .md» до перезагрузки Pixel Lab.">Save your project in Reader or use the Studio library. In the browser demo, choose Save .md to keep your Pixel Lab report before reloading.</p>
+          </details>
+        </div>
+      </div>
+      <div class="directory">
+        <div class="directory__row">
+          <a class="brand" href="#top"><img loading="lazy" width="31" height="24" alt="" src="media/mark.svg">ReverseMaxxing</a>
+          <p data-ru="Страница и демо не используют аналитику и не обращаются к моделям ИИ.">The page and demo use no analytics or AI services.</p>
+        </div>
+        <div class="legal">
+          <a href="https://github.com/Imranqsl212/ReverseMaxxing">GitHub</a>
+          <a href="https://github.com/Imranqsl212/ReverseMaxxing/blob/main/docs/README.md" data-ru="Документация">Documentation</a>
+          <a href="https://github.com/Imranqsl212/ReverseMaxxing/blob/main/CONTRIBUTING.md" data-ru="Участие в проекте">Contribute</a>
+          <a href="README.md" data-ru="Инструкция к демо">Demo guide</a>
+          <a href="PRIVACY.md" data-ru="Приватность">Privacy</a>
+          <a href="../../LICENSE" data-ru="Лицензия MIT">MIT license</a>
+          <a href="fonts/Inter-OFL.txt">Inter OFL</a>
+          <a href="fonts/JetBrainsMono-OFL.txt">JetBrains Mono OFL</a>
+        </div>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

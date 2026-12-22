@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="775" height="32" viewBox="0 0 775 32" role="img" aria-label="macOS, Apple Silicon, Windows, Linux, Ghidra, Ollama, OpenAI and Anthropic">
+ <g fill="#11140e" stroke="#414937">
+  <rect x=".5" y=".5" width="81" height="31" rx="7"/><rect x="88" y=".5" width="124" height="31" rx="7"/>
+  <rect x="219" y=".5" width="99" height="31" rx="7"/><rect x="325" y=".5" width="66" height="31" rx="7"/>
+  <rect x="398" y=".5" width="80" height="31" rx="7"/><rect x="485" y=".5" width="81" height="31" rx="7"/>
+  <rect x="573" y=".5" width="85" height="31" rx="7"/><rect x="665" y=".5" width="109" height="31" rx="7"/>
+ </g>
+ <g font-family="ui-monospace, Menlo, Consolas, monospace" font-size="14" text-anchor="middle" fill="#c6f568">
+  <text x="41" y="21">macOS</text><text x="150" y="21">Apple Silicon</text>
+  <text x="268" y="21">Windows</text><text x="358" y="21">Linux</text>
+  <text x="438" y="21">Ghidra</text><text x="525" y="21">Ollama</text>
+  <text x="615" y="21">OpenAI</text><text x="720" y="21">Anthropic</text>
+ </g>
+</svg>

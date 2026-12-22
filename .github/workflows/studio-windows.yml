@@ -1,0 +1,101 @@
+name: Studio Windows x64 smoke
+
+"on":
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing Studio release tag (leave blank for a candidate artifact)
+        type: string
+        required: false
+      artifact_run_id:
+        description: Run in this repository containing the studio-windows-x64 artifact (instead of a tag)
+        type: string
+        required: false
+      archive_sha256:
+        description: Independently verified SHA-256 of the Windows Studio Next ZIP
+        type: string
+        required: true
+      historical:
+        description: Explicitly allow a historical package with different source files
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  smoke:
+    runs-on: windows-2025
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.4'
+          cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Test this checkout's launcher with synthetic downloads
+        working-directory: tools/studio/launcher
+        run: go test -count=1 ./...
+      - name: Install the browser driver
+        run: npm ci --prefix tools/browser --ignore-scripts --no-audit --no-fund
+      - run: node --test tools/windows-smoke.test.mjs
+      - run: python -IB -X utf8 -m unittest discover -s tests -p test_independent_engine.py -v
+      - run: python -IB -X utf8 -m unittest discover -s tests -p test_windows_archive.py -v
+      - name: Select exactly one release or candidate and record its source commit
+        id: package
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          ARTIFACT_RUN: ${{ inputs.artifact_run_id }}
+          ARCHIVE_SHA256: ${{ inputs.archive_sha256 }}
+        run: |
+          if ([bool]$env:RELEASE_TAG -eq [bool]$env:ARTIFACT_RUN) { throw 'Choose a tag or an artifact run' }
+          if ($env:ARCHIVE_SHA256 -notmatch '^[a-fA-F0-9]{64}$') { throw 'Bad SHA-256' }
+          $zip = 'ReverseMaxxing-Studio-Next-windows-x86_64.zip'
+          if ($env:RELEASE_TAG) {
+            if ($env:RELEASE_TAG -notmatch '^[a-zA-Z0-9][a-zA-Z0-9._-]*$') { throw 'Bad tag' }
+            gh release download $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --pattern $zip --dir build/input
+            if ($LASTEXITCODE -ne 0) { throw 'Release download failed' }
+            $revision = git rev-parse --verify "refs/tags/$($env:RELEASE_TAG)^{commit}"
+          } else {
+            if ($env:ARTIFACT_RUN -notmatch '^[1-9][0-9]{0,19}$') { throw 'Bad run ID' }
+            gh run download $env:ARTIFACT_RUN --repo $env:GITHUB_REPOSITORY --name studio-windows-x64 --dir build/input
+            if ($LASTEXITCODE -ne 0) { throw 'Candidate download failed' }
+            $revision = gh run view $env:ARTIFACT_RUN --repo $env:GITHUB_REPOSITORY --json headSha --jq '.headSha'
+          }
+          if ($LASTEXITCODE -ne 0 -or $revision -notmatch '^[a-f0-9]{40}$') { throw 'Missing package revision' }
+          "revision=$revision" >> $env:GITHUB_OUTPUT
+      - name: Verify the exact EXE, install three times, save and reopen offline
+        shell: pwsh
+        env:
+          ARCHIVE_SHA256: ${{ inputs.archive_sha256 }}
+          SOURCE_REVISION: ${{ steps.package.outputs.revision }}
+          HISTORICAL: ${{ inputs.historical }}
+        run: |
+          $env:RMX_BROWSER = Join-Path $env:ProgramFiles 'Google\Chrome\Application\chrome.exe'
+          $options = @('--sha256', $env:ARCHIVE_SHA256, '--source-revision', $env:SOURCE_REVISION)
+          if ($env:HISTORICAL -eq 'true') { $options += '--historical' }
+          python -IB -X utf8 tools/studio/windows_archive.py build/input/ReverseMaxxing-Studio-Next-windows-x86_64.zip @options --download --runs 3 --output build/windows-check
+          if ($LASTEXITCODE -ne 0) { throw 'Studio smoke failed. See the sanitized phase report.' }
+      - name: Retain only the sanitized summary and phase records
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: studio-windows-check-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            build/windows-check/identity.json
+            build/windows-check/summary.json
+            build/windows-check/run-*.jsonl
+          retention-days: 7
+          if-no-files-found: warn

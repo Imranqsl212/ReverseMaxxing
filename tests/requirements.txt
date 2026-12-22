@@ -1,0 +1,16 @@
+# Python 3.12. FastAPI, httpx, Pydantic, python-multipart and their dependencies.
+# Versions match port/requirements.txt without installing the engine runtime.
+annotated-types==0.8.0
+anyio==4.16.0
+certifi==2026.11.20
+fastapi==0.115.12
+h11==0.16.0
+httpcore==1.0.9
+httpx==0.28.1
+idna==3.22
+pydantic-core==2.33.2
+pydantic==2.11.5
+python-multipart==0.0.36
+starlette==0.46.2
+typing-extensions==4.16.0
+typing-inspection==0.4.5

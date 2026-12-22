@@ -1,0 +1,9 @@
+{
+  "format": "rmx-report-v1",
+  "id": "review-export",
+  "title": "Peer review",
+  "metrics": [
+    {"label": "Indexed changes", "operation": "count", "group": "functions", "statuses": ["changed", "moved"]}
+  ],
+  "exporter": {"format": "rmx-evidence-v1", "output": "json"}
+}
