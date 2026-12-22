@@ -642,11 +642,11 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
       if(open)review(n=>n+1)
       answer.retry()
     }
-    const repeat=()=>{
-      // The answer unmounts during a check. Move focus once before dispatch
-      // and respect any subsequent keyboard navigation while waiting.
+    const returnToEditor=action=>()=>{
+      // Both Check again and Stop unmount their trigger. Move focus before
+      // dispatch and respect subsequent keyboard navigation while waiting.
       input.current?.focus()
-      retry()
+      action()
     }
     const choose=(next,id=null,stale=false,anchors=[],token)=>{
       expand(false)
@@ -708,13 +708,13 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
       h(Form,{draft,setDraft,current:view.selected,execute:choose,input,saving:!!active.saving,anchors,action,
         browse:query=>go({question:{lookup:callLookup(query)}}),labels:()=>go({question:{labels:true}})}),
       answer.loading&&h('div',{className:'dpa-head'},busy(),
-        button(t('Stop','Остановить'),answer.cancel,tag('cancel-question'))),
+        button(t('Stop','Остановить'),returnToEditor(answer.cancel),tag('cancel-question'))),
       answer.cancelled&&h('p',{role:'status'},t('Check stopped.','Проверка остановлена.')),
       h(Failure,{error:answer.error,retry:answer.retry}),
       conflict?h('p',{className:'dpa-warn',role:'alert'},t('The evidence changed before saving. Check again and review the new result.',
         'До сохранения данные успели измениться. Сверьте вопрос заново и проверьте новый результат.')):
         h(Failure,{error:active.error,retry:save}),
-      answer.data&&h(Answer,{path,session,data:answer.data,pick,visit,save,retry:repeat,conflict,behind:answer.behind,
+      answer.data&&h(Answer,{path,session,data:answer.data,pick,visit,save,retry:returnToEditor(retry),conflict,behind:answer.behind,
         saving:!!active.saving,review:!!(session.id||active.id),stored:questionStored(session,active,answer.data)})))
   }
 }

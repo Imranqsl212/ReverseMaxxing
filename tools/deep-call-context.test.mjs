@@ -77,6 +77,64 @@ test('Saved path selects one project, document, digest and exact instruction on 
   }
 })
 
+test('Background work flags an earlier answer without restarting a stopped question or taking focus',async()=>{
+  const view={question:{request:{kind:'return',query:'Canvas'}}}
+  const pending=[],slots=[],effects=[],events=[]
+  let index,answer,cancel
+  const h=(type,props)=>{
+    if(type.name==='Answer')answer=props
+    if(type.name==='Form')props.input.current={focus:()=>events.push('focus')}
+    if(props?.['data-deep']==='cancel-question')cancel=props.onClick
+  }
+  const React={createElement:h,Fragment:'fragment',
+    useRef(value){return slots[index++]??={current:value}},
+    useState(value){
+      const i=index++
+      if(!(i in slots))slots[i]=typeof value==='function'?value():value
+      return [slots[i],update=>{slots[i]=typeof update==='function'?update(slots[i]):update}]
+    },
+    useEffect(fn,deps){
+      const i=index++,previous=effects[i]
+      if(previous&&deps.every((d,j)=>previous.deps[j]===d))return
+      previous?.stop?.()
+      effects[i]={deps,stop:fn()}
+    }}
+  const Questions=createQuestions(React,{
+    api:(url,{signal})=>new Promise(resolve=>pending.push({url,signal,resolve})),
+    t:v=>v,busy:()=>null,Failure:()=>null,tag:(name,p)=>({...p,'data-deep':name}),
+    button:(label,onClick,p)=>h('button',{...p,onClick})})
+  const render=progress=>{
+    index=0
+    answer=cancel=null
+    Questions({view,path,revision:'bodies',progress,working:true})
+  }
+  const response={status:'unknown',claim:'Pending',scope:'Canvas',
+    anchors:[],steps:[],links:[],alternatives:[],limits:[],token:digest}
+  render('0')
+  assert.equal(pending[0].url,path+'/question')
+  pending[0].resolve(response)
+  await Promise.resolve()
+  render('0')
+  assert.equal(answer.behind,false)
+  render('8')
+  assert.equal(answer.behind,true)
+  assert.equal(pending.length,1)
+  answer.retry()
+  assert.deepEqual(events,['focus'])
+  render('8')
+  assert.equal(pending.length,2)
+  cancel()
+  assert.deepEqual(events,['focus','focus'])
+  assert.equal(pending[1].signal.aborted,true)
+  pending[1].resolve(response)
+  await Promise.resolve()
+  render('16')
+  assert.equal(answer,null)
+  assert.equal(cancel,null)
+  assert.equal(pending.length,2)
+  for(const effect of effects)effect?.stop?.()
+})
+
 test('Selecting an already open saved path requests fresh detail without duplicating workspace history',()=>{
   const id='9'.repeat(64),view={question:null},slots=[]
   let i,mode,open,toggle,detail
