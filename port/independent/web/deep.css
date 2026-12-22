@@ -243,6 +243,16 @@
 .dpa-verify{display:grid;gap:12px;border-top:1px solid var(--line);padding-top:16px}
 .dpa-verify>button{justify-self:start}
 .dpa-verify code{display:block}
+.dpa-report-progress{margin-top:8px}
+.dpa-report-progress>p{margin:8px 0;max-width:66ch}
+.dpa-report-progress table{border-collapse:collapse;table-layout:fixed;width:min(100%,580px);margin-top:12px}
+.dpa-report-progress caption{text-align:start;font-weight:600;padding-bottom:3px}
+.dpa-report-progress :is(th,td){font-size:12px;line-height:1.45;text-align:end;padding:5px 7px;
+  border-bottom:1px solid var(--line);font-weight:400;overflow-wrap:anywhere}
+.dpa-report-progress th:first-child{width:46%;text-align:start}
+.dpa-report-progress thead{color:var(--secondary)}
+.dpa-report-progress [data-changed=true]{background:var(--soft)}
+.dpa-report-progress [data-changed=true] td:last-child{font-weight:660;color:var(--accent)}
 .dpa-coverage{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:26px;padding-block:10px}
 .dpa-meter{display:grid;gap:8px}
 .dpa-meter>div{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 12px;justify-content:space-between}

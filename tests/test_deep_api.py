@@ -619,6 +619,7 @@ class API(unittest.IsolatedAsyncioTestCase):
         (stored/missing).rename(self.home/"unavailable")
         verified = await self.post(pid + "/verify", json=report)
         self.assertFalse(verified["matches"])
+        self.assertNotIn("progress", verified)
         self.assertEqual(verified["matched"], 0)
         self.assertEqual(verified["changed"], [changed])
         self.assertEqual(verified["unavailable"], [missing])
@@ -651,6 +652,12 @@ class API(unittest.IsolatedAsyncioTestCase):
         pid = await self.submit([("catalog-input", image)])
         status = await self.finish(pid)
         self.assertEqual(status["early"]["starts"], 115)
+        report = await self.call(pid + "/report")
+        self.assertEqual(report["summary"]["early"], status["early"])
+        self.assertNotIn("catalog-input", json.dumps(report))
+        verified = await self.post(pid + "/verify", json=report)
+        self.assertEqual(verified["progress"]["starts"], ["115", "115"])
+        self.assertEqual(verified["progress"]["known"], [str(status["known"])] * 2)
         module = (await self.call(pid + "/modules"))["items"][0]["id"]
         endpoint = pid + "/starts"
         chosen = await self.call(endpoint, params={"start":104, "limit":3})
@@ -662,6 +669,32 @@ class API(unittest.IsolatedAsyncioTestCase):
         await self.call(endpoint, params={"cursor":chosen["next"],"q":"something"}, code=422)
         await self.call(endpoint, params={"module":"f"*64}, code=404)
         self.assertEqual(await self.call(pid), status)
+
+    async def test_report_counters_are_untrusted_and_require_the_same_modules_and_profile(self):
+        pid = await self.submit()
+        await self.finish(pid)
+        report = await self.call(pid + "/report")
+        # A v1 report may predate the loader catalog totals.
+        old = report["summary"]
+        old.pop("early", None)
+        old.update(successful=2, remaining=2, private_field="private note")
+        checked = await self.post(pid + "/verify", json=report)
+        self.assertEqual(checked["progress"]["successful"], ["2", "4"])
+        self.assertEqual(checked["progress"]["remaining"], ["2", "0"])
+        self.assertNotIn("starts", checked["progress"])
+        self.assertNotIn("private", json.dumps(checked))
+        old.update(known=2, links=2**53 + 1, early={"starts": True, "sites": -1})
+        checked = await self.post(pid + "/verify", json=report)
+        self.assertTrue(checked["matches"])
+        self.assertNotIn("successful", checked["progress"])
+        self.assertNotIn("starts", checked["progress"])
+        self.assertNotIn("sites", checked["progress"])
+        self.assertEqual(checked["progress"]["links"], ["9007199254740993", "3"])
+        old.update(profile="another analysis")
+        checked = await self.post(pid + "/verify", json=report)
+        self.assertTrue(checked["matches"])
+        self.assertFalse(checked["profile_matches"])
+        self.assertNotIn("progress", checked)
 
     async def test_walk_a_verified_direct_call_into_an_export_before_engine_navigation(self):
         from test_deep_engine_unwind import CAPSTONE

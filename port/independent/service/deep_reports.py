@@ -6,7 +6,7 @@ import hashlib
 import json
 import re
 
-from . import deep_compare, deep_graph, deep_views
+from . import deep_catalog, deep_compare, deep_graph, deep_views
 from .deep_index import dump, hexadecimal, pack_cursor, unpack_cursor
 from .deep_inputs import MAX_MANIFEST, verify_slice
 from .deep_store import member, one, project
@@ -38,9 +38,11 @@ def report(db, pid):
     public = {k: summary[k] for k in ("profile", "status", "phase", "files", "bytes", "modules",
                                        "loaded", "indexed", "linked", "selection", *deep_views.FIELDS)}
     public["gaps"] = [{k: gap[k] for k in ("module", "rva", "size")} for gap in summary["gaps"]]
+    public["early"] = deep_catalog.early(db, pid)
     # Do not copy free-form module metadata, raw diagnostics or user titles.
     result = {"format": FORMAT, "summary": public, "images": [], "observations": [], "references": [],
-              "counts_scope": "Detected functions only. Byte counts use the union of attributed executable ranges.",
+              "counts_scope": "Engine totals count detected functions. Early starts can be fragments. "
+                              "Byte counts use the union of attributed executable ranges.",
               "reference_scope": "Selected function, up to 20 incoming and 20 outgoing static calls.",
               "omitted": ["file contents", "source and pseudocode", "names and paths", "notes", "conversation"]}
     for row in _images(db, pid):
@@ -96,6 +98,34 @@ def verify(db, pid, data):
             "matched": len(actual & expected), "modules": len(expected)}
 
 
+def _progress(recorded, local, early):
+    """Compare selected counters at a single read snapshot. Report values are claims."""
+    def count(value):
+        return type(value) is int and 0 <= value <= 2**63 - 1
+
+    result = {}
+    def include(previous, current, fields):
+        for key in fields:
+            if count(previous.get(key)) and count(current.get(key)):
+                result[key] = [str(previous[key]), str(current[key])]
+
+    outcomes = ("successful", "partial", "errors", "skipped", "remaining")
+    for source in (recorded, local):
+        if (not all(count(source.get(key)) for key in ("known", *outcomes))
+                or source["known"] != sum(source[key] for key in outcomes)):
+            break
+    else:
+        include(recorded, local, ("known", *outcomes))
+    include(recorded, local, ("links", "unresolved"))
+    coverage = ("covered", "unknown", "executable")
+    if all(all(count(d.get(k)) for k in coverage) and d["covered"] + d["unknown"] == d["executable"]
+           for d in (recorded, local)):
+        include(recorded, local, coverage)
+    if isinstance(recorded.get("early"), dict):
+        include(recorded["early"], early, ("starts", "frames", "direct", "sites", "limited"))
+    return result
+
+
 def verify_local(store, pid, data, stopped):
     """Check each matching image against the actual staged bytes, with bounded reads.
 
@@ -108,6 +138,9 @@ def verify_local(store, pid, data, stopped):
         expected = set(map(tuple, data["images"]))
         records = [(row["sha256"], row["size"]) for row in _images(db, pid)
                    if tuple(_image_key(row)) in expected]
+        progress = None
+        if result["matches"] and result["profile_matches"]:
+            progress = _progress(data["summary"], deep_views.status(db, pid), deep_catalog.early(db, pid))
     missing, changed = [], []
     for digest, size in records:
         if stopped():
@@ -123,6 +156,8 @@ def verify_local(store, pid, data, stopped):
             changed.append(digest)
     result["matches"] = result["matches"] and not missing and not changed
     result["matched"] -= len(missing) + len(changed)
+    if result["matches"] and progress:
+        result["progress"] = progress
     return dict(result, unavailable=sorted(missing), changed=sorted(changed))
 
 

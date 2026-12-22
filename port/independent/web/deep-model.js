@@ -451,8 +451,6 @@ export function noteDraft(initial,save,onChange=()=>{}){
   }
 }
 
-// Pass the original JSON as a Blob. Never round addresses or counters by
-// parsing and serializing a report on its way to the local verifier.
 export function revisionChoices(data){
   if(!projectId(data?.id)||!data.ready||!Number.isSafeInteger(data.modules)||data.modules<1||
      !['paused','error','cancelled','partial','complete'].includes(data.status)||
@@ -476,6 +474,8 @@ export async function rebuildStored(api,project,memory,signal){
   return reply
 }
 
+// Pass the original JSON as a Blob. Never round addresses or counters by
+// parsing and serializing a report on its way to the local verifier.
 export async function verifyReport(api,id,file,signal){
   if(!Number.isSafeInteger(file?.size)||!file.size||file.size>16*1024*1024)throw fail('report')
   const result=await api(projectURL(id)+'/verify',{
@@ -490,6 +490,21 @@ export async function verifyReport(api,id,file,signal){
     throw fail('receipt')
   }
   return result
+}
+
+export function reportProgress(data){
+  if(data?.matches!==true||data.profile_matches!==true||!data.progress)return []
+  const rows=[]
+  for(const key of ['known','successful','partial','errors','skipped','remaining','links','unresolved',
+    'covered','unknown','executable','starts','frames','direct','sites','limited']){
+    const values=data.progress[key]
+    if(!Array.isArray(values)||values.length!==2||
+       !values.every(n=>typeof n==='string'&&/^(?:0|[1-9]\d{0,18})$/.test(n)))continue
+    const [recorded,local]=values.map(n=>BigInt(n))
+    if(recorded>9223372036854775807n||local>9223372036854775807n)continue
+    rows.push({key,recorded,local,changed:recorded!==local})
+  }
+  return rows
 }
 
 // Page buttons and arrow shortcuts must produce the same cursor history.

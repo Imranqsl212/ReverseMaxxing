@@ -434,6 +434,21 @@ test('Verification distinguishes unreadable copies and changed digests, withhold
   assert.equal(mixed.profile_matches,false)
 })
 
+test('Report progress compares exact counts only for the same images and analysis profile',async()=>{
+  const {reportProgress}=await import('../port/independent/web/deep-model.js')
+  const data={matches:true,profile_matches:true,progress:{
+    links:['9007199254740993','9007199254740992'],starts:['0','0'],successful:['2','4'],
+    notes:['10','11'],sites:['-1','10'],errors:[1,2],known:['1'],partial:['01','2'],
+    remaining:['1','1','2'],limited:['2','99999999999999999999999999']}}
+  for(const edit of [{matches:false},{profile_matches:false},{progress:undefined}])
+    assert.deepEqual(reportProgress({...data,...edit}),[])
+  const rows=reportProgress(data)
+  assert.deepEqual(rows.map(x=>x.key).sort(),['links','starts','successful'])
+  assert.deepEqual(rows.find(x=>x.key==='links'),{
+    key:'links',recorded:9007199254740993n,local:9007199254740992n,changed:true})
+  assert.equal(rows.find(x=>x.key==='starts').changed,false)
+})
+
 test('Restored text stays in a manual draft through edits and saves as a new revision only on request',async t=>{
   t.mock.timers.enable({apis:['setTimeout']})
   const current={text:'Now',group:'Color',revision:10}

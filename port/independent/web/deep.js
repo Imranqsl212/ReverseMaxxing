@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import {prepareFiles,removeAddition,importDeep,queryURL,projectURL,post,firstView,openingView,autoStarts,startQueryError,readStarts,timeline,verifyReport,
   selections,targetOf,sameTarget,focusIndex,adjacentPage,catalogNavigation,recentViews,canonicalRva,catalogURL,catalogCoverage,previewDetails,
-  workspaceMove,indexEntry,indexEntryAt,indexCommand,revisionChoices,rebuildStored,
+  workspaceMove,indexEntry,indexEntryAt,indexCommand,revisionChoices,rebuildStored,reportProgress,
   loaderImport,routeNodes,validRangePage,symbolNames,comparisonProjects,comparisonPage,bindingEvidence,roleEvidence} from './deep-model.js'
 import {createInspector} from './deep-inspector.js'
 import {createQuestions,callLookup} from './deep-questions.js'
@@ -497,6 +497,42 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         button(t('Next','Далее'),()=>go(end),{disabled:end===items.length})))
   }
 
+  function ReportProgress({data}){
+    const rows=reportProgress(data)
+    if(!rows.length)return null
+    const titles={
+      known:t('Known functions','Найдено функций'),successful:t('Full bodies','Полные тела'),
+      partial:t('Partial bodies','Частичные тела'),errors:t('Errors','Ошибки'),
+      skipped:t('Skipped','Пропущено'),remaining:t('Remaining','В очереди'),
+      links:t('Resolved links','Связи с целью'),unresolved:t('Unresolved links','Связи без цели'),
+      covered:t('Assigned bytes','Байты в функциях'),unknown:t('Unassigned bytes','Байты вне функций'),
+      executable:t('Executable bytes','Байты кода'),
+      starts:t('Possible starts','Начала диапазонов'),frames:t('Ranges visited','Проверено диапазонов'),
+      direct:t('Direct calls','Прямые вызовы'),sites:t('Import call sites','Вызовы импорта'),
+      limited:t('Limited ranges','Неполные диапазоны')
+    }
+    const changes=rows.filter(row=>row.changed).length
+    const format=value=>value.toLocaleString(t('en-GB','ru-RU'))
+    function table(title,keys){
+      const values=rows.filter(row=>keys.includes(row.key))
+      if(!values.length)return null
+      return h('table',null,
+        h('caption',null,title),
+        h('thead',null,h('tr',null,
+          h('th',{scope:'col'},t('Metric','Показатель')),h('th',{scope:'col'},t('Report','Отчёт')),
+          h('th',{scope:'col'},t('Local','Проект')))),
+        h('tbody',null,...values.map(row=>h('tr',{key:row.key,'data-metric':row.key,'data-changed':row.changed},
+          h('th',{scope:'row'},titles[row.key]),h('td',null,format(row.recorded)),h('td',null,format(row.local))))))
+    }
+    return h('details',tag('report-progress',{className:'dpa-report-progress',open:!!changes}),
+      h('summary',null,t('Differences in counts','Различия в показателях'),' · ',number(changes),' / ',number(rows.length)),
+      h('p',{className:'dpa-dim'},t('Local counts are from the start of this check. The file digests do not certify the figures in the report or the conclusions.',
+        'Показатели проекта взяты на момент начала проверки. Контрольные суммы файлов не подтверждают числа и выводы из отчёта.')),
+      table(t('Engine','Движок'),['known','successful','partial','errors','skipped','remaining','links','unresolved']),
+      table(t('Executable ranges','Исполняемые диапазоны'),['covered','unknown','executable']),
+      table(t('Loader catalog','Каталог загрузчика'),['starts','frames','direct','sites','limited']))
+  }
+
   function Verification({id}){
     const input=useRef(),request=useRef()
     const [state,publish]=useState({})
@@ -536,6 +572,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
           data.matches?t('Modules match','Модули совпадают'):t('Module sets differ','Наборы модулей различаются')),
         h('p',null,t('Matching modules','Совпавшие модули'),' · ',number(data.matched),' / ',number(data.modules)),
         !data.profile_matches&&h('p',{className:'dpa-warn'},t('Analysis profile differs.','Профиль анализа отличается.')),
+        h(ReportProgress,{data}),
         ...[['unavailable',t('Unreadable module copies','Не удалось прочитать копии модулей')],
           ['changed',t('Digest no longer matches','Контрольная сумма изменилась')],
           ['missing',t('Missing modules','Отсутствующие модули')],
