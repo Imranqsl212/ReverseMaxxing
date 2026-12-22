@@ -180,6 +180,7 @@ port/independent/service/deep_preview.py
 port/independent/service/deep_quality.py
 port/independent/service/deep_questions.py
 port/independent/service/deep_ranges.py
+port/independent/service/deep_report_roles.py
 port/independent/service/deep_reports.py
 port/independent/service/deep_runner.py
 port/independent/service/deep_store.py
@@ -347,6 +348,7 @@ tests/test_deep_preview.py
 tests/test_deep_questions.py
 tests/test_deep_range_imports.py
 tests/test_deep_ranges.py
+tests/test_deep_report_roles.py
 tests/test_deep_store.py
 tests/test_deep_switches.py
 tests/test_desktop.py

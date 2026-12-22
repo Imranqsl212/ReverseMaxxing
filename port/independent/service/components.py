@@ -60,7 +60,7 @@ REQUIRED = {
             "deep_facts", "deep_facts_flow", "deep_facts_layout", "deep_facts_observations",
             "deep_facts_pcode", "deep_facts_results", "deep_facts_trace",
             "deep_fragments", "deep_graph", "deep_groups", "deep_index", "deep_inputs", "deep_preview",
-            "deep_quality", "deep_reports",
+            "deep_quality", "deep_report_roles", "deep_reports",
             "deep_questions", "deep_ranges", "deep_runner", "deep_store", "deep_switches", "deep_views",
             "storage", "editor_runs", "workspace", "debug_session", "lesson_worker", "debug_compat",
             "__init__", "assembly", "config", "core15", "listing", "message_review", "models",

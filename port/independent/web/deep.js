@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import {prepareFiles,importDeep,queryURL,projectURL,post,firstView,timeline,move,verifyReport,
   selections,targetOf,sameTarget,focusIndex,adjacentPage,catalogNavigation,recentViews,canonicalRva,catalogURL,catalogCoverage,previewDetails,
-  loaderImport,routeNodes,validRangePage,symbolNames,bindingEvidence} from './deep-model.js'
+  loaderImport,routeNodes,validRangePage,symbolNames,bindingEvidence,roleEvidence} from './deep-model.js'
 import {createInspector} from './deep-inspector.js'
 import {createQuestions,callLookup} from './deep-questions.js'
 import {createClasses,supportsClasses} from './deep-classes.js'
@@ -155,7 +155,9 @@ export function russianDiagnostic(value){
 
 // Older match summaries have text only. Translate exact service messages
 // and leave any new diagnostic or symbol intact.
+const bindingRole='Both builds link the import thunk to the declared export. The selected roles agree.'
 const comparisonMessages={
+  [bindingRole]:'В обеих сборках импортный переходник связан с объявленным экспортом. У выбранных функций совпадает роль.',
   'No unique candidate. A function may have moved, split or been inlined.':
     'Однозначного соответствия нет. Функция могла переместиться, разделиться или встроиться в другую.',
   'The same module content, analysis profile and offset are present in both builds.':
@@ -1242,6 +1244,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
     'branch-results':['Immediate branch outcomes','Локальные результаты ветвления']
   }
   const evidenceRU={
+    'binding-role':comparisonMessages[bindingRole],
     symbol:'Сохранившийся символ совпадает.',
     'parameter-roles':'Один из аргументов используется сходным образом.',
     'field-pattern':'Совпадают смещение, ширина, шаг и направление доступа.',
@@ -1276,8 +1279,11 @@ export function createDeep(React,{api,download,notify,uiText:t}){
       h('span',{className:'dpa-warn'},t('The match changed. Refresh the list before inspecting this pair.',
         'Соответствие изменилось. Обновите список перед проверкой этой пары.')),
       button(t('Refresh','Обновить'),refresh))
-    let links
-    try{links=bindingEvidence(data,{path,other,before,after})}
+    let links,roles
+    try{
+      links=bindingEvidence(data,{path,other,before,after})
+      roles=roleEvidence(data,{path,other,before,after,support})
+    }
     catch{
       return h('div',tag('dependency-error',{role:'alert',className:'dpa-actions'}),
         h('span',{className:'dpa-warn'},t('The reported call path does not match this pair. Its links are hidden.',
@@ -1285,6 +1291,33 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         button(t('Retry','Повторить проверку'),retry))
     }
     const current=t('Current build','Текущая сборка'),peer=t('Other build','Вторая сборка')
+    function matchedRoles(){
+      const titles={thunk:t('Import thunk','Переходник импорта'),export:t('Export','Экспорт')}
+      const modules=new Set(roles.bindings.flatMap(pair=>[pair.thunk.module,pair.export.module]))
+      let count=12
+      while(count<64&&new Set([...modules].map(mid=>mid.slice(0,count))).size<modules.size)count+=4
+      function address(pair,role,side){
+        const {project}=pair,point=pair[role],text='ID '+point.module.slice(0,count)+' · RVA '+point.rva
+        const caption=titles[role]+(roles.role===role?' · '+t('Selected','Выбрано'):'')
+        return button(h(Fragment,null,h('small',null,caption),h('span',null,text)),
+          ()=>project===path.slice(6)?visit(point):openOther(project,point),
+          tag('role-'+role,{className:'dpa-ref','data-project':project,'data-module':point.module,
+            'data-rva':point.rva,title:point.module+' · RVA '+point.rva,
+            'aria-label':[side,caption,text].join(' · ')}))
+      }
+      return h('details',tag('role-match',{'data-role':roles.role}),
+        h('summary',null,t('Matched role','Сопоставленная роль'),' · ',titles[roles.role],' · ',before.name),
+        h('p',null,t('Static import links distinguish the two functions. Runtime behavior remains unknown.',
+          'Статические связи импорта позволяют различить две функции. Поведение при выполнении неизвестно.')),
+        ...roles.bindings.map(pair=>{
+          const side=pair.project===other?peer:pair.project===support?t('Additional build','Дополнительная сборка'):current
+          return h('div',{key:pair.project,className:'dpa-edge','data-edge':pair.edge},
+            h('small',null,side,' · ',t('Link','Связь'),' #',number(pair.edge)),
+            h('ol',{className:'dpa-chain'},
+              h('li',null,address(pair,'thunk',side)),
+              h('li',null,h('span',{'aria-hidden':true},'→'),address(pair,'export',side))))
+        }))
+    }
     function destination(change,left){
       const target=targetOf(left?change.before:change.after)
       const side=left?current:peer
@@ -1369,6 +1402,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         'Сверяются записанные операции. Результаты парных запусков не предоставлены.')),
       !!data.evidence?.length&&h('p',null,reasons(data.evidence,data.evidence_keys)),
       !!data.conflicts?.length&&h('p',{className:'dpa-warn'},reasons(data.conflicts)),
+      roles&&matchedRoles(),
       links&&providers(),
       data.differences?.length?data.differences.map(item=>h('section',{key:item.kind,'data-difference':item.kind},
         h('h4',null,difference(item.kind)),h('div',null,cell('before',item),cell('after',item)))):
@@ -1410,8 +1444,15 @@ export function createDeep(React,{api,download,notify,uiText:t}){
         h('div',{className:'dpa-head'},h('h3',null,t('Function matches','Соответствия функций')),
           button(t('Refresh','Обновить'),retry)),
         !data.items.length&&h('p',null,t('No matches in the available indexes.','В доступных индексах совпадений нет.')),
-        ...data.items.map(({before,after,status:state,evidence,evidence_keys,conflicts,alternatives,truncated,limits,limit_keys},i)=>
-          h('article',{key:before?before.module+before.rva:i,className:'dpa-match','data-match-status':state},
+        ...data.items.map((item,i)=>{
+          const {before,after,status:state,evidence,evidence_keys,conflicts,alternatives,truncated,limits,limit_keys}=item
+          try{roleEvidence(item,{path,other,before,after})}
+          catch{
+            return h('article',{key:i,className:'dpa-match dpa-warn',role:'alert'},
+              t('Could not verify the import and export roles. Refresh the matches.',
+                'Не удалось сверить роли импорта и экспорта. Обновите список соответствий.'))
+          }
+          return h('article',{key:before?before.module+before.rva:i,className:'dpa-match','data-match-status':state},
             !sameTarget(match,before)&&status(state),
             h('div',null,before&&h(Reference,{row:before,visit,action:'before'}),
               after?h(Reference,{row:after,visit:row=>openOther(other,row),action:'after'}):
@@ -1432,7 +1473,8 @@ export function createDeep(React,{api,download,notify,uiText:t}){
               tag('match-detail',{className:'dpa-link','aria-expanded':sameTarget(match,before),
                 'aria-label':[sameTarget(match,before)?t('Hide evidence','Скрыть основания'):
                   t('Inspect evidence','Сверить основания'),before.name,before.module_name,before.rva].join(' · ')})),
-            before&&sameTarget(match,before)&&h(MatchDetail,{path,before,after,other,support,visit,openOther,revision,refresh:retry}))),
+            before&&sameTarget(match,before)&&h(MatchDetail,{path,before,after,other,support,visit,openOther,revision,refresh:retry}))
+        }),
         h(Pager,{prefix:'compare-',page:data,start:page,trail:page.trail,go:comparisonPage=>go({comparisonPage,match:null})})))
   }
 

@@ -616,3 +616,46 @@ export function bindingEvidence(data,{path,other,before,after}){
   if(sources.size>nodes||ids.size>examined)throw fail('receipt')
   return links
 }
+
+// A linker can give an import thunk and a provider the same symbol and
+// even the same RVA. A candidate must match the role on the selected side.
+// The service verifies the underlying edge, declaration and install name.
+export function roleEvidence(data,{path,other,before,after,support}){
+  const paired=Object.hasOwn(data||{},'role_match'),extra=Object.hasOwn(data||{},'support_role_match')
+  const claims=Array.isArray(data?.evidence_keys)?data.evidence_keys.filter(key=>key==='binding-role').length:0
+  if(!paired&&!extra&&!claims)return null
+  const valid=row=>!!targetOf(row)&&canonicalRva(row.rva)===row.rva
+  const selected=(entry,row)=>valid(entry)&&sameTarget(entry,row)&&entry.name===row.name&&
+    entry.address===row.address&&rva(entry.address)&&canonicalRva(entry.address)===entry.address&&!entry.address.startsWith('-')
+  if(typeof path!=='string'||!/^\/deep\/[0-9a-f]{32}$/.test(path)||!projectId(other)||path===projectURL(other)||
+      !selected(data.before,before)||!selected(data.after,after)||typeof before.name!=='string'||
+      !before.name||before.name!==after.name||before.module===after.module||
+      !Array.isArray(data.alternatives)||data.alternatives.length||data.truncated!==false||
+      (extra&&(!projectId(support)||path===projectURL(support)||other===support||!data.support)))throw fail('identity')
+  if(claims!==Number(paired)||(paired&&(!Array.isArray(data.evidence)||data.evidence.length!==data.evidence_keys.length))){
+    throw fail('receipt')
+  }
+  const role=(paired?data.role_match:data.support_role_match)?.role
+  if(!['thunk','export'].includes(role))throw fail('receipt')
+  const bindings=[]
+  function binding(item,project){
+    if(!Number.isSafeInteger(item?.edge)||item.edge<1||!valid(item.thunk)||!valid(item.export)||
+        item.thunk.module===item.export.module)throw fail('receipt')
+    return {project,edge:item.edge,thunk:targetOf(item.thunk),export:targetOf(item.export)}
+  }
+  function check(match,project,expected){
+    if(match?.role!==role)throw fail('receipt')
+    const left=binding(match.before,path.slice(6)),right=binding(match.after,project)
+    if(!sameTarget(left[role],before)||right[role].module===before.module||
+        (expected&&!sameTarget(right[role],expected)))throw fail('identity')
+    const first=bindings[0]
+    if(!first)bindings.push(left)
+    else if(first.edge!==left.edge||!sameTarget(first.thunk,left.thunk)||!sameTarget(first.export,left.export)){
+      throw fail('identity')
+    }
+    bindings.push(right)
+  }
+  if(paired)check(data.role_match,other,after)
+  if(extra)check(data.support_role_match,support)
+  return {role,bindings}
+}

@@ -1315,3 +1315,75 @@ test('Russian provider diagnostics keep evidence separate from execution',async(
     /Последствия при выполнении неизвестны/)
   assert.equal(comparisonText('Future provider diagnostic.'),'Future provider diagnostic.')
 })
+
+function rolePair(role='export'){
+  const arm=(edge,thunk,provider)=>({edge,thunk:{module:thunk,rva:'0x40'},export:{module:provider,rva:'0x40'}})
+  const one=arm(15,moduleA,moduleB),two=arm(16,'3'.repeat(64),'4'.repeat(64)),three=arm(17,'5'.repeat(64),'6'.repeat(64))
+  const ref=source=>({...source[role],name:'thumbnail_width',address:'0x100040'})
+  const before=ref(one),after=ref(two)
+  const row={before,after,alternatives:[],truncated:false,status:'review',evidence_keys:['binding-role'],
+    evidence:['Both builds link the import thunk to the declared export. The selected roles agree.'],
+    role_match:{role,before:one,after:two},support_role_match:{role,before:structuredClone(one),after:three},
+    support:{status:'unknown'}}
+  const query={path:projectURL(id),other:'b'.repeat(32),support:'c'.repeat(32),before:{...before},after:{...after}}
+  return {row,query}
+}
+
+test('A same-name import thunk and export keep their roles and projects at coincident RVAs',async()=>{
+  const {roleEvidence}=await import('../port/independent/web/deep-model.js')
+  for(const role of ['thunk','export']){
+    const {row,query}=rolePair(role)
+    const proof=roleEvidence(row,query)
+    assert.equal(proof.role,role)
+    assert.deepEqual(proof.bindings.map(side=>side.project),[id,query.other,query.support])
+    assert.deepEqual(proof.bindings.map(side=>side.edge),[15,16,17])
+    assert.deepEqual(proof.bindings.map(side=>side[role]),[row.role_match.before[role],row.role_match.after[role],
+      row.support_role_match.after[role]])
+    delete row.role_match
+    row.evidence_keys=[]
+    row.evidence=[]
+    assert.deepEqual(roleEvidence(row,query).bindings.map(side=>side.project),[id,query.support])
+    delete row.support_role_match
+    assert.equal(roleEvidence(row,query),null)
+  }
+})
+test('Ambiguous or stale import and export role claims never provide project links',async()=>{
+  const {roleEvidence}=await import('../port/independent/web/deep-model.js')
+  for(const edit of [
+    ({row})=>{delete row.role_match},
+    ({row})=>{row.evidence_keys=[]},
+    ({row})=>{row.role_match.role='callee'},
+    ({row})=>{row.role_match.role='thunk'},
+    ({row})=>{row.role_match.before.thunk.module=moduleB},
+    ({row})=>{row.role_match.after.export.rva='0x3f'},
+    ({row})=>{row.role_match.after.export.module=moduleA},
+    ({row})=>{row.role_match.after.thunk.rva='0x040'},
+    ({row})=>{row.role_match.before.edge=0},
+    ({row})=>{row.role_match.after.edge=Number.MAX_SAFE_INTEGER+1},
+    ({row})=>{row.alternatives=[row.before]},
+    ({row})=>{row.truncated=true},
+    ({row})=>{row.support_role_match.before.edge=44},
+    ({row})=>{row.support_role_match.role='thunk'},
+    ({row})=>{row.support_role_match.after.export.rva=null},
+    ({row})=>{row.support_role_match.after.thunk.module='bad'},
+    ({row})=>{row.support_role_match.after=null},
+    ({row})=>{delete row.support},
+    ({row})=>{row.after.name='some_other_name'},
+    ({query})=>{query.before.module=moduleB.slice(1)},
+    ({query})=>{query.after.address='0x100041'},
+    ({query})=>{query.support=id},
+    ({query})=>{query.support=query.other},
+    ({query})=>{query.support=''},
+    ({query})=>{query.other=id},
+    ({query})=>{query.path='/other'}
+  ]){
+    const fixture=rolePair()
+    edit(fixture)
+    assert.throws(()=>roleEvidence(fixture.row,fixture.query),error=>['identity','receipt'].includes(error.deepProblem),String(edit))
+  }
+})
+test('Import role diagnostics describe a static relationship only',async()=>{
+  const {comparisonText}=await import('../port/independent/web/deep.js')
+  assert.equal(comparisonText(rolePair().row.evidence[0]),
+    'В обеих сборках импортный переходник связан с объявленным экспортом. У выбранных функций совпадает роль.')
+})

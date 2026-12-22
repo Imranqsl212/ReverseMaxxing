@@ -137,9 +137,9 @@ def verify_local(store, pid, data, stopped):
 def _alternatives(db, pid, fn, other):
     """Search for a counterpart without assuming equal addresses across revisions."""
     if db.execute("SELECT 1 FROM members WHERE pid=? AND mid=?", (other, fn["mid"])).fetchone():
-        return [deep_views.reference(db, other, fn["mid"], fn["rva"])]
+        return [deep_views.reference(db, other, fn["mid"], fn["rva"])], None
     if not fn["name"] or re.fullmatch(r"(?:FUN|thunk_FUN|SUB|LAB)_[0-9a-f]+", fn["name"], re.I):
-        return []
+        return [], None
     module = member(db, pid, fn["mid"])
     rows = db.execute("""SELECT f.mid AS module,f.rva,f.address,f.name,s.name AS module_name
              FROM members s JOIN modules m USING(mid) JOIN functions f USING(mid)
@@ -147,7 +147,13 @@ def _alternatives(db, pid, fn, other):
              ORDER BY (s.name=?) DESC,s.rank,f.fid LIMIT 17""",
                       (other, module["format"], module["architecture"], fn["name"],
                        fn["namespace"], module["name"])).fetchall()
-    return [dict(row) for row in rows]
+    options = [dict(row) for row in rows]
+    if len(options) == 2:
+        from .deep_report_roles import resolve
+        preference = resolve(db, pid, other, fn, module, options)
+        if preference:
+            return [preference[0]], preference[1]
+    return options, None
 
 
 def _surroundings(db, pid, ref):
@@ -181,7 +187,7 @@ def _targets(db, pid, ref):
 
 def _match(db, pid, other, fn, support=None, details=False):
     before = deep_views.reference(db, pid, fn["mid"], fn["rva"])
-    options = _alternatives(db, pid, fn, other)
+    options, roles = _alternatives(db, pid, fn, other)
     after = options[0] if len(options) == 1 else None
     row = {"before": before, "after": after, "alternatives": options[:16] if not after else [],
            "truncated": len(options) > 16, "status": "unknown", "conflicts": [], "evidence": [],
@@ -189,6 +195,10 @@ def _match(db, pid, other, fn, support=None, details=False):
     if not after:
         row["conflicts"] = ["No unique candidate. A function may have moved, split or been inlined."]
         return row
+    if roles:
+        row["role_match"] = roles
+        row["evidence_keys"] = ["binding-role"]
+        row["evidence"].append("Both builds link the import thunk to the declared export. The selected roles agree.")
     if before["module"] == after["module"]:
         left, right = (_targets(db, arm, before) for arm in (pid, other))
         row["evidence"] = ["The same module content, analysis profile and offset are present in both builds."]
@@ -200,8 +210,9 @@ def _match(db, pid, other, fn, support=None, details=False):
             row.update(status="stable", limits=[deep_compare.DIRECT_SCOPE])
         return deep_compare.with_dependencies(db, pid, other, row) if details else row
     if not details:
-        row.update(status="review", evidence=["One candidate shares the symbol, namespace and architecture."],
-                   limits=["Open the pair for the body and data-flow comparison."])
+        if not roles:
+            row["evidence"].append("One candidate shares the symbol, namespace and architecture.")
+        row.update(status="review", limits=["Open the pair for the body and data-flow comparison."])
         return row
     left, right = _observed(db, pid, before), _observed(db, other, after)
     if not left or not right:
@@ -209,9 +220,14 @@ def _match(db, pid, other, fn, support=None, details=False):
         return row
     extra = None
     if support:
-        candidates = _alternatives(db, pid, fn, support)
+        candidates, extra_roles = _alternatives(db, pid, fn, support)
         extra = _observed(db, support, candidates[0]) if len(candidates) == 1 else None
-    row.update(deep_compare.compare(left, right, support=extra))
+        if extra and extra_roles:
+            row["support_role_match"] = extra_roles
+    compared = deep_compare.compare(left, right, support=extra)
+    compared["evidence"].extend(row["evidence"])
+    compared["evidence_keys"].extend(row.get("evidence_keys", ()))
+    row.update(compared)
     if support and not extra:
         row["limits"].append("No unique indexed supporting body.")
     return row
