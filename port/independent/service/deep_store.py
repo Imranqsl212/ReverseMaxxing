@@ -154,7 +154,11 @@ class DeepStore:
                 return
             digest = None if len(slices) == 1 and slices[0].size == size else intake.copy_range(stream, 0, size)
             for part in slices:
-                sha = intake.store_slice(stream, part, self.blobs)
+                # Size is only a cheap hint. Matching bytes save a disk write,
+                # while module identity and note reuse still include the profile.
+                check = (part.size <= intake.COPY_BLOCK or
+                         db.execute("SELECT 1 FROM modules WHERE size=? LIMIT 1", (part.size,)).fetchone() is not None)
+                sha = intake.store_slice(stream, part, self.blobs, check_existing=check)
                 mid = identity(profile, sha, part.architecture, part.format)
                 changed = db.execute("""INSERT OR IGNORE INTO modules(mid,sha256,size,format,architecture,profile)
                                    VALUES(?,?,?,?,?,?)""",

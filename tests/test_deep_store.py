@@ -87,6 +87,40 @@ class StoreCase(unittest.TestCase):
         self.assertEqual(len(list(self.store.blobs.iterdir())), 2)
         self.assertEqual(list(self.store.pending.iterdir()), [])
 
+    def test_duplicate_after_restart_reads_both_images_without_rewriting_a_payload(self):
+        data = image(b"canvas" * 1400)
+        self.upload((("old/studio", data),))
+        stored, = self.store.blobs.iterdir()
+        info = stored.stat()
+        self.store = ds.DeepStore(self.home, "sample-2")
+        with patch.object(ds.intake.tempfile, "mkstemp", side_effect=AssertionError("rewrote the duplicate")):
+            pid = self.upload((("new/name", data),))
+        self.assertEqual((stored.stat().st_ino, stored.stat().st_mtime_ns), (info.st_ino, info.st_mtime_ns))
+        self.assertEqual(stored.read_bytes(), data)
+        self.assertEqual(list(self.store.pending.iterdir()), [])
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM modules").fetchone()[0], 2)
+            self.assertEqual(db.execute("SELECT reused FROM members WHERE pid=?", (pid,)).fetchone()[0], 0)
+        changed = data[:-1] + b"!"
+        self.upload((("new/name", changed),))
+        self.assertEqual({x.read_bytes() for x in self.store.blobs.iterdir()}, {data, changed})
+
+    def test_duplicate_verification_leaves_the_last_block_retryable(self):
+        data = image(b"x" * 5000)
+        self.upload((("first", data),))
+        stored, = self.store.blobs.iterdir()
+        pid = self.store.create("Again", [dict(path="second", size=len(data))])["id"]
+        self.store.chunk(pid, 0, 0, data[:4096])
+        stored.write_bytes(data[:-1] + b"!")
+        with self.assertRaises(ValueError):
+            self.store.chunk(pid, 0, 4096, data[4096:])
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT received FROM files WHERE pid=?", (pid,)).fetchone()[0], 4096)
+            self.assertEqual(db.execute("SELECT count(*) FROM members WHERE pid=?", (pid,)).fetchone()[0], 0)
+        self.assertEqual(stored.read_bytes(), data[:-1] + b"!")
+        stored.write_bytes(data)
+        self.assertTrue(self.store.chunk(pid, 0, 4096, data[4096:])["done"])
+
     def test_never_start_on_unconfirmed_offset_or_wrong_profile(self):
         data = image(bytes(4200))
         pid = self.store.create("P", [dict(path="f", size=len(data))])["id"]

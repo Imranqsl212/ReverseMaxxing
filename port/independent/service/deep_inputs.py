@@ -13,6 +13,7 @@ import tempfile
 from typing import BinaryIO
 
 CHUNK = 4 * 1024 * 1024
+COPY_BLOCK = 1024 * 1024
 PROBE = 4096
 MAX_FILES = 100_000
 MAX_MANIFEST = 16 * 1024 * 1024
@@ -199,7 +200,7 @@ def copy_range(stream: BinaryIO, offset: int, size: int, output=None, cancelled=
     while remaining:
         if cancelled and cancelled():
             raise InterruptedError("Stopped while reading a module.")
-        block = stream.read(min(1024 * 1024, remaining))
+        block = stream.read(min(COPY_BLOCK, remaining))
         if not block:
             raise ValueError("The selected file was truncated during transfer.")
         digest.update(block)
@@ -237,25 +238,50 @@ def verify_slice(path: Path, size, digest, stopped, *, expected=None):
         return file_identity(info)
 
 
-def store_slice(stream: BinaryIO, segment: Slice, folder: Path, cancelled=None) -> str:
+def store_slice(stream: BinaryIO, segment: Slice, folder: Path, cancelled=None, *, check_existing=False) -> str:
     """Publish a verified, immutable slice only after a complete flush."""
+    block = candidate = None
+    if check_existing:
+        # A short slice already fits in the streaming buffer. On a size
+        # collision, write exactly those bytes instead of reading twice.
+        if segment.size <= COPY_BLOCK:
+            if cancelled and cancelled():
+                raise InterruptedError("Stopped while reading a module.")
+            stream.seek(segment.offset)
+            block = stream.read(segment.size)
+            if len(block) != segment.size:
+                raise ValueError("The selected file was truncated during transfer.")
+            candidate = hashlib.sha256(block).hexdigest()
+        else:
+            candidate = copy_range(stream, segment.offset, segment.size, cancelled=cancelled)
+        target = folder / candidate
+        try:
+            target.lstat()
+        except FileNotFoundError:
+            pass
+        else:
+            verify_slice(target, segment.size, candidate, cancelled)
+            return candidate
     fd, tmp = tempfile.mkstemp(dir=folder, prefix=".publishing-")
     try:
         with os.fdopen(fd, "wb") as out:
-            digest = copy_range(stream, segment.offset, segment.size, out, cancelled)
+            if block is not None:
+                digest = candidate
+                out.write(block)
+            else:
+                digest = copy_range(stream, segment.offset, segment.size, out, cancelled)
+                if candidate is not None and digest != candidate:
+                    raise ValueError("The selected image changed while copying.")
             out.flush()
             os.fsync(out.fileno())
         target = folder / digest
-        if not target.exists() and not target.is_symlink():
+        try:
+            os.link(tmp, target)
+        except FileExistsError:
             try:
-                os.link(tmp, target)
-                return digest
-            except FileExistsError:
-                pass
-        normal_file(target, segment.size)
-        with target.open("rb") as other:
-            if copy_range(other, 0, segment.size, cancelled=cancelled) != digest:
-                raise ValueError("A previously stored copy failed verification.")
+                verify_slice(target, segment.size, digest, cancelled)
+            except ValueError as exc:
+                raise ValueError("A previously stored copy failed verification.") from exc
         return digest
     finally:
         os.unlink(tmp)

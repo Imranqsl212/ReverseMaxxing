@@ -90,6 +90,56 @@ class Inputs(unittest.TestCase):
                 inputs.store_slice(BytesIO(b"skipabcdef000"), segment, root, lambda: True)
             self.assertEqual([x.name for x in root.iterdir()], [expected])
 
+    def test_verified_short_slice_handles_size_collisions_in_one_pass(self):
+        class Once(BytesIO):
+            def read(self, n):
+                self.bytes_read = getattr(self, "bytes_read", 0) + n
+                return super().read(n)
+
+        segment = inputs.Slice("ELF", "arm64", 4, 6)
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            for payload in (b"canvas", b"canvaS", b"canvas"):
+                stream = Once(b"skip" + payload + b"omit")
+                digest = inputs.store_slice(stream, segment, root, check_existing=True)
+                self.assertEqual(stream.bytes_read, 6)
+                self.assertEqual((root / digest).read_bytes(), payload)
+            self.assertEqual(len(list(root.iterdir())), 2)
+            with self.assertRaises(InterruptedError):
+                inputs.store_slice(Once(b"skipcanvas"), segment, root, lambda: True, check_existing=True)
+            with self.assertRaises(ValueError):
+                inputs.store_slice(Once(b"skipcanva"), segment, root, check_existing=True)
+            self.assertEqual(len(list(root.iterdir())), 2)
+
+    def test_large_duplicate_cancellation_or_changes_never_publish_a_partial_copy(self):
+        segment = inputs.Slice("ELF", "arm64", 0, inputs.COPY_BLOCK + 1)
+        data = bytes(segment.size)
+        class ChangesOnReread(BytesIO):
+            calls = 0
+
+            def seek(self, position):
+                self.calls += 1
+                if self.calls == 2:
+                    super().seek(segment.size - 1)
+                    self.write(b"!")
+                return super().seek(position)
+
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            def put(source, stop=None):
+                return inputs.store_slice(source, segment, root, stop, check_existing=True)
+            with self.assertRaisesRegex(ValueError, "changed while copying"):
+                put(ChangesOnReread(data))
+            self.assertEqual(list(root.iterdir()), [])
+            key = put(BytesIO(data))
+            self.assertEqual(key, hashlib.sha256(data).hexdigest())
+            checks = iter([False, False, True])
+            with self.assertRaises(InterruptedError):
+                put(BytesIO(data), lambda: next(checks))
+            self.assertEqual(put(BytesIO(data)), key)
+            self.assertEqual(list(root.iterdir()), [root / key])
+            self.assertEqual((root / key).read_bytes(), data)
+
     def test_transfer_beyond_classic_limit_has_bounded_reads(self):
         class Reader:
             def seek(self, pos):
