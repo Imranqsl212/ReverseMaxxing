@@ -608,8 +608,8 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
           else if(kind!=='labels')go({question:{draft:{kind}}})
         }}):
       lookup?h(ApiCalls,{lookup,path,go,visit,catalog,working,view,onSave,action}):h(Fragment,null,
-      !answer.data&&h('p',{className:'dpa-dim'},t('Search the local index and inspect the available evidence. A saved question stays in this project and runs again when reopened.',
-        'Поиск работает по локальному индексу. Сохранённый вопрос останется в этом проекте. При повторном открытии Studio проверит его заново.')),
+      !answer.data&&h('p',{className:'dpa-dim'},t('Questions stay in this project. Studio rechecks a function question when you open it. For a saved path, choose “Check these calls”.',
+        'Вопросы хранятся в этом проекте. При открытии вопроса о функции Studio повторяет проверку. Для сохранённого пути нажмите «Проверить вызовы».')),
       h(Form,{draft,setDraft,current:view.selected,execute:choose,input,saving:!!active.saving,anchors,action,
         browse:query=>go({question:{lookup:callLookup(query)}}),labels:()=>go({question:{labels:true}})}),
       answer.loading&&h('div',{className:'dpa-head'},busy(),

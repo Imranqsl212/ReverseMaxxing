@@ -247,6 +247,58 @@ test('Back uses the captured page and exact row but does not recheck a path or r
   }
 })
 
+test('Back restores the comparison set by exact site, without replaying suggestions or path answers',async()=>{
+  const first=picker({initial:'print page'})
+  first.submit()
+  const locations=[row(),row(1),row(2)]
+  first.requests[0].resolve(reply(first.requests[0].payload,locations))
+  await tick()
+  const order=[2,0,1]
+  for(const i of order)first.click('site',i)
+  first.click('near')
+  for(let i=1;i<=3;i++){
+    const req=first.requests[i]
+    req.resolve(names(req.payload))
+    await tick()
+  }
+  first.click('choose',1)
+  const state=first.one('context').props
+  const saved=state.capture().question.action
+  const returned={key:[project,module,digest,'0x100','0x102','0x200','PrintPage'].join(':'),
+    anchors:['Start','Finish']}
+  assert.equal(saved.sites?.length,3)
+  assert.equal(saved.sites[1],returned.key)
+  assert.ok(!JSON.stringify(saved).includes('WriteSection'))
+  first.dispose()
+  for(const changed of [false,true]){
+    const ui=picker({saved,returned})
+    ui.render()
+    const query=ui.requests[0]
+    query.resolve(reply(query.payload,changed?[row(),row(1),row(3)]:locations))
+    await tick()
+    assert.deepEqual(ui.one('context').props.context,returned)
+    assert.equal(ui.one('context').props.prepared,undefined)
+    assert.equal(ui.requests.length,1)
+    assert.equal(ui.all('missing-sites').length,Number(changed))
+    ui.click('compare')
+    const kept=changed?[0,1]:order
+    for(const [index,i] of kept.entries()){
+      const req=ui.requests[1+index]
+      assert.equal(req.payload.selection.site,row(i).site)
+      assert.deepEqual(req.payload.anchors,[])
+      req.resolve(names(req.payload))
+      await tick()
+    }
+    assert.equal(ui.all('choose').length,kept.length)
+    ui.click('choose',kept.indexOf(0))
+    assert.deepEqual(ui.one('context').props.context,returned)
+    ui.click('back')
+    assert.deepEqual(ui.all('site').map(x=>x['aria-pressed']),changed?[true,true,false]:[true,true,true])
+    assert.equal(ui.requests.length,1+kept.length)
+    ui.dispose()
+  }
+})
+
 test('History returns focus to the selected action without taking it back from a user who moved',async t=>{
   const saved={keys:['print'],cursor:'held',trail:[],scope}
   const returned={key:[project,module,digest,'0x100','0x102','0x200','PrintPage'].join(':'),anchors:['First','Second']}

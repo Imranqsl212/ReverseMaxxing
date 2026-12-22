@@ -164,6 +164,8 @@ The `stale` flag compares recorded dependency versions. Call checks include the 
 
 Saving the same question updates its receipt in that project. For a selected call, changing the order of the same additional names retains the saved ID. Export a report before refreshing a result if you need to compare its earlier public observations.
 
+**Returning from an instruction.** For a search by action, Back looks up the same page and keeps up to three selected sites in history. The selected site must still match the project, module, digest, function, instruction, thunk and name. If another selected site is no longer on the page, check the remaining selection. **Compare sites** reloads the nearby names on request. **Check these calls** tests the selected path again. Restoring the names never reuses a path answer.
+
 ## Export and verify
 
 **Export report** produces `rmx-deep-manifest-v1` JSON. It records the profile, summary, selected location, inventory digest over sorted image identities (SHA-256, architecture and format), up to 10,000 module observations, up to 20 incoming and 20 outgoing references for the selection and up to 20 saved receipts of each kind. Check the clipping and `more_*` flags. Whole sections can be omitted to meet the 16 MiB limit.

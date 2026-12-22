@@ -107,6 +107,13 @@ export function createActionPicker(React,{api,t,button,tag,number,status,Failure
           if(picks.some(entry=>!entry))throw failure()
           const offers=await compareOptions(api,path,picks,signal)
           if(signal.aborted)return
+          // A deliberate comparison refreshes suggestions only. Names from
+          // history belong to one exact site, never to its neighbours.
+          if(job.context){
+            const match=offers.find(entry=>entry.key===job.context.key)
+            if(!match)throw failure()
+            match.context=job.context
+          }
           finish({...base,offers,opened:offers.length===1?offers[0].key:null})
           return
         }
@@ -118,8 +125,12 @@ export function createActionPicker(React,{api,t,button,tag,number,status,Failure
         if(job.restore){
           const current=items.find(e=>e.key===job.restore.key)
           if(!current)throw failure()
+          const sites=saved.sites??[current.key]
+          if(!Array.isArray(sites)||sites.length>3||!sites.includes(current.key)||
+              new Set(sites).size!==sites.length)throw failure()
           result.offers=[{...current,context:job.restore}]
-          result.selected=[current.key]
+          result.selected=sites.filter(key=>items.some(entry=>entry.key===key))
+          result.missing=sites.length-result.selected.length
           result.opened=current.key
         }
         aim(result.opened||null)
@@ -151,7 +162,8 @@ export function createActionPicker(React,{api,t,button,tag,number,status,Failure
       finish({...state,opened:key})
     }
     function capture(){
-      return {question:{action:{keys:[...enabled],scope,cursor:page.data.start_cursor,trail:page.trail}}}
+      const sites=selected.length>1?{sites:[...selected]}:{}
+      return {question:{action:{keys:[...enabled],scope,cursor:page.data.start_cursor,trail:page.trail,...sites}}}
     }
     function move(e){
       if(!['ArrowUp','ArrowDown','Home','End'].includes(e.key)||e.ctrlKey||e.shiftKey||e.metaKey||e.altKey)return
@@ -255,8 +267,12 @@ export function createActionPicker(React,{api,t,button,tag,number,status,Failure
         h('div',{className:'dpa-head'},
           button(t('Back to sites','К местам вызова'),again,tag('action-back',{className:'dpa-link'})),
           h('strong',null,text(enabled.map(actionWord))),
-          checking&&offers.length>1&&button(t('Compare sites','Сравнить места'),()=>choose(null),
+          checking&&selected.length>1&&button(t('Compare sites','Сравнить места'),
+            ()=>offers.length===selected.length?choose(null):run({kind:'near',context:checking.context}),
             tag('action-compare',{className:'dpa-link'}))),
+        !!state.missing&&h('p',tag('action-missing-sites',{className:'dpa-warn',role:'status'}),
+          t('Some selected sites are no longer on this page. Review the remaining selection.',
+            'Часть выбранных мест больше не видна на этой странице. Сверьте оставшиеся места.')),
         h('small',{className:'dpa-dim'},t('Word hints help you choose. Only the next check tests the path.',
           'Подсказки по словам помогают выбрать имена. Путь проверяется на следующем шаге.')),
         !checking?h(Alternatives,{choices:offers,keys:enabled,choose}):
