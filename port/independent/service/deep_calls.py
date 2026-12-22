@@ -183,11 +183,21 @@ def page(db, pid, q="", module=None, cursor=None, limit=24):
     else:
         high = db.execute("SELECT coalesce(max(siteid),0) FROM api_sites").fetchone()[0]
         rid, after, start, total = 0, 0, 1, 0
+    # Hundreds of import stubs may represent tens of thousands of sites.
+    # Evaluate text once per stub, then visit matching ids in the existing
+    # covering index. A blank query still walks the append order directly.
     where = """
-        FROM api_sites a JOIN api_stubs b ON b.rid=a.rid AND b.thunk=a.thunk
-        WHERE a.rid=? AND a.siteid<=?"""
+        FROM api_stubs b CROSS JOIN api_sites a INDEXED BY api_symbol
+        WHERE b.rid=? AND a.rid=b.rid AND a.thunk=b.thunk AND a.siteid<=?
+        AND (instr(lower(b.symbol),?) OR instr(lower(b.library),?) OR instr(lower(b.version),?))"""
+    fetch = """SELECT x.*,s.proof,
+        (SELECT rva FROM catalog_starts WHERE cid=? AND seq=x.seq) AS source
+        FROM api_sites x JOIN api_stubs s ON s.rid=x.rid AND s.thunk=x.thunk """
     if query:
-        where += " AND (instr(lower(b.symbol),?) OR instr(lower(b.library),?) OR instr(lower(b.version),?))"
+        sql = (fetch + " WHERE x.siteid IN (SELECT a.siteid " + where
+               + " AND a.siteid>? ORDER BY a.siteid LIMIT ?) ORDER BY x.siteid")
+    else:
+        sql = fetch + " WHERE x.rid=? AND x.siteid<=? AND x.siteid>? ORDER BY x.siteid LIMIT ?"
     # Read at most a page of instruction text. Never transfer all sites to count matches.
     matches = []
     for row in modules:
@@ -197,9 +207,6 @@ def page(db, pid, q="", module=None, cursor=None, limit=24):
             total += db.execute("SELECT count(*)" + where, args).fetchone()[0] if query else row["sites"]
         if current < rid or len(matches) > limit:
             continue
-        sql = """SELECT a.*,b.proof,
-            (SELECT rva FROM catalog_starts WHERE cid=? AND seq=a.seq) AS source""" + where
-        sql += " AND a.siteid>? ORDER BY a.siteid LIMIT ?"
         for site in db.execute(sql, (row["cid"], *args, after if current == rid else 0, limit+1-len(matches))):
             matches.append((row,site))
     items, resolved = [], {}
