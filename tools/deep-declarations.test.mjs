@@ -229,6 +229,8 @@ test('Type links preserve declarations and restore the exact operation site in e
     control(types,'fields').onClick()
     const fields=ui.render(page('fields',[access]),ui.moves.at(-1)[0].declarations)
     assert.match(JSON.stringify(fields),/Image.width/)
+    assert.match(JSON.stringify(fields),/High P-code/)
+    assert.match(JSON.stringify(fields),/several instructions|несколько инструкций/i)
     const site=control(fields,'ref')
     assert.match(site['aria-label'],ru?/Показать инструкцию/:/Show instruction/)
     site.onClick()

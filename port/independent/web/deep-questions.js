@@ -378,6 +378,9 @@ export function createQuestions(React,{api,t,button,tag,number,label,status,Fail
         request.parameter!=null&&t('Input · ','Параметр · ')+(request.parameter+1)].filter(Boolean).join('  /  ')),
       h('h3',tag('claim',{'data-key':data.claim_key,title:data.claim}),prose(data.claim_key,data.claim)),
       h('p',{className:'dpa-dim',title:data.scope},prose(data.scope_key,data.scope)),
+      request.kind==='field'&&data.steps.length>0&&h('p',{className:'dpa-dim'},t(
+        'Access sizes come from High P-code. Several machine instructions may contribute to one access. The address links to one of them.',
+        'Размер обращения взят из High P-code. Одно обращение может объединять несколько инструкций. Ссылка ведёт к одной из них.')),
       !!data.limits.length&&h('div',{className:'dpa-question-limits'},
         h('strong',null,t('What remains uncertain','Что требует проверки')),
         h('ul',null,...data.limits.map((value,i)=>h('li',{key:i,title:value},prose(data.limit_keys?.[i],value))))),

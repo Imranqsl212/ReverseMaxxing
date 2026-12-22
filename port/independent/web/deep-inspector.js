@@ -658,8 +658,11 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
   function MemoryField({row,jump,ops,ask}){
     return h('article',{className:'dpa-fact'},
       h('strong',null,name(row.kind),' · ',name('parameter'),' ',number(row.parameter+1),' + ',number(row.offset)),
-      h('p',null,size(row.size),' · ',sign(row.signed),row.scale!=null&&
+      h('p',null,'High P-code · ',size(row.size),row.scale!=null&&
         t(' · stride ',' · шаг ')+size(row.scale)),
+      row.kind==='read'&&small(row.signed==null?
+        t('Subsequent uses leave the sign open.','По дальнейшему использованию знак неизвестен.'):
+        t('Subsequent use · ','Дальнейшее использование · ')+sign(row.signed)),
       row.overlap&&hint(t('This access overlaps a different range.','Участок пересекается с другим диапазоном.')),
       row.layout&&h('div',null,
         h('p',null,name(row.layout.status),' · ',name(row.layout.source)),
@@ -802,8 +805,11 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
           'Операции видны по конкретным адресам. Исходное объявление может оставаться неизвестным.')),
         facts.partial&&hint(t('Evidence is incomplete. ','Данные неполны. ')+facts.reasons.join(' · ')),
         ...groups.map(([key,title,Component])=>facts[key]?.length?
-          h(Fold,{key,title:title+' · '+number(facts[key].length),tagName:key},()=>
-            h(Rows,{items:facts[key],render:row=>h(Component,{row,jump,ops,ask})})):null),
+          h(Fold,{key,title:title+' · '+number(facts[key].length),tagName:key},()=>h(Fragment,null,
+            key==='fields'&&small(t(
+              'One High P-code access can combine several instructions. The instruction at the linked address may access a different number of bytes.',
+              'Декомпилятор может объединить несколько инструкций в одно обращение High P-code. Инструкция по ссылке может читать или записывать другое число байтов.')),
+            h(Rows,{items:facts[key],render:row=>h(Component,{row,jump,ops,ask})}))):null),
         facts.unresolved>0&&hint(t('Unresolved accesses','Неустановленные обращения')+' · '+number(facts.unresolved)),
         !!facts.values?.length&&h(Rows,{items:facts.values,render:item=>h(Value,{item,jump,ops,ask})})):
         small(refine?t('Usage evidence is unavailable for this body.','Для этого тела нет сведений об использовании.'):

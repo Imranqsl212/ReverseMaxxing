@@ -327,7 +327,7 @@ export function createDeclarations(React,{api,t,button,tag,number,size,status,us
         button(title,open,tag('declaration-ref',{className:'dpa-link','data-action':'open',
           'aria-label':[field?t('Show instruction','Показать инструкцию'):t('Open function','Открыть функцию'),
             scope,field&&ref.name,title,ref.rva].filter(Boolean).join(' · ')})),
-        line(field&&ref.name,scope,'RVA '+ref.rva,label(origin)),
+        line(field&&ref.name,scope,'RVA '+ref.rva,field?'High P-code':label(origin)),
         ref.status!=='ok'&&h('small',null,t('Function','Функция'),' · ',status(ref.status)),
         row.partial&&h('small',{className:'dpa-warn'},t('Incomplete record','Неполная запись')))),
       kind==='functions'?signature():kind==='types'?definition():kind==='uses'?occurrence():operation())
@@ -480,8 +480,8 @@ export function createDeclarations(React,{api,t,button,tag,number,size,status,us
         'Ключ связывает записи об устройстве типа в одном образе. Тип в исходном коде может отличаться.'),
       uses:t('Occurrences link a type to recorded declarations. Model suggestions are unconfirmed.',
         'Здесь собраны упоминания типа в сохранённых объявлениях. Предположения модели не подтверждены.'),
-      fields:t('Offsets are in bytes. A type filter selects the base parameter. Reads and writes alone do not establish a field.',
-        'Смещения в байтах. Фильтр типа относится к базовому параметру. Для подтверждения поля одного обращения недостаточно.')
+      fields:t('Offsets are in bytes. One High P-code access can combine several instructions. Its size alone cannot identify a field. The type filter selects the base parameter.',
+        'Смещения в байтах. Одно обращение High P-code может объединять несколько инструкций. Размера обращения недостаточно для подтверждения поля. Фильтр типа относится к базовому параметру.')
     }
     return h('section',tag('declarations',{className:'dpa-declarations','data-kind':kind,'data-module':module||'',
       'aria-labelledby':'dpa-declarations-title'}),
