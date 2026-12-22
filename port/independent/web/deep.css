@@ -237,6 +237,10 @@
 .dpa-scale-form>p{max-width:74ch}
 .dpa-scale-form [role=status] strong{color:var(--text)}
 .dpa-scale-form [data-error]{color:var(--warning)}
+.dpa-scale-form [role=status]{display:grid;gap:6px;overflow-wrap:anywhere}
+.dpa-scale-form [role=status] code{white-space:normal;overflow-wrap:anywhere}
+.dpa-scale-form [data-deep=scale-span]{border-top:1px solid var(--line);padding-top:6px}
+.dpa-scale-form [data-deep=scale-cause]{font-weight:540}
 
 .dpa-import{flex:1 1 100%;display:grid;gap:4px;padding:8px 12px;margin:0 0 10px;background:var(--paper);border-left:2px solid var(--line)}
 .dpa-import .dpa-actions{gap:4px 10px}

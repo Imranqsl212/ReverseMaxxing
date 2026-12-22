@@ -189,6 +189,8 @@ After checking an x86-64 ELF call path, choose **Check argument calculations**. 
 
 The supported pattern reads a signed 32-bit stack value, converts to binary32, multiplies by a read-only binary32 constant and truncates to an integer argument in the same straight-line segment as the selected call. The links open the corresponding instructions. An earlier pointer is shown only when the earlier call, branches and intervening calls agree with this path. This does not prove a write, a runtime input or the identity of an object. The number checker is an illustration with explicit rounding assumptions. It runs locally and does not execute the imported program.
 
+In **Check number**, enter one or two int32 values. Each result shows the inclusive input range that produces it under the stated rounding mode, with the nearest examples outside that range. The calculation uses monotonicity of the fixed-factor expression. It checks each side separately, including a negative multiplier and out-of-range neighbors. With two different inputs that give the same result, follow an argument link to the first step at which they coincide. This can be the initial float32 conversion, multiplication or truncation.
+
 Cancelling the check leaves the path available. The additional listing, calculations and trial inputs stay out of saved path records and exported reports. Recheck them on demand after reopening.
 
 ## Export and verify

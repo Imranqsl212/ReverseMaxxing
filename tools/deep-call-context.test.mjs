@@ -620,8 +620,29 @@ test('An explicit scale check replays each distinct owner once, and visits use t
     ui.scale('scale-form')[0].onSubmit({preventDefault(){}})
     assert.deepEqual(ui.scale('scale-result').map(item=>item['data-output']),[8,8])
     assert.equal(ui.scale('scale-results')[0]['data-same'],true)
+    assert.equal(ui.scale('scale-cause')[0]['data-stage'],'truncate')
+    assert.equal(ui.scale('scale-cause-site')[0]['data-site'],'0x159')
+    assert.deepEqual(ui.scale('scale-span').map(p=>[p['data-first'],p['data-last']]),[[10,11]])
+    assert.deepEqual(ui.scale('scale-neighbor').map(p=>[p['data-value'],p['data-output']]),[[9,7],[12,9]])
+    for(const [a,b,stage,site] of [['10485763','10485764','multiply','0x155'],
+        ['16777216','16777217','input','0x150'],['-1','1','truncate','0x159'],
+        ['10','12'],['11','11'],['','1'],['1','bad'],['11','']]){
+      ui.scale('scale-first')[0].onChange({target:{value:a}})
+      assert.equal(ui.scale('scale-cause').length,0)
+      assert.equal(ui.scale('scale-span').length,0)
+      ui.scale('scale-second')[0].onChange({target:{value:b}})
+      ui.scale('scale-form')[0].onSubmit({preventDefault(){}})
+      assert.equal(ui.scale('scale-cause')[0]?.['data-stage'],stage)
+      assert.equal(ui.scale('scale-cause-site')[0]?.['data-site'],site)
+    }
+    assert.equal(ui.calls.length,4)
+    ui.scale('scale-first')[0].onChange({target:{value:'10'}})
+    ui.scale('scale-second')[0].onChange({target:{value:'11'}})
+    ui.scale('scale-form')[0].onSubmit({preventDefault(){}})
+    ui.scale('scale-cause-site')[0].onClick()
     ui.scale('calculation-truncate')[0].onClick()
-    assert.deepEqual(ui.visits[0],[{id:module,name:row.module_name},'0x140','0x159',
+    assert.equal(ui.visits.length,2)
+    for(const visit of ui.visits)assert.deepEqual(visit,[{id:module,name:row.module_name},'0x140','0x159',
       {question:{lookup:{...ui.raw,context:returned}}}])
     assert.equal(ui.many('argument-limit').length,1)
   }

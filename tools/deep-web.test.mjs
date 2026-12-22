@@ -1353,6 +1353,28 @@ test('Local illustration rounds at two binary32 steps, truncates toward zero and
   for(const value of [0.8,Infinity,NaN])assert.equal(checkScale('10',value).error,'factor')
 })
 
+test('The scale experiment finds the entire int32 interval, including decreasing and constant results',async()=>{
+  const {scaleSpan,checkScale}=await import('../port/independent/web/deep-calculations.js')
+  const {factor}=drawingFrame().scale
+  for(const [input,k,first,last] of [
+    [10,factor,10,11],[11,-factor,10,11],[-10,factor,-11,-10],[0,-factor,-1,1],
+    [12,factor,12,12],[0,2**-126,-2147483648,2147483647],
+    [-2147483648,1,-2147483648,-2147483584],
+    [2147483647,-1,2147483584,2147483647],
+    [1,Math.fround(0.1),-9,9],[0,Math.fround(3e38),0,0]]){
+    const span=scaleSpan(String(input),k)
+    assert.deepEqual([span.first,span.last],[first,last])
+    for(const n of [first,input,last])assert.equal(checkScale(String(n),k).result,span.result)
+    for(const [n,neighbor] of [[first-1,span.before],[last+1,span.after]]){
+      const other=checkScale(String(n),k)
+      assert.deepEqual(neighbor,other.error==='input'?null:other)
+      assert.notEqual(other.result,span.result)
+    }
+  }
+  for(const [text,f] of [['x',factor],['1',Infinity],['2147483647',1],['-2147483648',-1]])
+    assert.deepEqual(scaleSpan(text,f),checkScale(text,f))
+})
+
 function resultFixture(){
   const row={module:moduleA,rva:'0x140',address:'0x100140',status:'ok'}
   const one={module:moduleA,rva:'0x200',address:'0x100200',name:'pages'}

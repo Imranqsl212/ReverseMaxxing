@@ -20,10 +20,34 @@ export function checkedFactor(bits,value){
 export function checkScale(text,factor){
   if(!Number.isFinite(factor)||!Object.is(Math.fround(factor),factor))return {error:'factor'}
   if(typeof text!=='string'||!/^[+-]?[0-9]+$/.test(text)||!int32(Number(text)))return {error:'input'}
-  const input=Number(text)||0
+  return evaluate(Number(text)||0,factor)
+}
+
+function evaluate(input,factor){
   const converted=Math.fround(input),multiplied=Math.fround(converted*factor)
   const result=Math.trunc(multiplied)
   return int32(result)?{input,converted,multiplied,result:result||0}:{input,converted,multiplied,error:'range'}
+}
+
+// The two round-to-nearest operations and truncation are monotone for a
+// fixed finite factor (nonincreasing if negative). The inputs giving one
+// valid result form a single interval. Search each side of a known member,
+// treating overflow as outside. Never coerce a midpoint to a signed word.
+export function scaleSpan(text,factor){
+  const row=checkScale(text,factor)
+  if(row.error)return row
+  const min=-2147483648,max=2147483647
+  function boundary(start,inside){
+    while(start!==inside){
+      const mid=start+Math.trunc((inside-start)/2)
+      if(evaluate(mid,factor).result===row.result)inside=mid
+      else start=mid+(start<inside?1:-1)
+    }
+    return inside
+  }
+  const first=boundary(min,row.input),last=boundary(max,row.input)
+  return {...row,first,last,before:first>min?evaluate(first-1,factor):null,
+    after:last<max?evaluate(last+1,factor):null}
 }
 
 export function calculations(preview){
@@ -202,16 +226,31 @@ export function pathCalculations(data,owner,preview){
 
 export function createScaleGroup(React,{t,number,status,button,tag}){
   const {createElement:h,useState,useId}=React
-  function Check({factor}){
+  function Bounds({row}){
+    const {first,last,before,after,result}=row
+    const adjacent=[before,after].filter(Boolean)
+    return h('div',tag('scale-span',{'data-first':first,'data-last':last,'data-output':result}),
+      h('p',null,first===last?
+        t('Only one int32 input gives ','Только одно значение int32 даёт '):
+        t('All int32 inputs that give ','Все входы int32 с результатом '),
+        h('strong',null,result),' · ',h('code',null,first,first===last?'':' … '+last)),
+      !!adjacent.length&&h('small',null,t('Just outside','За границами интервала'),' · ',
+        ...adjacent.map((v,i)=>h('code',tag('scale-neighbor',{key:v.input,'data-value':v.input,
+          'data-output':v.result,'data-error':v.error}),i?'  ·  ':'',v.input,' → ',
+          v.error?t('outside int32','вне int32'):v.result))))
+  }
+  function Check({factor,items=[],jump}){
     const id=useId()
     const [inputs,type]=useState(['',''])
     const [rows,show]=useState([])
     const edit=(index,value)=>{show([]);type(inputs.map((item,i)=>i===index?value:item))}
     const valid=rows.length>0&&!rows.some(row=>row.error)
     const same=valid&&rows.length===2&&rows[0].input!==rows[1].input&&rows[0].result===rows[1].result
+    const stage=!same?null:rows[0].converted===rows[1].converted?'input':
+      rows[0].multiplied===rows[1].multiplied?'multiply':'truncate'
     const run=e=>{
       e.preventDefault()
-      show((inputs[1]===''?inputs.slice(0,1):inputs).map(value=>checkScale(value,factor)))
+      show((inputs[1]===''?inputs.slice(0,1):inputs).map(value=>scaleSpan(value,factor)))
     }
     return h('form',tag('scale-form',{className:'dpa-scale-form',onSubmit:run,autoComplete:'off',noValidate:true}),
       h('p',{id},t('A and B are your examples for one formula. Both float32 operations round to nearest, ties to even. The last step truncates toward zero. The application was not run.',
@@ -229,8 +268,19 @@ export function createScaleGroup(React,{t,number,status,button,tag}){
           row.error==='factor'?t('The multiplier is unavailable.','Коэффициент недоступен.'):
           h('code',null,row.input,' → ',decimal(row.converted),' × ',decimal(factor),' → ',decimal(row.multiplied),' → ',
             row.error?t('outside int32','вне int32'):h('strong',null,row.result)))),
-        same&&h('p',null,t('These two inputs give the same calculated integer.',
-          'При этих условиях разные входы дают одно и то же целое.'))))
+        same&&h('p',tag('scale-cause',{'data-stage':stage}),
+          stage==='input'?t('The two integers already coincide after conversion to float32.',
+            'Значения совпали уже при переводе целых чисел в float32.'):
+          stage==='multiply'?t('Rounding the products to float32 gives the first match.',
+            'Значения впервые совпали при округлении произведений до float32.'):
+          t('The products differ. They give the same integer only after truncation toward zero.',
+            'Произведения разные. Они дают одно и то же целое только после усечения к нулю.')),
+        valid&&rows.map((row,i)=>i&&row.result===rows[0].result?null:h(Bounds,{row,key:i}))),
+      same&&items.length>0&&h('div',{className:'dpa-actions'},
+        h('small',null,t('Step where the values coincide','Шаг, на котором значения совпали')),
+        ...items.map(item=>button(t('Argument ','Аргумент ')+number(item.via.slot)+' · '+item[stage],
+          ()=>jump(item[stage],true),tag('scale-cause-site',{key:item.via.slot,type:'button',className:'dpa-link',
+            'data-site':item[stage],'data-slot':item.via.slot,'data-stage':stage})))))
   }
 
   function Site({rva,name,role,jump}){
@@ -275,7 +325,7 @@ export function createScaleGroup(React,{t,number,status,button,tag}){
       ...group.items.map(row=>h(Input,{row,jump,key:row.via.slot})),
       h('details',tag('scale-experiment'),
         h('summary',null,t('Check number','Проверить число'),' · × ',decimal(factor)),
-        h(Check,{factor})))
+        h(Check,{factor,items:group.items,jump,key:group.key})))
   }
 
 }
