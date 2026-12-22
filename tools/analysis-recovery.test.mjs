@@ -7,6 +7,24 @@ import {readFileSync} from 'node:fs'
 import {runInNewContext} from 'node:vm'
 import * as recovery from '../port/independent/web/analysis-recovery.js'
 
+test('pair picker keeps a valid native selection and resets invalid selections',()=>{
+  const code=readFileSync(new URL('../port/independent/web/app.js',import.meta.url),'utf8')
+  const handler=code.match(/'data-pair':'files',onChange:(e=>\{[\s\S]*?\n      \})\}\)\)/)
+  assert.ok(handler)
+  let list,error
+  const change=runInNewContext('('+handler[1]+')',{
+    choose:files=>list=Array.from(files),fail:text=>error=text,problem:kind=>Error(kind)
+  })
+  const target={files:[],set value(value){assert.equal(value,'');this.files=[]}}
+  for(const names of [['A','B'],['A'],['B','A'],[],['A','B','C'],['A','B']]){
+    target.files=names.map(name=>({name}))
+    change({target})
+    assert.deepEqual(target.files.map(file=>file.name),names.length===2?names:[])
+    assert.deepEqual(list,target.files)
+    assert.equal(error,names.length===2||!names.length?'':'count')
+  }
+})
+
 function pairTrial(options={}){
   const p='a'.repeat(32),calls=[],stopped=[],sender=new AbortController()
   const files=['1','2'].map(n=>({name:n,size:4,slice:()=>({arrayBuffer:async()=>new Uint8Array([127,69,76,70]).buffer})}))

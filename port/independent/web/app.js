@@ -476,7 +476,7 @@ function PairIntake(){
     h('label',null,uiText('Select two files · PE, ELF or Mach-O','Выберите два файла · PE, ELF или Mach-O'),
       h('input',{type:'file',multiple:true,disabled:busy,'data-pair':'files',onChange:e=>{
         const items=Array.from(e.target.files)
-        e.target.value=''
+        if(items.length!==2)e.target.value=''
         choose(items.length===2?items:[])
         fail(items.length&&items.length!==2?problem('count').message:'')
       }})),
