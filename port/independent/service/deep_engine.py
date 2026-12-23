@@ -7,6 +7,7 @@ so resuming never relies on retaining a Python or Java iterator in memory.
 Only the default memory address space can be joined by RVA.
 """
 import contextlib
+import errno
 import hashlib
 import json
 import os
@@ -20,6 +21,7 @@ import time
 from .engine_worker import (Document, InvalidDocument, _MACH, _label, _source_details,
                             _start_jvm, address)
 from .deep_engine_symbols import Symbols
+from .deep_inputs import DiskReserveError
 from .deep_quality import classify
 from .listing import code_tokens
 from .type_info import function_types
@@ -30,6 +32,7 @@ _MASK = (1 << 64) - 1
 _PAGE_BYTES = 4 << 20
 _PAGE_SECONDS = 1.5
 _ANALYSIS_SECONDS = 300
+_TEMP_SPACE = "Insufficient temporary space to import this module."
 _MAX_RANGES = 4096
 
 
@@ -48,7 +51,7 @@ def _copy(source, digest, output):
         # The supervisor can pause subsequent work under pressure.
         reserve = (8 << 30) if size > (128 << 20) else (32 << 20)
         if shutil.disk_usage(Path(output.name).parent).free < reserve + 3 * size:
-            raise InvalidDocument("Insufficient temporary space to import this module.")
+            raise DiskReserveError(_TEMP_SPACE)
         checksum = hashlib.sha256()
         total = 0
         while chunk := stream.read(1 << 20):
@@ -187,9 +190,15 @@ class DeepReader(Document):
         timings = {}
         try:
             start = time.monotonic()
-            with tempfile.NamedTemporaryFile(prefix="deep-", delete=False) as output:
-                self.file = Path(output.name)
-                _copy(source, digest, output)
+            try:
+                with tempfile.NamedTemporaryFile(prefix="deep-", delete=False) as output:
+                    self.file = Path(output.name)
+                    _copy(source, digest, output)
+            except OSError as exc:
+                # The volume can fill after preflight, including on buffered close.
+                if exc.errno != errno.ENOSPC:
+                    raise
+                raise DiskReserveError(_TEMP_SPACE) from exc
             timings["copy"] = _elapsed(start)
             start = time.monotonic()
             _start_jvm()

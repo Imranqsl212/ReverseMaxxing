@@ -13,6 +13,7 @@ import tempfile
 
 from .program_worker import read_program_part
 from .access_info import AccessInfo
+from .deep_inputs import DiskReserveError
 from .dwarf_info import PointerQualifiers
 from .integer_info import IntegerUses
 from .listing import search_listing
@@ -809,6 +810,8 @@ def main():
                 reply = {"result": data}
             except InvalidDocument as exc:
                 reply = {"error": str(exc), "invalid": True}
+            except DiskReserveError as exc:
+                reply = {"error": str(exc), "code": "deep-temporary-space"}
             except Exception as exc:
                 reply = {"error": f"Could not read the selected program ({type(exc).__name__})."}
             send(reply)

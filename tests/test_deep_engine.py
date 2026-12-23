@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 """Deep reader paging and lifecycle. No JVM or real program needed."""
+import errno
 import hashlib
 import importlib
 import os
@@ -8,7 +9,7 @@ import sys
 import tempfile
 from types import SimpleNamespace as Record
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from isolated_service import stage
 
@@ -136,15 +137,76 @@ class DeepEngine(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(view.close)
         return mod, view
 
-    async def test_legacy_limit_is_distinct_from_deep_validation(self):
-        worker = importlib.import_module(PACKAGE + ".engine_worker")
-        self.assertEqual(worker._LIMIT, 128 << 20)
-        self.assertEqual(self.engine._MAX_REPLY, 64 << 20)
+    def validation_worker(self):
         (self.home / "packages").mkdir()
         (self.home / "bin").mkdir()
         self.enterContext(patch.dict(os.environ, {
             "GHIDRA_INSTALL_DIR": str(self.home), "JAVA_HOME": str(self.home),
         }))
+
+    async def test_temporary_reserve_pauses_through_worker(self):
+        self.validation_worker()
+        runner = importlib.import_module(PACKAGE + ".deep_runner")
+        # Simulate a full private volume without affecting the workspace.
+        self.engine._START = ("import shutil,types; shutil.disk_usage=lambda p:types.SimpleNamespace(free=0); "
+                              + self.engine._START)
+        source = self.home / "sample"
+        data = b"\x7fELFsample"
+        source.write_bytes(data)
+        job = {"action": "open", "profile": "standard", "sha256": hashlib.sha256(data).hexdigest()}
+        store = Record(queue=Mock(side_effect=[["p"], []]), begin=Mock(return_value=True),
+                       compact_profile="compact", blob=Mock(return_value=source),
+                       failure=Mock(), stop=Mock(), commit_page=Mock())
+        worker = runner.Runner(store, self.engine)
+        worker._project = lambda pid: worker._page(pid, job)
+        await worker._drain()
+        store.stop.assert_called_once()
+        self.assertEqual(store.stop.call_args.args[:2], ("p", "paused"))
+        self.assertIn("Low disk space", store.stop.call_args.args[2])
+        store.failure.assert_not_called()
+        store.commit_page.assert_not_called()
+        self.assertIsNone(self.engine._process)
+        self.assertEqual(source.read_bytes(), data)
+        with self.assertRaisesRegex(ValueError, "saved copy"):
+            await self.engine.analyze(source, "0" * 64)
+
+    async def test_only_explicit_deep_load_failure_signals_disk_reserve(self):
+        reply = {"error": "Insufficient temporary space to import this module.",
+                 "code": "deep-temporary-space"}
+        for op, payload in (("load", reply), ("deep_read", reply),
+                            ("deep_load", {"error": reply["error"]}),
+                            ("deep_load", {**reply, "result": {}})):
+            with self.subTest(op=op, payload=payload), \
+                    patch.object(self.engine, "_exchange", return_value=payload):
+                with self.assertRaises(RuntimeError) as caught:
+                    await self.engine._request(op, 1)
+                self.assertIs(type(caught.exception), RuntimeError)
+
+    def test_staging_only_translates_enospc(self):
+        mod = importlib.import_module(PACKAGE + ".deep_engine")
+        inputs = importlib.import_module(PACKAGE + ".deep_inputs")
+        data = b"\x7fELFsample"
+        source = self.home / "sample"
+        source.write_bytes(data)
+        view = mod.DeepReader()
+        with patch.object(mod.tempfile, "NamedTemporaryFile") as temp, \
+                patch.object(mod.shutil, "disk_usage", return_value=Record(free=1 << 40)), \
+                patch.object(mod, "_start_jvm") as start:
+            output = temp.return_value.__enter__.return_value
+            output.name = str(self.home / "copy")
+            for code, expected in ((errno.ENOSPC, inputs.DiskReserveError), (errno.EIO, OSError)):
+                with self.subTest(code=code):
+                    output.write.side_effect = OSError(code, "private diagnostic")
+                    with self.assertRaises(expected):
+                        view.open(source, hashlib.sha256(data).hexdigest())
+                    self.assertIsNone(view.file)
+            start.assert_not_called()
+
+    async def test_legacy_limit_is_distinct_from_deep_validation(self):
+        worker = importlib.import_module(PACKAGE + ".engine_worker")
+        self.assertEqual(worker._LIMIT, 128 << 20)
+        self.assertEqual(self.engine._MAX_REPLY, 64 << 20)
+        self.validation_worker()
         source = self.home / "sample"
         for data, digest, message in (
             (b"", hashlib.sha256(b"").hexdigest(), "nonempty"),

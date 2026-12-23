@@ -285,6 +285,10 @@ async def _request(operation, timeout, **values):
     if "error" in reply:
         if reply.get("invalid"):
             raise ValueError(reply["error"])
+        if (operation == "deep_load" and reply.keys() == {"error", "code"}
+                and reply["code"] == "deep-temporary-space" and isinstance(reply["error"], str)):
+            from .deep_inputs import DiskReserveError
+            raise DiskReserveError(reply["error"])
         raise RuntimeError(reply["error"])
     return reply["result"]
 

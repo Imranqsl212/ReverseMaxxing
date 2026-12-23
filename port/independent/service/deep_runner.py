@@ -184,6 +184,9 @@ class Runner:
             reason = "The module or page did not match the stored analysis. Earlier observations were kept."
         except FileNotFoundError:
             reason = "The local copy is missing. No original file was opened."
+        except deep_inputs.DiskReserveError:
+            # Let _drain pause the project without recording a failed module.
+            raise
         except RuntimeError as exc:
             reason = "The engine stopped while processing this module. Resume to retry."
             if "timeout" in str(exc).lower() or "timed out" in str(exc).lower():
