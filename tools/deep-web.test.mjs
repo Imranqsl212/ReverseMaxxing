@@ -1967,3 +1967,62 @@ test('A rejected addition cannot replace previously selected modules or alter th
   assert.throws(()=>prepareFiles({length:100000},original),tagged('count'))
   assert.equal(manifest(original,'check'),first)
 })
+
+test('An external placeholder requires an explicit, consistent engine observation',async()=>{
+  const {createInspector}=await import('../port/independent/web/deep-inspector.js')
+  const h=(type,props,...children)=>({type,props,children})
+  const nodes=node=>Array.isArray(node)?node.flatMap(nodes):node?.children?[node,...node.children.flatMap(nodes)]:[]
+  const text=node=>Array.isArray(node)?node.map(text).join(''):node?.children?text(node.children):typeof node==='string'?node:''
+  const reason='external-placeholder'
+  const row={...target,name:'draw',address:'0x401ff',size:1,reason,namespace:'<EXTERNAL>',status:'partial',thunk:true}
+  const body={...row,external_slot:true,instructions:[],line_map:[],pseudocode:'void draw() { halt_baddata(); }',
+    quality_flags:[reason,'no-instruction-listing'],evidence_limits:[reason,'no-instruction-listing']}
+  for(const ru of [false,true]){
+    const t=(en,other)=>ru?other:en
+    const {FunctionView,Code}=createInspector({createElement:h,createContext:()=>({}),
+      useState:v=>[v,()=>{}],useMemo:f=>f(),useEffect:()=>{}},
+      {t,label:String,status:String,size:String,number:String,tag:(key,props)=>({'data-deep':key,...props}),
+        button:(value,onClick,props)=>h('button',{onClick,...props},value)})
+    const render=(data={},entry={})=>FunctionView({view:{inspector:'links'},
+      detail:{function:{...row,...entry},body:{...body,...data},outgoing:[],incoming:[]}})
+    const warning=tree=>nodes(tree).find(node=>node.props?.['data-deep']===reason)
+    const tree=render()
+    assert.equal(tree.props['data-status'],'partial')
+    assert.match(text(warning(tree)),/Ghidra/)
+    assert.match(text(warning(tree)),/EXTERNAL/)
+    assert.match(text(warning(tree)),ru?/нет реализации/i:/no implementation/i)
+    assert.match(text(warning(tree)),ru?/Связи/:/Links/)
+    assert.doesNotMatch(text(tree),ru?/может быть заглушкой/:/may be a placeholder/)
+    const code=Code(nodes(tree).find(node=>node.type===Code).props)
+    assert.match(text(code),ru?/диагностич/i:/diagnostic/i)
+    assert.doesNotMatch(text(code),ru?/Выберите строку/:/Choose a line/)
+    assert.ok(nodes(tree).some(node=>node.props?.['data-deep']==='inspect-links'))
+    assert.ok(nodes(tree).some(node=>node.props?.['data-deep']==='inspect-notes'))
+    for(const patch of [
+      {external_slot:undefined},{external_slot:null},{external_slot:false},{external_slot:1},
+      {reason:'no-instruction-listing'},{status:'ok'},{thunk:false},{listing_clipped:true},
+      {instructions:undefined},{instructions:[{address:row.address,text:'ret',bytes:'c3'}]},
+      {evidence_limits:[]},{evidence_limits:[reason,'listing-partial']},{evidence_limits:undefined},{evidence_limits:reason},
+      {rva:'0xff'},{address:'0x40200'},{module:moduleB}
+    ])assert.equal(warning(render(patch)),undefined,JSON.stringify(patch))
+    for(const patch of [{thunk:false},{status:'ok'},{size:9},{reason:'no-instruction-listing'}])
+      assert.equal(warning(render({},patch)),undefined)
+    const legacy=render({reason:'no-instruction-listing',external_slot:undefined,
+      quality_flags:['no-instruction-listing'],evidence_limits:[]},{reason:'no-instruction-listing'})
+    assert.match(text(legacy),ru?/может быть заглушкой/:/may be a placeholder/)
+    assert.equal(warning(legacy),undefined)
+  }
+})
+
+test('External counts are a measured subset of partial bodies, including zero and unknown',async()=>{
+  const {externalCountText}=await import('../port/independent/web/deep.js')
+  for(const ru of [true,false]){
+    const t=(en,other)=>ru?other:en
+    const base=Object.freeze({known:6103,successful:4875,partial:1228})
+    const render=value=>externalCountText(Object.freeze({...base,external_placeholders:value}),t,String)
+    assert.equal(externalCountText(base,t,String),null)
+    assert.match(render(1228),ru?/частичн.+EXTERNAL.+1228/i:/partial.+EXTERNAL.+1228/i)
+    assert.match(render(0),/EXTERNAL.+0$/)
+    for(const value of [null,1229,-1,1.5,'1',false])assert.match(render(value),ru?/не измерено/i:/not measured/i)
+  }
+})

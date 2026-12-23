@@ -51,6 +51,10 @@ def classify(body):
     flags = []
     if status in ("ok", "partial"):
         if not body.get("instructions"):
+            if (body.get("external_slot") is True and body.get("thunk") is True
+                    and body.get("instructions") == [] and not body.get("listing_clipped")
+                    and "listing-partial" not in limits):
+                flags.append("external-placeholder")
             flags.append("no-instruction-listing")
         if body.get("listing_clipped") or "listing-partial" in limits:
             flags.append("listing-partial")

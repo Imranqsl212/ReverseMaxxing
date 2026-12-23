@@ -390,6 +390,7 @@ class DeepStore:
         if not items or len(items) > len(rvas) or [hexadecimal(x["rva"]) for x in items] != rvas[:len(items)]:
             raise ValueError("Returned body offsets do not match this task.")
         counts = {"ok": 0, "partial": 0, "error": 0, "skipped": 0}
+        checked = placeholders = 0
         for body in items:
             status = body["status"]
             if status not in counts:
@@ -400,11 +401,23 @@ class DeepStore:
             if body.get("address") and hexadecimal(body["address"]) != fn["address"]:
                 raise ValueError("A body belongs to a different image address.")
             counts[status] += 1
+            if status == "partial" and isinstance(body.get("external_slot"), bool):
+                checked += 1
+                if body["external_slot"] and body.get("reason") == "external-placeholder":
+                    if not (fn["thunk"] and fn["size"] == 1 and body.get("thunk") is True
+                            and body.get("instructions") == [] and not body.get("listing_clipped")
+                            and "external-placeholder" in body.get("evidence_limits", ())):
+                        raise ValueError("Inconsistent external placeholder.")
+                    placeholders += 1
             db.execute("INSERT INTO bodies VALUES(?,?)", (fn["fid"], zlib.compress(dump(body).encode(), 3)))
             db.execute("UPDATE functions SET priority=0,status=?,reason=?,completed=? WHERE fid=?",
                        (status, str(body.get("reason") or "")[:500], jid, fn["fid"]))
         db.execute("""UPDATE modules SET successful=successful+?,partial=partial+?,errors=errors+?,
                     skipped=skipped+? WHERE mid=?""", (*counts.values(), mid))
+        if checked:
+            db.execute("""INSERT INTO partial_sources(mid,checked,placeholders) VALUES(?,?,?)
+                       ON CONFLICT(mid) DO UPDATE SET checked=checked+excluded.checked,
+                       placeholders=placeholders+excluded.placeholders""", (mid, checked, placeholders))
 
     @staticmethod
     def _measure(db, mid, metadata):

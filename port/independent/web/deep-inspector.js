@@ -256,6 +256,17 @@ export function transferEvidence(edge){
   return {transfer,origin,reason,mnemonic,override,legacy}
 }
 
+// Historical thunks can lack a listing for several reasons. Neither a namespace
+// nor diagnostic pseudocode identifies an uninitialized EXTERNAL slot.
+function externalPlaceholder(row,body){
+  return body?.external_slot===true&&body.reason==='external-placeholder'&&body.status==='partial'&&
+    row.status==='partial'&&row.reason===body.reason&&row.thunk===true&&row.size===1&&body.thunk===true&&
+    row.rva===body.rva&&row.address===body.address&&(body.module==null||body.module===row.module)&&
+    Array.isArray(body.instructions)&&!body.instructions.length&&!body.listing_clipped&&
+    Array.isArray(body.evidence_limits)&&body.evidence_limits.includes('external-placeholder')&&
+    !body.evidence_limits.includes('listing-partial')
+}
+
 const pageSize=100
 export function createInspector(React,{t,api,notify,useRead,button,tag,status,label,number,size,Failure,busy,unsaved,
     previewText=text=>text}){
@@ -588,12 +599,14 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
         })))
   }
 
-  function Code({index,links,jump,point,body,changed}){
+  function Code({index,links,jump,point,body,changed,placeholder}){
     const [mode,change]=useState('both')
     const comments=useMemo(()=>commentStarts(index.source,index.spans),[index])
     useEffect(()=>{if(point?.side==='address')change('both')},[point])
     const linked=links.instructions.size&&links.lines.size
-    const note=linked?t('Lines · ','Строки · ')+number(links.lines.size)+'  ↔  '+
+    const note=placeholder?t('Diagnostic pseudocode only. No local instructions to match.',
+      'Это диагностический псевдокод. Локальных инструкций для сверки нет.'):
+      linked?t('Lines · ','Строки · ')+number(links.lines.size)+'  ↔  '+
       t('Instructions · ','Инструкции · ')+number(links.instructions.size):
       !point?t('Choose a line or instruction to see its matches.','Выберите строку или инструкцию, чтобы увидеть соответствия.'):
         point.side==='address'&&!links.instructions.size?t('This address is outside the available listing.','Этот адрес отсутствует в доступном листинге.'):
@@ -616,7 +629,7 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
             ' / ',t('Skipped lines','Пропущено строк'),' · ',number(body.skipped_lines||0)),
           body.clipped&&h('p',null,t('Pseudocode truncated.','Псевдокод сокращён.')),
           body.listing_clipped&&h('p',null,t('Listing truncated.','Листинг сокращён.')),
-          ...body.evidence_limits?.map((reason,i)=>h('p',{key:i},reason))||[]))
+          ...(Array.isArray(body.evidence_limits)?body.evidence_limits:[]).map((reason,i)=>h('p',{key:i},reason))))
   }
 
   function Site({row,jump,ops}){
@@ -1052,6 +1065,7 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
 
   function FunctionView({path,detail,refine,toggle,view,go,visit,refresh,declarations,reviewNote,graphRevision}){
     const {function:row,note,body}=detail
+    const placeholder=externalPlaceholder(row,body)
     const symbol=symbolNames(row)
     const ask=(kind,choices={})=>go({panel:'questions',question:{
       request:{kind,query:'',start:targetOf(row),...choices},
@@ -1097,12 +1111,15 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
             t('Unresolved type. Pseudocode may infer a different signature.',
               'Тип не установлен. Псевдокод может содержать другую оценку сигнатуры.'))),
         h(SymbolOrigin,{row,symbol}),
+        placeholder?h('p',tag('external-placeholder',{className:'dpa-warn','data-reason':'external-placeholder'}),
+          t('Ghidra recorded a reference to an external function in its uninitialized EXTERNAL block. This entry has no implementation. Check the target under Links.',
+            'Это служебная запись Ghidra в неинициализированном блоке EXTERNAL. Здесь нет реализации внешней функции. Сверьте цель в разделе «Связи».')):
         body&&row.thunk&&!index.listing.length&&hint(t('No local instructions for this thunk. Pseudocode may be a placeholder. Check the target in Links.',
           'У этого переходника нет локальных инструкций. Псевдокод может быть заглушкой. Сверьте цель в разделе «Связи».')),
-        [...new Set([row.reason,body?.reason,...body?.quality_flags||[]].filter(Boolean))]
+        [...new Set([row.reason,body?.reason,...body?.quality_flags||[]].filter(reason=>reason&&reason!=='external-placeholder'))]
           .map(reason=>h('small',{className:'dpa-warn',key:reason,'data-reason':reason},name(reason)))),
       h('div',{className:'dpa-function-grid'},
-        body?h(Code,{index,links,jump,point,body,changed:!!view.codeMark&&!point}):
+        body?h(Code,{index,links,jump,point,body,placeholder,changed:!!view.codeMark&&!point}):
           h('div',{className:'dpa-empty'},
             h('h3',null,row.status==='pending'?t('Body in queue','Тело в очереди'):t('No body available','Тело недоступно')),
             small(row.status==='pending'?t('Opening a function gives it priority when analysis runs. You can inspect the available links now.',

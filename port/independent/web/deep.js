@@ -222,6 +222,16 @@ export function matchingPair(data,before,after){
     (after==null?data.after==null:!!targetOf(after)&&sameTarget(data.after,after))
 }
 
+// The service reports a subset of partial results. It deliberately returns
+// null if any partial body in this scope predates the provenance check.
+export function externalCountText(data,t,number){
+  const count=data.external_placeholders
+  if(count===undefined)return null
+  const measured=Number.isSafeInteger(count)&&count>=0&&Number.isSafeInteger(data.partial)&&count<=data.partial
+  return t('Partial results · EXTERNAL placeholders','Частичные результаты · записи EXTERNAL без реализации')+
+    ' · '+(measured?number(count):t('not measured','не измерено'))
+}
+
 const active=status=>status==='queued'||status==='running'
 const running=status=>active(status)||status==='uploading'
 
@@ -557,6 +567,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
   }
 
   function Counts({data}){
+    const external=externalCountText(data,t,number)
     const values=[
       [t('Known functions','Найдено функций'),data.known],
       [t('Bodies analyzed','Разобрано тел'),data.successful],
@@ -567,8 +578,10 @@ export function createDeep(React,{api,download,notify,uiText:t}){
       [t('Links','Связи'),data.links],
       [t('Unresolved','Не установлено'),data.unresolved]
     ]
-    return h('dl',{className:'dpa-counts'},...values.map(([name,n])=>h('div',{key:name},
-      h('dt',null,name),h('dd',null,number(n)))))
+    return h(Fragment,null,
+      h('dl',{className:'dpa-counts'},...values.map(([name,n])=>h('div',{key:name},
+        h('dt',null,name),h('dd',null,number(n))))),
+      external&&h('p',tag('external-placeholders',{className:'dpa-dim'}),external))
   }
 
   function Coverage({data}){

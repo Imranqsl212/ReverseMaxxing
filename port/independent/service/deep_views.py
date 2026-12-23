@@ -33,6 +33,7 @@ def _metrics(row):
                  errors=row["errors"], skipped=row["skipped"], remaining=available(row),
                  links=row["direct"] + row["resolved"], unresolved=row["other"] - row["resolved"])
     return {k: stats.get(k, 0) for k in FIELDS} | {
+        "external_placeholders": (row["placeholders"] or 0) if (row["checked"] or 0) == row["partial"] else None,
         "gaps": [dict(gap, module=row["mid"], name=row["name"]) for gap in stats.get("gaps", [])],
         "indexed": row["stage"] in ("edges", "bodies", "complete"),
     }
@@ -43,11 +44,16 @@ def status(db, pid):
     totals = dict.fromkeys(FIELDS, 0)
     gaps = []
     modules = loaded = blocked = reused = 0
+    external = 0
     indexed = True
     for row in db.execute("""SELECT m.mid,s.name,m.snapshot,m.stage,m.incomplete,m.blocked,m.known,
-               m.successful,m.partial,m.errors,m.skipped,m.direct,m.other,m.coverage,s.resolved,s.reused
-               FROM members s JOIN modules m USING(mid) WHERE s.pid=?""", (pid,)):
+               m.successful,m.partial,m.errors,m.skipped,m.direct,m.other,m.coverage,s.resolved,s.reused,
+               p.checked,p.placeholders FROM members s JOIN modules m USING(mid)
+               LEFT JOIN partial_sources p USING(mid) WHERE s.pid=?""", (pid,)):
         metrics = _metrics(row)
+        if external is not None:
+            value = metrics["external_placeholders"]
+            external = None if value is None else external + value
         modules += 1
         loaded += int(bool(row["snapshot"]))
         blocked += row["blocked"]
@@ -63,6 +69,7 @@ def status(db, pid):
                  or (pr["status"] == "partial" and not pr["grouped"]))
     compact = pr["profile"].endswith(COMPACT_SUFFIX)
     return dict(result, **totals, modules=modules, loaded=loaded, blocked=blocked, reused=reused,
+                external_placeholders=external,
                 memory="compact" if compact else "standard", heap_mib=900 if compact else 1800,
                 indexed=bool(modules and indexed and pr["ready"]), ready=bool(pr["ready"]),
                 linked=bool(pr["linked"]), grouped=bool(pr["grouped"]), gaps=gaps, selection=selection,
@@ -124,7 +131,8 @@ def inventory(db, pid, kind, cursor=None, limit=60):
                     WHERE pid=? AND idx>=? ORDER BY idx LIMIT ?""", (pid, start - 1, number))
         return _slice(context, [dict(r) for r in rows], limit, start, total)
     items = []
-    for row in db.execute("""SELECT m.*,s.name,s.resolved,s.reused FROM members s JOIN modules m USING(mid)
+    for row in db.execute("""SELECT m.*,s.name,s.resolved,s.reused,p.checked,p.placeholders
+                         FROM members s JOIN modules m USING(mid) LEFT JOIN partial_sources p USING(mid)
                          WHERE s.pid=? ORDER BY s.rank,s.mid LIMIT ? OFFSET ?""", (pid, number, start - 1)):
         fields = ("name", "sha256", "size", "format", "architecture", "reason", "stage", "imports", "last_job")
         entry = {k: row[k] for k in fields}

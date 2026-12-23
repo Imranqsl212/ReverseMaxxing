@@ -277,6 +277,31 @@ class DeepEngine(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(row["thunk"])
         self.assertEqual(raw["status"], "ok")
 
+    def test_external_placeholder_requires_a_direct_binding_and_an_empty_external_slot(self):
+        mod, reader = self.reader(1, base=0x10000)
+        target = Record(isExternal=lambda: True)
+        block = Record(getName=lambda: "EXTERNAL", isInitialized=lambda: False)
+        fn = Record(getBody=lambda: Record(getNumAddresses=lambda: 1),
+                    getThunkedFunction=lambda recursive: None if recursive else target)
+        reader.program.getMemory = lambda: Record(getBlock=lambda address: block)
+        self.assertTrue(reader._external_slot(fn, Address(0x10000)))
+        for obj, attr, value in ((target, "isExternal", False), (block, "isInitialized", True),
+                                 (block, "getName", ".plt"), (fn, "getThunkedFunction", None),
+                                 (fn, "getBody", Record(getNumAddresses=lambda: 8))):
+            with self.subTest(attr=attr), patch.object(obj, attr, return_value=value):
+                self.assertFalse(reader._external_slot(fn, Address(0x10000)))
+        raw = dict(status="ok", reason="", instructions=[], thunk=True, external_slot=True,
+                   pseudocode="int draw(void) { return 0; }")
+        result = mod.classify(raw)
+        self.assertEqual((result["status"], result["engine_status"]), ("partial", "ok"))
+        self.assertEqual(result["reason"], "external-placeholder")
+        self.assertIn("no-instruction-listing", result["quality_flags"])
+        self.assertIn("external-placeholder", result["evidence_limits"])
+        self.assertEqual(mod.classify(result), result)
+        for extra in [dict(thunk=False), dict(listing_clipped=True), dict(instructions=[{}]),
+                      dict(external_slot=False), dict(status="error", reason="decompile-timeout")]:
+            self.assertNotEqual(mod.classify(dict(raw, **extra))["reason"], "external-placeholder")
+
     async def test_jvm_limits_cannot_leak_between_workers(self):
         worker = importlib.import_module(PACKAGE + ".engine_worker")
         self.assertEqual(worker._heap_args(False), ("-Xmx1800m", "-XX:ActiveProcessorCount=4"))

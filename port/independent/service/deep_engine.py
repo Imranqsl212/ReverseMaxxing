@@ -556,6 +556,16 @@ class DeepReader(Document):
     def _body(self, rva):
         return classify(self._read_body(rva))
 
+    def _external_slot(self, fn, location):
+        """The caller has already checked for a thunk with an empty, unclipped listing."""
+        if int(fn.getBody().getNumAddresses()) != 1:
+            return False
+        target = fn.getThunkedFunction(False)
+        if target is None or not target.isExternal():
+            return False
+        block = self.program.getMemory().getBlock(location)
+        return block is not None and str(block.getName()) == "EXTERNAL" and not block.isInitialized()
+
     def _read_body(self, rva):
         import pyghidra
         absolute = self.base + int(rva, 16)
@@ -571,6 +581,14 @@ class DeepReader(Document):
             row["name"] = _label(fn.getName())
             row["thunk"] = bool(fn.isThunk())
             row["instructions"], locations, row["listing_clipped"] = self._listing(fn)
+            row["external_slot"] = False
+            if row["thunk"] and not row["instructions"] and not row["listing_clipped"]:
+                try:
+                    row["external_slot"] = self._external_slot(fn, location)
+                except Exception:
+                    # Optional provenance must never suppress the original decompiler result.
+                    row["external_slot"] = None
+                    row["evidence_limits"].append("external-slot-unavailable")
             if row["listing_clipped"]:
                 row["evidence_limits"].append("listing-partial")
             if self.decompiler is None:

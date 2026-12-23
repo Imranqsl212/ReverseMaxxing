@@ -46,6 +46,9 @@ CREATE TABLE IF NOT EXISTS modules(
     coverage TEXT NOT NULL DEFAULT '{}', last_job INTEGER, imports INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS modules_by_size ON modules(size);
+CREATE TABLE IF NOT EXISTS partial_sources(
+    mid TEXT PRIMARY KEY REFERENCES modules(mid), checked INTEGER NOT NULL, placeholders INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS members(
     pid TEXT NOT NULL REFERENCES projects(id), mid TEXT NOT NULL REFERENCES modules(mid),
     name TEXT NOT NULL, rank INTEGER NOT NULL, reused INTEGER NOT NULL,

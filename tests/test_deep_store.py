@@ -206,6 +206,30 @@ class StoreCase(unittest.TestCase):
             self.assertEqual(db.execute("SELECT text FROM note_history").fetchone()[0], "first")
             self.assertEqual(db.execute("PRAGMA integrity_check").fetchone()[0], "ok")
 
+    def test_external_slots_are_a_subset_of_partial_even_after_reopening(self):
+        pid = self.upload()
+        mid = self.commit(pid, "open", response(loaded=True))["mid"]
+        self.commit(pid, "functions", response([dict(function(0), size=1, thunk=True), function(1)]))
+        self.commit(pid, "edges", response())
+        with self.store.db(True) as db:
+            db.execute("UPDATE projects SET linked=1,grouped=1")
+        slot = dict(rva="0x0", status="partial", instructions=[], thunk=True, external_slot=True,
+                    reason="external-placeholder", evidence_limits=["external-placeholder"])
+        self.commit(pid, "bodies", response([slot, dict(rva="0x10", status="partial",
+                                                         reason="no-instruction-listing", external_slot=False)]))
+        self.store.finish(pid)
+        self.store = ds.DeepStore(self.home, "sample-1")
+        summary = self.read(views.status, pid)
+        self.assertEqual((summary["status"], summary["successful"], summary["partial"]), ("partial", 0, 2))
+        self.assertEqual(summary["external_placeholders"], 1)
+        self.assertEqual(self.read(views.inventory, pid, "modules", None, 10)["items"][0]["external_placeholders"], 1)
+        # A historical database has no such counters. No inference from thunk or size.
+        with self.store.db(True) as db:
+            db.execute("DROP TABLE partial_sources")
+        self.store = ds.DeepStore(self.home, "sample-1")
+        self.assertIsNone(self.read(views.status, pid)["external_placeholders"])
+        self.assertEqual(self.read(views.body, pid, mid, "0x0"), slot)
+
     def test_partial_never_counts_as_a_completed_success(self):
         pid, mid = self.prepare(3)
         with self.store.db(True) as db:

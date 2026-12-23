@@ -36,7 +36,8 @@ def report(db, pid):
     from . import deep_call_checks, deep_questions
     summary = deep_views.status(db, pid)
     public = {k: summary[k] for k in ("profile", "status", "phase", "files", "bytes", "modules",
-                                       "loaded", "indexed", "linked", "selection", *deep_views.FIELDS)}
+                                       "loaded", "indexed", "linked", "selection", "external_placeholders",
+                                       *deep_views.FIELDS)}
     public["gaps"] = [{k: gap[k] for k in ("module", "rva", "size")} for gap in summary["gaps"]]
     public["early"] = deep_catalog.early(db, pid)
     # Do not copy free-form module metadata, raw diagnostics or user titles.
