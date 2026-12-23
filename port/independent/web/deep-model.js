@@ -149,6 +149,27 @@ export function openingView(summary){
     {...view,table:'starts'}:view
 }
 
+// The number of indexed functions can stay constant for the whole body pass.
+// A completed-only filter changes only as its own result count changes.
+export function indexProgress(summary,{table,status}){
+  if(table==='starts')return 'starts:'+String(summary.early?.starts??0)
+  if(table!=='functions')return null
+  const {known,successful,partial,errors,skipped}=summary
+  const counts={ok:successful,partial,error:errors,skipped}
+  return Object.hasOwn(counts,status)?[table,status,counts[status]].join(':'):
+    [table,known,successful,partial,errors,skipped].join(':')
+}
+
+// A cursor pins the filter's original membership. Request the same ordinal
+// in a fresh snapshot, retaining the query, selection, notes and scroll offset.
+// Null means retry the current URL, including if the new page failed to load.
+export function indexRefresh(view,page){
+  if(!page)return null
+  const start=view.table==='starts'&&view.query?1:page.start||view.start||1
+  if(!view.cursor&&start===(view.start||1))return null
+  return {cursor:'',indexStamp:null,start,trail:[]}
+}
+
 // The initial status after import can predate the first catalog transaction.
 // An explicit navigation, module scope or in-progress search takes precedence.
 export function autoStarts(summary,view,untouched,draft){
@@ -218,10 +239,11 @@ export function recentViews(limit=12){
 
 // Each step holds an opaque server cursor and display state, never a result
 // array. Back restores the same search and page after following a cross-link.
-export function move(history,{mode='push',change={},position,snapshot}){
+export function move(history,{mode='push',change={},position,snapshot,indexStamp}){
   const {current,back,forward}=history
   const displayed=position==null?current:{...current,position}
   const previous=snapshot?{...displayed,cursor:snapshot}:displayed
+  if(snapshot&&indexStamp!=null)previous.indexStamp=indexStamp
   const append=items=>[...items.slice(-49),previous]
   if(mode==='back')return back.length?
     {current:back.at(-1),back:back.slice(0,-1),forward:append(forward)}:history

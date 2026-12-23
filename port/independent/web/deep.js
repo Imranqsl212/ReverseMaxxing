@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import {prepareFiles,removeAddition,selectionSpace,importDeep,queryURL,projectURL,post,firstView,openingView,autoStarts,startQueryError,readStarts,timeline,verifyReport,
   selections,targetOf,sameTarget,focusIndex,adjacentPage,catalogNavigation,recentViews,canonicalRva,catalogURL,catalogCoverage,previewDetails,
-  workspaceMove,indexEntry,indexEntryAt,indexCommand,revisionChoices,rebuildStored,reportProgress,earlyCount,
+  workspaceMove,indexEntry,indexEntryAt,indexCommand,indexProgress,indexRefresh,revisionChoices,rebuildStored,reportProgress,earlyCount,
   loaderImport,routeNodes,canLocateIncoming,validRangePage,symbolNames,comparisonProjects,comparisonPage,bindingEvidence,roleEvidence} from './deep-model.js'
 import {createInspector} from './deep-inspector.js'
 import {createQuestions,callLookup,questionProgress} from './deep-questions.js'
@@ -374,27 +374,30 @@ export function createDeep(React,{api,download,notify,uiText:t}){
 
   // GETs never overlap. Changing project, query, selection or snapshot
   // suppresses stale replies even if the local request could not be aborted.
-  function useRead(url,{revision='',poll,first}={}){
+  function useRead(url,{revision='',poll,first,stamp}={}){
     const [result,set]=useState({})
     const [attempt,reload]=useState(0)
     const callbacks=useRef()
-    callbacks.current={poll,first}
+    callbacks.current={poll,first,stamp}
     useEffect(()=>{
       if(!url)return
       const controller=new AbortController(),{signal}=controller
       let timer
       async function read(initial){
+        // Capture progress at dispatch. A newer status can arrive before this
+        // page does. Progress alone must never schedule a new read.
+        const stamp=callbacks.current.stamp
         try{
           const prefetched=initial&&callbacks.current.first?await callbacks.current.first(signal):null
           if(signal.aborted)return
           const data=prefetched||await api(url,{signal})
           if(signal.aborted)return
           if(!data)throw Object.assign(Error(),{deepProblem:'receipt'})
-          set({url,data})
+          set({url,data,stamp})
           const delay=callbacks.current.poll?.(data)
           if(delay)timer=setTimeout(()=>read(false),delay)
         }catch(error){
-          if(!signal.aborted)set(old=>({url,error,data:old.url===url?old.data:null}))
+          if(!signal.aborted)set(old=>old.url===url?{...old,error}:{url,error,data:null})
         }
       }
       read(true)
@@ -873,20 +876,28 @@ export function createDeep(React,{api,download,notify,uiText:t}){
       module,group,status:filter,q:query,start:cursor?'':start
     }:{})})
     const phase=active(summary.status)?'working':summary.status
-    const {data,error,loading,retry}=useRead(url,{
+    const progress=indexProgress(summary,view)
+    const {data,error,loading,retry,stamp}=useRead(url,{
       revision:version+':'+phase,
+      stamp:cursor&&view.indexStamp?view.indexStamp:progress,
       first:starts?signal=>readStarts(api,path,view,signal):null,
       poll:data=>!starts&&active(summary.status)&&!data.items.length&&!cursor&&!query&&!filter&&start===1?1800:null
     })
-    const [published,setPublished]=useState(null)
+    const stale=!!data&&searchable&&stamp!=null&&stamp!==progress
+    const [refreshFocused,keepRefresh]=useState(false)
+    function refreshIndex(){
+      if(loading)return
+      const patch=indexRefresh(view,data)
+      if(patch)go(patch,'replace')
+      else retry()
+    }
     useEffect(()=>{type(query)},[query,table])
     useLayoutEffect(()=>{
-      snapshot.current=data?.start_cursor||''
+      snapshot.current={cursor:data?.start_cursor,stamp}
       if(!data)return
-      setPublished(starts?summary.early?.starts:summary.known)
       if(list.current?.clientHeight&&lastPage.current!==url)list.current.scrollTop=view.position
       lastPage.current=url
-    },[url,data])
+    },[url,data,stamp])
     const change=patch=>go({cursor:'',start:1,position:0,trail:[],...patch})
     const reset=next=>change({table:next,module:'',moduleName:'',group:'',groupName:'',query:'',status:''})
     const scanned=searchable?data?.items||[]:[]
@@ -909,7 +920,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
     })
     function turn(patch,fromIndex=null){
       const {focus,...change}=patch
-      go({...change,position:0},'push',searchable?{fromIndex,indexPage:{focus}}:null)
+      go({...change,indexStamp:change.cursor?stamp:null,position:0},'push',searchable?{fromIndex,indexPage:{focus}}:null)
     }
     function jumpTo(e,index){
       const command=indexCommand(e,index,data,view)
@@ -993,9 +1004,12 @@ export function createDeep(React,{api,download,notify,uiText:t}){
           h('button',tag('submit-search',{type:'submit',disabled:starts&&!!issue}),t('Find','Найти'))),
         !!(module||group||filter||query)&&button(clear,
           ()=>{type('');reset(table)},{className:'dpa-link',title:clear})),
-      !!(published!=null&&data&&searchable&&(starts?summary.early?.starts:summary.known)!==published)&&
-        button(t('Index changed · refresh','Индекс обновился · показать'),()=>{change({});retry()},{className:'dpa-link'}),
-      h('div',{className:'dpa-list',ref:list,tabIndex:scanned.length?-1:0,role:'region',
+      searchable&&(stale||refreshFocused)&&h('div',{className:'dpa-head'},
+        h('small',{role:'status'},stale?t('Index changed','Индекс изменился'):loading?t('Loading…','Загрузка…'):''),
+        button(t('Refresh list','Обновить список'),refreshIndex,tag('refresh-index',{
+          className:'dpa-link','aria-controls':'dpa-index-rows','aria-disabled':loading,
+          onFocus:()=>keepRefresh(true),onBlur:()=>keepRefresh(false)}))),
+      h('div',{className:'dpa-list',id:'dpa-index-rows',ref:list,tabIndex:scanned.length?-1:0,role:'region',
         'aria-label':starts?t('Catalog starts','Начала в каталоге'):label(table),'aria-busy':loading,
         'aria-description':scanned.length?t('Use arrow keys for rows and pages. Escape returns to search.',
           'Стрелки перемещают по строкам и страницам. Escape возвращает к поиску.'):undefined},
@@ -1989,7 +2003,8 @@ export function createDeep(React,{api,download,notify,uiText:t}){
       const {fromIndex,indexPage,...saved}=capture||{}
       const current=capture?{...history,current:{...history.current,...saved}}:history
       const position=list.current?.clientHeight?list.current.scrollTop:undefined
-      const {history:next,restore}=workspaceMove(current,{mode,change,position,snapshot:snapshot.current,origin:fromIndex})
+      const {history:next,restore}=workspaceMove(current,{mode,change,position,snapshot:snapshot.current?.cursor,
+        indexStamp:snapshot.current?.stamp,origin:fromIndex})
       indexRequest.current=null
       const to=next.current
       if(!sameTarget(to.selected,selected)||(!to.selected&&to.module!==view.module)){

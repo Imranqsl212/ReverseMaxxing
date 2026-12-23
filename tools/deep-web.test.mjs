@@ -2026,3 +2026,48 @@ test('External counts are a measured subset of partial bodies, including zero an
     for(const value of [null,1229,-1,1.5,'1',false])assert.match(render(value),ru?/не измерено/i:/not measured/i)
   }
 })
+
+test('Function pages detect body progress even at a constant index size and stage',async()=>{
+  const {indexProgress}=await import('../port/independent/web/deep-model.js')
+  const before={status:'running',phase:'bodies',known:6103,successful:2156,partial:0,errors:0,skipped:0,
+    remaining:3947,early:{starts:6200},selection:null}
+  const after={...before,successful:2159,partial:233,remaining:3711}
+  for(const status of ['','ok','partial','pending']){
+    const view={...firstView(),status}
+    assert.notEqual(indexProgress(before,view),indexProgress(after,view))
+    assert.equal(indexProgress(before,view),indexProgress({...before,selection:target,updated:5,links:17},view))
+  }
+  for(const [status,key] of [['ok','successful'],['partial','partial'],['error','errors'],['skipped','skipped']]){
+    const view={...firstView(),status},initial=indexProgress(before,view)
+    assert.notEqual(initial,indexProgress({...before,[key]:before[key]+1},view))
+    assert.equal(initial,indexProgress({...before,[status==='ok'?'partial':'successful']:100},view))
+  }
+  const starts={...firstView(),table:'starts'}
+  assert.equal(indexProgress(before,starts),indexProgress(after,starts))
+  assert.notEqual(indexProgress(before,starts),indexProgress({...before,early:{starts:6201}},starts))
+  assert.equal(indexProgress(before,{table:'files'}),null)
+})
+
+test('Refreshing a stale page frees its cursor while retaining the selected function and search',async()=>{
+  const {indexProgress,indexRefresh,workspaceMove}=await import('../port/independent/web/deep-model.js')
+  const view={...firstView(target),query:'width',module:moduleA,group:'manual:Images',status:'pending',
+    cursor:'old',start:61,trail:[{cursor:'first'}],inspector:'notes',codeMark:{side:'source',value:7}}
+  const stamp=indexProgress({known:300,successful:18,partial:0,errors:0,skipped:0},view)
+  const next=workspaceMove(timeline(view),{snapshot:'page2',indexStamp:stamp,
+    change:{panel:'overview'},position:72}).history
+  const restored=workspaceMove(next,{mode:'back'}).history
+  assert.equal(restored.current.indexStamp,stamp)
+  assert.equal(restored.current.cursor,'page2')
+  const change=indexRefresh(restored.current,{start:61})
+  const refreshed=workspaceMove(restored,{change,mode:'replace',position:109}).history
+  assert.deepEqual(refreshed.current,{...view,position:109,cursor:'',indexStamp:null,trail:[]})
+  assert.deepEqual(refreshed.forward,restored.forward)
+  assert.equal(indexRefresh({...view,table:'starts'},{start:99}).start,1)
+  // A retained keyboard control can be activated again after a failed GET.
+  // Without a returned page, retry that very URL, including its coordinates.
+  for(const missing of [null,undefined]){
+    assert.equal(indexRefresh(restored.current,missing),null)
+    assert.equal(indexRefresh(refreshed.current,missing),null)
+  }
+  assert.equal(indexRefresh(refreshed.current,{start:61}),null)
+})
