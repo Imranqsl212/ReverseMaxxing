@@ -208,6 +208,13 @@ def page(db, pid, mid, rva=None, direction="out", cursor=None, limit=60):
                     (cat["cid"],rid,seq,after,high,limit+1)).fetchall()
     base["items"]=[dict(source=r["source"],target=r["target"],site=r["site"],address=r["address"],
                         bytes=r["bytes"],text=r["text"],kind="direct",origin=state["origin"]) for r in rows[:limit]]
+    if direction == "out":
+        # A widely used target can have tens of thousands of callers. Reuse
+        # the indexed incoming query with a one-link window. The destination,
+        # project, module and snapshot must all match on the return trip.
+        for row, item in zip(rows, base["items"]):
+            incoming = ("range", pid, mid, state["snapshot"], item["target"], "in")
+            item["incoming_cursor"] = pack_cursor(incoming, row["link"] - 1, row["link"])
     if len(rows)>limit:
         base["next"]=pack_cursor(context,rows[limit-1]["link"],high)
     return base

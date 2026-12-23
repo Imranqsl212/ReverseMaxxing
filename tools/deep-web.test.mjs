@@ -729,6 +729,70 @@ test('Preview range navigation checks direction, address basis and explicit part
   assert.equal(validRangePage({...data,partial:false},source,'out'),false)
 })
 
+test('An incoming call shortcut shows exactly the original instruction or reports a mismatch',()=>{
+  const target={rva:'0x8ff',address:'0x10008ff'}
+  const edge={kind:'direct',source:'0x120',target:target.rva,site:'0x1ad',address:'0x10001ad',
+    text:'call 0x10008ff',bytes:'e8 4d 07 00 00',origin:'local decoder'}
+  const anchor={...edge,incoming_cursor:'scope_0123-ABC'}
+  const data={status:'indexed',partial:true,total:16,processed:16,edges:6,items:[edge],next:null}
+  const check=reply=>validRangePage(reply,target,'in',anchor)
+  assert.ok(check(data))
+  assert.equal(check({...data,items:[]}),false)
+  assert.equal(check({...data,items:[edge,edge]}),false)
+  assert.equal(check({...data,next:'unexpected'}),false)
+  assert.equal(validRangePage(data,target,'in',{...anchor,incoming_cursor:''}),false)
+  assert.equal(validRangePage(data,{rva:edge.source,address:'0x1000120'},'out',anchor),false)
+  for(const key of Object.keys(edge)){
+    const other={...edge,[key]:key==='source'?'0x124':edge[key]+'0'}
+    assert.equal(check({...data,items:[other]}),false,key)
+  }
+  // Older responses remain browsable but do not establish an exact match.
+  assert.equal(validRangePage(data,target,'in',edge),false)
+  assert.ok(validRangePage(data,target,'in'))
+})
+
+test('A stale response cannot confirm a call after refresh fails',async()=>{
+  const {createRangeCalls}=await import('../port/independent/web/deep.js')
+  const h=(type,props,...children)=>({type,props,children})
+  const nodes=tree=>tree?.children?[tree,...tree.children.flatMap(nodes)]:[]
+  const by=(tree,key)=>nodes(tree).find(n=>n.props?.['data-deep']===key)
+  const React={createElement:h,Fragment:'fragment',useRef:()=>({}),useLayoutEffect:()=>{}}
+  const edge={kind:'direct',source:'0x120',target:'0x8ff',site:'0x1ad',address:'0x10001ad',
+    text:'call 0x10008ff',bytes:'e8 4d 07 00 00',origin:'local decoder'}
+  const data={status:'indexed',partial:true,total:3,processed:3,edges:4,items:[edge],next:null}
+  const anchor={...edge,incoming_cursor:'one_link'}
+  let view={},reply,query
+  const render=createRangeCalls(React,{
+    useRead:url=>{query=new URL(url,'http://localhost/').searchParams;return reply},
+    t:en=>en,tag:(key,attrs)=>({'data-deep':key,...attrs}),label:String,status:String,number:String,
+    button:(name,onClick,attrs)=>h('button',{onClick,...attrs},name),Failure:'failure'
+  })
+  const show=candidate=>render({path:'/deep/'+id,module:moduleA,candidate,view,
+    locate:(rva,site,provider,next)=>{assert.equal(rva,edge.target);view=next},change:v=>{view=v}})
+  const target={rva:edge.target,address:'0x10008ff'}
+  reply={data:{...data,items:[anchor]}}
+  by(show({rva:edge.source,address:'0x1000120'}),'range-find').props.onClick()
+  reply={data,refresh:()=>{reply={loading:true}}}
+  const selected=show(target)
+  assert.equal(query.get('cursor'),'one_link')
+  assert.equal(query.get('direction'),'in')
+  assert.ok(by(selected,'range-match'))
+  assert.equal(by(selected,'range-next'),undefined)
+  by(selected,'range-refresh').props.onClick()
+  assert.equal(reply.loading,true)
+  reply={data,error:Error('unavailable')}
+  const failed=show(target)
+  assert.equal(by(failed,'range-match'),undefined)
+  assert.equal(by(failed,'range-call'),undefined)
+  assert.equal(nodes(failed).find(n=>n.type==='failure').props.error,reply.error)
+  by(failed,'range-all').props.onClick()
+  reply={data}
+  const normal=show(target)
+  assert.equal(query.has('cursor'),false)
+  assert.ok(by(normal,'range-call'))
+  assert.equal(by(normal,'range-match'),undefined)
+})
+
 test('Readable C++ display names keep the indexed and raw spellings distinct',()=>{
   const row={name:'Image::scale',raw_name:'_ZN5Image5scaleEi',display_name:'Image::scale(int)'}
   const copy=structuredClone(row)

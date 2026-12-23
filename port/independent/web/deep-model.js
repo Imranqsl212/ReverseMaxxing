@@ -766,11 +766,20 @@ export function routeNodes(result,selected,goal){
 // Direct operands from the ELF range index are local to one image.
 // Check both the requested endpoint and the address basis before allowing
 // the UI to follow a destination or highlight a source instruction.
-export function validRangePage(data,candidate,direction){
+const callFields=['kind','source','target','site','address','bytes','text','origin']
+
+export function canLocateIncoming(edge){
+  return typeof edge?.incoming_cursor==='string'&&/^[A-Za-z0-9_-]{1,480}$/.test(edge.incoming_cursor)&&
+    callFields.every(key=>typeof edge[key]==='string'&&edge[key].length>0)
+}
+
+export function validRangePage(data,candidate,direction,anchor=null){
   if(data?.partial!==true||!['pending','running','partial','indexed','unavailable'].includes(data.status)||
       !['in','out'].includes(direction)||!Array.isArray(data.items)||
       ![data.processed,data.total,data.edges].every(n=>Number.isSafeInteger(n)&&n>=0)||data.processed>data.total)return false
   if(data.source&&(data.source.rva!==candidate.rva||data.source.partial===false))return false
+  if(anchor&&(direction!=='in'||!canLocateIncoming(anchor)||data.items.length!==1||data.next!==null||
+      !callFields.every(key=>data.items[0]?.[key]===anchor[key])))return false
   return data.items.every(item=>item?.kind==='direct'&&rva(item.source)&&rva(item.site)&&rva(item.target)&&
     rva(item.address)&&siteAddress(candidate,item.site)===key(item.address)&&
     item[direction==='in'?'target':'source']===candidate.rva)

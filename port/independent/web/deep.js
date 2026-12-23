@@ -2,7 +2,7 @@
 import {prepareFiles,removeAddition,selectionSpace,importDeep,queryURL,projectURL,post,firstView,openingView,autoStarts,startQueryError,readStarts,timeline,verifyReport,
   selections,targetOf,sameTarget,focusIndex,adjacentPage,catalogNavigation,recentViews,canonicalRva,catalogURL,catalogCoverage,previewDetails,
   workspaceMove,indexEntry,indexEntryAt,indexCommand,revisionChoices,rebuildStored,reportProgress,earlyCount,
-  loaderImport,routeNodes,validRangePage,symbolNames,comparisonProjects,comparisonPage,bindingEvidence,roleEvidence} from './deep-model.js'
+  loaderImport,routeNodes,canLocateIncoming,validRangePage,symbolNames,comparisonProjects,comparisonPage,bindingEvidence,roleEvidence} from './deep-model.js'
 import {createInspector} from './deep-inspector.js'
 import {createQuestions,callLookup,questionProgress} from './deep-questions.js'
 import {labelMatches} from './deep-labels.js'
@@ -258,6 +258,72 @@ function transfer(api){
       }catch(error){publish({plan,title,base,memory,error})}
       finally{unsaved.delete(controller);controller=null}
     }
+  }
+}
+
+export function createRangeCalls(React,{useRead,t,tag,button,Failure,busy,label,status,number,exact}){
+  const {createElement:h,Fragment,useRef,useLayoutEffect}=React
+  return function RangeCalls({path,module,candidate,view,change,locate,working}){
+    const {direction='out',trail=[],anchor}=view
+    const panel=useRef()
+    const cursor=anchor?.incoming_cursor||trail.at(-1)
+    const url=queryURL(path+'/ranges',{module,rva:candidate.rva,direction,cursor,limit:16})
+    const {data,error,loading,retry,refresh}=useRead(url,{
+      poll:page=>working&&!cursor&&['pending','running'].includes(page.status)&&!page.items.length?2800:null
+    })
+    useLayoutEffect(()=>{
+      if(anchor&&typeof document!=='undefined'&&
+          !document.activeElement?.matches('input,select,textarea,[contenteditable=true]'))panel.current?.focus()
+    },[anchor])
+    const valid=!error&&data&&validRangePage(data,candidate,direction,anchor)
+    const source=valid&&data.source
+    return h('section',tag('range-calls',{className:'dpa-ranges',ref:panel,tabIndex:-1,'data-direction':direction,
+      'aria-label':anchor?t('Selected incoming call','Выбранный входящий вызов'):t('Direct calls','Прямые вызовы'),
+      'data-status':data?.status,'data-partial':data?.partial,'data-rva':candidate.rva}),
+      h('div',{className:'dpa-head'},
+        h('div',{className:'dpa-tabs',role:'group','aria-label':t('Preview direction','Направление переходов')},
+          ...['out','in'].map(value=>button(value==='in'?t('Incoming','Входящие'):t('Outgoing','Исходящие'),
+            ()=>change({direction:value,trail:[]}),tag('range-'+value,{key:value,'aria-pressed':direction===value})))),
+        button(t('Refresh','Обновить'),anchor?refresh:cursor?()=>change({direction,trail:[]}):retry,tag('range-refresh'))),
+      anchor&&h('div',{className:'dpa-actions'},
+        valid&&h('strong',tag('range-match',{role:'status'}),
+          t('Matching call site','Место вызова совпало'),' · RVA ',anchor.site),
+        button(t('Show all incoming calls','Все входящие'),()=>change({direction:'in'}),tag('range-all'))),
+      h('p',{className:'dpa-warn'},t('Partial preview of direct calls between declared starts in this ELF image. These observations are separate from the engine graph.',
+        'Частичный просмотр прямых вызовов между началами из таблицы этого ELF. Эти сведения учитываются отдельно от графа движка.')),
+      loading&&busy(),h(Failure,{error:error||(data&&!valid?{deepProblem:'receipt'}:null),retry:anchor?refresh:retry}),
+      valid&&h(Fragment,null,
+        h('p',{className:'dpa-dim'},status(data.status),' · ',data.origin||'ELF',' · ',
+          t('Ranges','Диапазоны'),' ',number(data.processed),' / ',number(data.total),
+          ' · ',t('Direct calls','Прямые вызовы'),' ',number(data.edges),
+          ' · ',label('skipped'),' ',number(data.skipped),' · ',label('partial'),' ',number(data.limited)),
+        data.reason&&h('p',{className:'dpa-warn'},data.reason),
+        source&&h('div',null,
+          h('strong',null,t('Selected start','Выбранное начало'),' · ',status(source.status)),
+          h('p',null,h('code',null,'RVA ',source.end?'['+source.rva+', '+source.end+')':source.rva),
+            ' · ',source.origin,source.size!=null&&' · '+exact(source.decoded_bytes)+' / '+exact(source.size)),
+          h('p',{className:'dpa-dim'},t('Instructions','Инструкции'),' ',number(source.instructions),
+            ' · ',t('Matched','Сопоставлено'),' ',number(source.matched),
+            ' · ',t('Computed','Вычисляемые'),' ',number(source.computed),
+            ' · ',label('unknown'),' ',number(source.unknown)),
+          source.reason&&h('p',{className:'dpa-warn'},source.reason)),
+        !data.items.length&&h('p',null,t('No direct calls recorded in this direction yet.',
+          'В этом направлении прямые вызовы пока не отмечены.')),
+        ...data.items.map((edge,i)=>h('div',tag('range-call',{className:'dpa-range-edge',key:i,
+          'data-source':edge.source,'data-site':edge.site,'data-target':edge.target}),
+          button('RVA '+edge.source,()=>locate(edge.source,edge.site),
+            tag('range-source',{className:'dpa-link',title:t('Show call site','Показать место вызова')})),
+          h('span',{'aria-hidden':true},'→'),
+          button('RVA '+edge.target,()=>locate(edge.target),tag('range-target',{className:'dpa-link'})),
+          h('code',null,'RVA ',edge.site,' · ',edge.text),h('small',null,edge.bytes),
+          direction==='out'&&canLocateIncoming(edge)&&button(t('Find in incoming','Найти во входящих'),
+            ()=>locate(edge.target,null,null,{direction:'in',anchor:edge}),
+            tag('range-find',{'aria-label':t('Find in incoming','Найти во входящих')+' · RVA '+edge.site})))),
+        !anchor&&(cursor||data.next)&&h('div',{className:'dpa-actions'},
+          button(t('Previous','Назад'),()=>change({direction,trail:trail.slice(0,-1)}),
+            tag('range-previous',{disabled:!cursor})),
+          button(t('Next','Далее'),()=>change({direction,trail:[...trail,data.next]}),
+            tag('range-next',{disabled:!data.next})))))
   }
 }
 
@@ -960,55 +1026,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
   const Calculations=createCalculations(React,{t,button,tag,number,status})
   const Switches=createSwitches(React,{t,button,tag,number})
 
-  function RangeCalls({path,module,candidate,view,change,locate,working}){
-    const {direction='out',trail=[]}=view
-    const cursor=trail.at(-1)
-    const url=queryURL(path+'/ranges',{module,rva:candidate.rva,direction,cursor,limit:16})
-    const {data,error,loading,retry}=useRead(url,{
-      poll:page=>working&&!cursor&&['pending','running'].includes(page.status)&&!page.items.length?2800:null
-    })
-    const valid=data&&validRangePage(data,candidate,direction)
-    const source=valid&&data.source
-    return h('section',tag('range-calls',{className:'dpa-ranges','data-direction':direction,
-      'data-status':data?.status,'data-partial':data?.partial,'data-rva':candidate.rva}),
-      h('div',{className:'dpa-head'},
-        h('div',{className:'dpa-tabs',role:'group','aria-label':t('Preview direction','Направление переходов')},
-          ...['out','in'].map(value=>button(value==='in'?t('Incoming','Входящие'):t('Outgoing','Исходящие'),
-            ()=>change({direction:value,trail:[]}),tag('range-'+value,{key:value,'aria-pressed':direction===value})))),
-        button(t('Refresh','Обновить'),()=>cursor?change({direction,trail:[]}):retry(),tag('range-refresh'))),
-      h('p',{className:'dpa-warn'},t('Partial preview of direct calls between declared starts in this ELF image. These observations are separate from the engine graph.',
-        'Частичный просмотр прямых вызовов между началами из таблицы этого ELF. Эти сведения учитываются отдельно от графа движка.')),
-      loading&&busy(),h(Failure,{error:error||(data&&!valid?{deepProblem:'receipt'}:null),retry}),
-      valid&&h(Fragment,null,
-        h('p',{className:'dpa-dim'},status(data.status),' · ',data.origin||'ELF',' · ',
-          t('Ranges','Диапазоны'),' ',number(data.processed),' / ',number(data.total),
-          ' · ',t('Direct calls','Прямые вызовы'),' ',number(data.edges),
-          ' · ',label('skipped'),' ',number(data.skipped),' · ',label('partial'),' ',number(data.limited)),
-        data.reason&&h('p',{className:'dpa-warn'},data.reason),
-        source&&h('div',null,
-          h('strong',null,t('Selected start','Выбранное начало'),' · ',status(source.status)),
-          h('p',null,h('code',null,'RVA ',source.end?'['+source.rva+', '+source.end+')':source.rva),
-            ' · ',source.origin,source.size!=null&&' · '+exact(source.decoded_bytes)+' / '+exact(source.size)),
-          h('p',{className:'dpa-dim'},t('Instructions','Инструкции'),' ',number(source.instructions),
-            ' · ',t('Matched','Сопоставлено'),' ',number(source.matched),
-            ' · ',t('Computed','Вычисляемые'),' ',number(source.computed),
-            ' · ',label('unknown'),' ',number(source.unknown)),
-          source.reason&&h('p',{className:'dpa-warn'},source.reason)),
-        !data.items.length&&h('p',null,t('No direct calls recorded in this direction yet.',
-          'В этом направлении прямые вызовы пока не отмечены.')),
-        ...data.items.map((edge,i)=>h('div',tag('range-call',{className:'dpa-range-edge',key:i,
-          'data-source':edge.source,'data-site':edge.site,'data-target':edge.target}),
-          button('RVA '+edge.source,()=>locate(edge.source,edge.site),
-            tag('range-source',{className:'dpa-link',title:t('Show call site','Показать место вызова')})),
-          h('span',{'aria-hidden':true},'→'),
-          button('RVA '+edge.target,()=>locate(edge.target),tag('range-target',{className:'dpa-link'})),
-          h('code',null,'RVA ',edge.site,' · ',edge.text),h('small',null,edge.bytes))),
-        (cursor||data.next)&&h('div',{className:'dpa-actions'},
-          button(t('Previous','Назад'),()=>change({direction,trail:trail.slice(0,-1)}),
-            tag('range-previous',{disabled:!cursor})),
-          button(t('Next','Далее'),()=>change({direction,trail:[...trail,data.next]}),
-            tag('range-next',{disabled:!data.next})))))
-  }
+  const RangeCalls=createRangeCalls(React,{useRead,t,tag,button,Failure,busy,label,status,number,exact})
 
   function CandidatePreview({module,moduleName,candidate,path,format,architecture,unwind=false,extend,locate,follow,visit,range,change,working,site,projectStatus,proposal,labelSource,place,route}){
     const declared=format==='ELF'&&candidate.origins?.includes('ELF .eh_frame_hdr')
@@ -1253,6 +1271,7 @@ export function createDeep(React,{api,download,notify,uiText:t}){
     useLayoutEffect(()=>{
       if(layout||!data||shown.current===page||!(page.rva||page.focus||page.focusFirst))return
       shown.current=page
+      if(view.catalogRange?.anchor)return
       const active=typeof document!=='undefined'&&document.activeElement
       if(active&&active.matches('input,select,textarea,[contenteditable=true]')&&
         (active!==field.current||!page.rva||canonicalRva(active.value)!==page.rva))return
@@ -1310,13 +1329,13 @@ export function createDeep(React,{api,download,notify,uiText:t}){
       const to=focusIndex(event.key,index,targets.length)
       if(to!=null){event.preventDefault();point(targets[to],selection.action)}
     }
-    const locate=(rva,site=null,provider=null)=>{
+    const locate=(rva,site=null,provider=null,catalogRange=null)=>{
       if(!canonicalRva(rva))return
       check(null)
       if(provider)go({...reset,catalog:provider,catalogKind:'starts',catalogPage:{rva},catalogPreview:rva},'push',capture())
-      else if(!site&&page.rva===rva&&kind==='starts'&&view.catalogPreview===rva)retry()
+      else if(!site&&!catalogRange&&page.rva===rva&&kind==='starts'&&view.catalogPreview===rva)retry()
       else go({catalogKind:'starts',catalogPage:{rva},catalogPreview:rva,catalogUnwind:!!site,
-        catalogSite:site,catalogRange:null,catalogProposal:null,catalogSource:null},'push',capture())
+        catalogSite:site,catalogRange,catalogProposal:null,catalogSource:null},'push',capture())
     }
     function follow(rva,from,proposal=null){
       if(!canonicalRva(rva)||!canonicalRva(from))return

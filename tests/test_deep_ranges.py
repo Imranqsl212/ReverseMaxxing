@@ -34,6 +34,30 @@ class RangeStore(unittest.TestCase):
             self.assertEqual(self.store.next_job(pid)["action"], "open")
 
     @unittest.skipUnless(examples.CAPSTONE, "Optional decoder")
+    def test_exact_incoming_link_beyond_first_page_is_bound_to_this_snapshot(self):
+        pid, mid = self.fixture()
+        self.assertTrue(ranges.run(self.store, pid, mid))
+        # Both calls target the same start. Looking up the first caller is insufficient.
+        one, two = self.read(ranges.page, pid, mid, "0x1000")["items"]
+        first = self.read(ranges.page, pid, mid, two["target"], "in", limit=1)
+        self.assertEqual([edge["site"] for edge in first["items"]], [one["site"]])
+        self.assertIsNotNone(first["next"])
+        self.assertIn("incoming_cursor", two)
+        for call in (one, two):
+            cursor = call["incoming_cursor"]
+            exact = self.read(ranges.page, pid, mid, call["target"], "in", cursor=cursor)
+            self.assertTrue(exact["partial"])
+            self.assertIsNone(exact["next"])
+            self.assertEqual(exact["items"], [{k: v for k, v in call.items() if k != "incoming_cursor"}])
+            for rva, direction in (("0x1000", "in"), ("0x100b", "out")):
+                with self.assertRaises(ValueError):
+                    self.read(ranges.page, pid, mid, rva, direction, cursor=cursor)
+        other, same_mid = self.fixture()
+        self.assertEqual(mid, same_mid)
+        with self.assertRaises(ValueError):
+            self.read(ranges.page, other, mid, "0x100b", "in", cursor=two["incoming_cursor"])
+
+    @unittest.skipUnless(examples.CAPSTONE, "Optional decoder")
     def test_pause_restart_cursor_and_reuse_preserve_the_original_counts(self):
         pid, mid = self.fixture()
         self.assertEqual(self.read(ranges.waiting, pid), [mid])
