@@ -83,7 +83,7 @@ def commit(db, state, batch, starts):
     meta = db.execute("SELECT metadata FROM catalog_state WHERE cid=?", (state["cid"],)).fetchone()
     base = int(json.loads(meta[0])["imagebase"], 16)
     prepared, rows = {}, []
-    wide = state["snapshot"].startswith(reader.WIDE_PREFIX)
+    wide = state["snapshot"].startswith((reader.WIDE_PREFIX, reader.STREAM_PREFIX))
     sizes = {row["seq"]: row.get("size") for row in batch["items"]} if wide else {}
     for item in sites:
         seq = item["source_seq"]

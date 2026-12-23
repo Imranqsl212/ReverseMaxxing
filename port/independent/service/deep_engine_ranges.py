@@ -34,9 +34,10 @@ _MAX_BYTES = 16 << 10
 _MAX_STEPS = 2048
 _MAX_BLOCKS = 256
 # A full project pass may follow a distant in-frame target. Keep legacy
-# checkpoints and short previews on their original traversal budget. Neither
-# mode increases the number of retained calls per frame.
+# checkpoints and short previews on their original traversal budget.
 WIDE_PREFIX = "wide-1/"
+STREAM_PREFIX = "wide-2/"
+_IMPORTED = 1 << 31
 _WIDE_BYTES = 512 << 10
 _WIDE_STEPS = 131072
 _WIDE_BLOCKS = 16384
@@ -99,14 +100,16 @@ def _decoder(arm):
 class RangeReader:
     """Use on one worker thread, in a context manager. No writes are performed."""
 
-    def __init__(self, store, pid, mid, cancelled=None, *, collect_imports=False, wide=False):
+    def __init__(self, store, pid, mid, cancelled=None, *, collect_imports=False, wide=False, stream_calls=False):
         from . import deep_catalog as catalog
         from .deep_index import identity
-        if type(collect_imports) is not bool or type(wide) is not bool:
+        if (type(collect_imports) is not bool or type(wide) is not bool or type(stream_calls) is not bool
+                or stream_calls and not (wide and collect_imports)):
             raise ValueError("Choose the import and frame traversal policies.")
         self.collect_imports = collect_imports
         self._stubs = {}
         self.wide = wide
+        self.stream_calls = stream_calls
         self.stopped = cancelled or (lambda: False)
         self._cancel()
         self.stream = self.core = None
@@ -131,8 +134,9 @@ class RangeReader:
             verified = time.monotonic()
             self.core, self.decode_error, api = _decoder(self.arm)
             self.snapshot = identity(RANGE_PROFILE, mid, module["sha256"], module["profile"], meta["snapshot"], api)
+            prefix = STREAM_PREFIX if stream_calls else WIDE_PREFIX
             if wide:
-                self.snapshot = identity(WIDE_PREFIX, self.snapshot, _WIDE_BYTES, _WIDE_STEPS, _WIDE_BLOCKS)
+                self.snapshot = identity(prefix, self.snapshot, _WIDE_BYTES, _WIDE_STEPS, _WIDE_BLOCKS)
             self.metadata = {
                 "module": mid, "sha256": module["sha256"], "catalog": meta["snapshot"],
                 "snapshot": self.snapshot, "profile": RANGE_PROFILE, "engine_profile": module["profile"],
@@ -150,7 +154,7 @@ class RangeReader:
                 self.metadata.update(profile=IMPORT_PROFILE, snapshot=self.snapshot, plt=plt)
                 self.metadata["timings_ms"].update(plt=_clock(started_plt), elapsed=_clock(started))
             if wide:
-                self.snapshot = WIDE_PREFIX + self.snapshot
+                self.snapshot = prefix + self.snapshot
                 self.metadata["snapshot"] = self.snapshot
         except BaseException:
             self.close()
@@ -238,7 +242,8 @@ class RangeReader:
         def report(reason):
             status = "unavailable" if not self._stubs else "partial" if reason else "available"
             return {"status": status, "reason": reason, "stubs": len(self._stubs), "omitted": omitted,
-                    "digest": digest.hexdigest(), "partial": True, "per_range_limit": _IMPORTS_PER_RANGE,
+                    "digest": digest.hexdigest(), "partial": True,
+                    "per_range_limit": _WIDE_STEPS if self.stream_calls else _IMPORTS_PER_RANGE,
                     "truncated": truncated}
 
         if self.arm:
@@ -295,7 +300,11 @@ class RangeReader:
         return result
 
     def batches(self, after=0, limit=128):
-        """Yield complete, bounded batches. Resume only from a matching snapshot."""
+        """Consume each optional continuation before advancing or closing the reader.
+
+        A batch and its continuation share one checkpoint. Resume only from a
+        matching snapshot after committing the entire batch.
+        """
         if (type(after) is not int or not 0 <= after <= self.total
                 or type(limit) is not int or not 1 <= limit <= _MAX_ROWS):
             raise ValueError("Choose a committed sequence and a page of 1 to 512 declarations.")
@@ -311,6 +320,7 @@ class RangeReader:
                     raise Unavailable("Unwind metadata budget exhausted.") from exc
                 frames = None
             items, edges, imports = [], [], []
+            self._continuation = None
             omitted = 0
             first = after + 1
             for index in range(after, min(self.total, after + limit)):
@@ -321,7 +331,8 @@ class RangeReader:
                 imports.extend(additional)
                 omitted += skipped
                 after += 1
-                if len(edges) >= _BATCH_EDGES or len(imports) >= _IMPORT_BATCH or time.monotonic() - began >= 1.5:
+                if (self._continuation or len(edges) >= _BATCH_EDGES or len(imports) >= _IMPORT_BATCH
+                        or time.monotonic() - began >= 1.5):
                     break
             self._check()
             result = {"snapshot": self.snapshot, "first": first, "last": after,
@@ -330,6 +341,8 @@ class RangeReader:
             if self.collect_imports:
                 result.update(imports=imports, imports_omitted=omitted,
                               imports_reason="import-site-limit" if omitted else "")
+            if self._continuation:
+                result["continuation"] = self._continuation
             yield result
 
     def _range(self, reader, frames, index):
@@ -388,12 +401,45 @@ class RangeReader:
                 break
             cap -= seen
 
+    def _more_calls(self, row, data, address, offsets):
+        """Expand packed offsets from one saturated frame in the original transaction."""
+        from .deep_preview import _direct
+        size = 4 if self.arm else 5
+        for begin in range(0, len(offsets), _IMPORT_BATCH):
+            self._check()
+            edges, imports = [], []
+            for marker in offsets[begin:begin + _IMPORT_BATCH]:
+                at = marker & ~_IMPORTED
+                raw = data[at:at + size]
+                pc = address + at
+                target = _direct(raw, pc, self.arm)
+                decoded = next(self.core.disasm_lite(raw, pc, 1), None)
+                if target is None or not decoded or decoded[:2] != (pc, size) or decoded[2] not in ("bl", "call"):
+                    raise Unavailable("A continued call could not be verified.")
+                target -= self.base
+                item = dict(source_seq=row["seq"], source=row["rva"], site=hex(pc - self.base),
+                            address=hex(pc), bytes=raw.hex(" "), origin=self.origin,
+                            text=(decoded[2] + " " + decoded[3]).rstrip())
+                if marker & _IMPORTED:
+                    imports.append(dict(item, stub=dict(self._stubs[target])))
+                else:
+                    pos = bisect_left(self.starts, target)
+                    if pos == self.total or self.starts[pos] != target:
+                        raise Unavailable("A continued target no longer matches the catalog.")
+                    edges.append(dict(item, target_seq=pos + 1, target=hex(target), kind="direct"))
+            yield edges, imports
+        self._check()
+
     def _walk(self, row, data, address, *, wide=False):
         from .deep_preview import _branch, _direct
         # Only direct transfers within this FDE are traversed. A branch to
         # the interior of another instruction invalidates this range's edges.
         pending, visited, edges = [0], bytearray(len(data)), []
         imports, omitted = [], 0
+        # At most two 32-bit offsets per decoded instruction. Keep at most
+        # one extended frame in flight, independent of the catalog size.
+        extra = array("I") if wide and self.stream_calls else None
+        extra_edges = 0
         stubs = self._stubs
         arm, base = self.arm, self.base
         blocks = count = decoded = computed = unknown = 0
@@ -459,8 +505,13 @@ class RangeReader:
                             # This extra observation never promotes a call to an
                             # exact-start edge or reduces the unknown count.
                             text = (mnemonic + " " + operands).rstrip()
-                            if len(imports) >= _IMPORTS_PER_RANGE or len(text.encode()) > 256:
+                            if len(text.encode()) > 256:
                                 omitted += 1
+                            elif len(imports) >= _IMPORTS_PER_RANGE:
+                                if extra is None:
+                                    omitted += 1
+                                else:
+                                    extra.append(_IMPORTED | (at - size))
                             else:
                                 imports.append({"source_seq": row["seq"], "source": row["rva"],
                                                 "site": hex(location - base), "address": hex(location),
@@ -471,7 +522,11 @@ class RangeReader:
                             unknown += 1
                             continue
                         if len(edges) >= _MAX_STEPS:
-                            problems.add("direct-call-limit")
+                            if extra is None:
+                                problems.add("direct-call-limit")
+                            else:
+                                extra.append(at - size)
+                                extra_edges += 1
                             continue
                         edges.append({"source_seq": row["seq"], "target_seq": pos + 1,
                                       "source": row["rva"], "site": hex(location - base),
@@ -507,9 +562,13 @@ class RangeReader:
             edges.clear()
             imports.clear()
             omitted = 0
+            extra_edges = 0
+        elif extra:
+            self._continuation = self._more_calls(row, data, address, extra)
+            row["continued"] = len(extra)
         if decoded < row["size"] and not problems:
             problems.add("unvisited-bytes")
-        row.update(decoded_bytes=decoded, instructions=count, matched=len(edges), computed=computed,
+        row.update(decoded_bytes=decoded, instructions=count, matched=len(edges) + extra_edges, computed=computed,
                    unknown=unknown, status="partial" if problems else "observed", reason=",".join(sorted(problems)))
         edges.sort(key=lambda edge: int(edge["site"], 16))
         if imports:

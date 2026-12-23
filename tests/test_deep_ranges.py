@@ -71,7 +71,42 @@ class RangeStore(unittest.TestCase):
         edge, = page["items"]
         self.assertEqual(edge["site"], hex(0x1000 + gap + 5))
         self.assertEqual(edge["target"], hex(0x1000 + len(body)))
-        self.assertTrue(self.read(deep_views.workspace, pid)["early"]["decoder_profile"].endswith("/wide-1"))
+        self.assertTrue(self.read(deep_views.workspace, pid)["early"]["decoder_profile"].endswith("/wide-2"))
+
+    @unittest.skipUnless(examples.CAPSTONE, "Optional decoder")
+    def test_dense_frame_cancel_during_continuation_rolls_back_the_whole_frame(self):
+        import struct
+        count = 2999
+        body = b"".join(struct.pack("<Bi", 0xe8, (count-i-1)*5 + 1) for i in range(count)) + b"\xc3"
+        pid = self.upload([("dense.so", examples.image(body, b"\xc3"))])
+        mid, = self.index(pid)
+        real = ranges._commit
+
+        def stop_after_first_chunk(store, pid, mid, state, batch, started):
+            self.assertEqual(len(batch["edges"]), 2048)
+            saved = batch["continuation"]
+            def stop():
+                yield next(saved)
+                raise InterruptedError
+            batch["continuation"] = stop()
+            return real(store, pid, mid, state, batch, started)
+
+        with patch.object(ranges, "_commit", side_effect=stop_after_first_chunk):
+            self.assertFalse(ranges.run(self.store, pid, mid))
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM range_calls").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT processed FROM range_state").fetchone()[0], 0)
+        with patch.object(ranges.deep_inputs, "space", side_effect=ranges.deep_inputs.DiskReserveError) as reserve:
+            with self.assertRaises(ranges.deep_inputs.DiskReserveError):
+                ranges.run(self.store, pid, mid)
+            reserve.assert_called_once_with(self.store.root, (8 << 20) + (count - 2048) * 4096)
+        self.assertEqual(self.read(ranges.page, pid, mid)["processed"], 0)
+        self.assertTrue(ranges.run(self.store, pid, mid))
+        page = self.read(ranges.page, pid, mid, "0x1000")
+        self.assertEqual((page["edges"], page["source"]["matched"]), (count, count))
+        self.assertEqual(page["source"]["status"], "observed")
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT count(DISTINCT site) FROM range_calls").fetchone()[0], count)
 
     @unittest.skipUnless(examples.CAPSTONE, "Optional decoder")
     def test_wide_traversal_keeps_near_calls_even_if_the_far_path_exhausts_the_budget(self):

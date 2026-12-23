@@ -38,15 +38,19 @@ class Calls(unittest.TestCase):
         mid, = self.index(pid)
         with ranges.reader.RangeReader(self.store, pid, mid, collect_imports=True) as older:
             self.assertEqual([x["site"] for x in next(older.batches(after=1))["imports"]], ["0x1014"])
+        with ranges.reader.RangeReader(self.store, pid, mid, collect_imports=True, wide=True) as pilot:
+            original = next(pilot.batches(after=1))
+            self.assertEqual(len(original["imports"]), 256)
+            self.assertEqual(original["imports_omitted"], 5)
         self.assertTrue(ranges.run(self.store, pid, mid))
         with self.store.db() as db:
             status, reason = db.execute("SELECT status,reason FROM range_state").fetchone()
             self.assertEqual(status, "indexed", reason)
             sites = {int(r[0], 16) for r in db.execute("SELECT site FROM api_sites WHERE seq=2")}
-            self.assertEqual(len(sites), 256)
+            self.assertEqual(len(sites), 261)
             self.assertIn(start + 20, sites)
             self.assertIn(start + far, sites)
-            self.assertEqual(db.execute("SELECT clipped FROM api_state").fetchone()[0], 5)
+            self.assertEqual(db.execute("SELECT clipped FROM api_state").fetchone()[0], 0)
 
     def ingest(self, supplier=True):
         inputs = [("app.so", image())]

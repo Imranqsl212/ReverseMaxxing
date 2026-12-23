@@ -92,26 +92,46 @@ def _commit(store, pid, mid, state, batch, started):
                                 WHERE cid=? AND seq BETWEEN ? AND ?""", (state["cid"], first, last)))
         if any(starts.get(i["seq"]) != i["rva"] for i in items):
             raise ValueError("The candidate no longer matches the declaration.")
-        for edge in links:
-            target = edge["target_seq"]
-            if target not in starts:
-                record = db.execute("SELECT rva FROM catalog_starts WHERE cid=? AND seq=?",
-                                    (state["cid"],target)).fetchone()
-                starts[target] = record[0] if record else None
-            if (edge["kind"] != "direct" or not first <= edge["source_seq"] <= last
-                    or starts[edge["source_seq"]] != edge["source"] or not starts[target]
-                    or starts[target] != edge["target"]):
-                raise ValueError("Unbound candidate call.")
+        def insert_edges(edges):
+            targets = starts.copy()
+            for edge in edges:
+                target = edge["target_seq"]
+                if target not in targets:
+                    record = db.execute("SELECT rva FROM catalog_starts WHERE cid=? AND seq=?",
+                                        (state["cid"],target)).fetchone()
+                    targets[target] = record[0] if record else None
+                if (edge["kind"] != "direct" or not first <= edge["source_seq"] <= last
+                        or starts[edge["source_seq"]] != edge["source"] or not targets[target]
+                        or targets[target] != edge["target"]):
+                    raise ValueError("Unbound candidate call.")
+            db.executemany("""INSERT INTO range_calls(rid,src,dst,site,address,bytes,text) VALUES(?,?,?,?,?,?,?)""",
+                           ((rid, e["source_seq"], e["target_seq"], e["site"], e["address"], e["bytes"], e["text"])
+                            for e in edges))
+
         db.executemany("INSERT INTO range_rows VALUES(?,?,?)",
                        ((rid, item["seq"], dump(item)) for item in items))
         deep_calls.commit(db, state, batch, starts)
-        db.executemany("""INSERT INTO range_calls(rid,src,dst,site,address,bytes,text) VALUES(?,?,?,?,?,?,?)""",
-                       ((rid, e["source_seq"], e["target_seq"], e["site"], e["address"], e["bytes"], e["text"])
-                        for e in links))
+        insert_edges(links)
+        count = len(links)
+        expected = items[-1].get("continued", 0)
+        if expected or "continuation" in batch:
+            if not state["snapshot"].startswith(reader.STREAM_PREFIX) or not expected:
+                raise ValueError("Unexpected continuation policy.")
+            for edges, sites in batch.get("continuation", ()):
+                length = len(edges) + len(sites)
+                if (not 0 < length <= min(expected, reader._IMPORT_BATCH)
+                        or any(item["source_seq"] != last for item in edges + sites)):
+                    raise ValueError("Invalid continuation page.")
+                deep_calls.commit(db, state, dict(batch, imports=sites, imports_omitted=0), starts)
+                insert_edges(edges)
+                count += len(edges)
+                expected -= length
+            if expected or count != sum(item["matched"] for item in items):
+                raise ValueError("The saved call count would be incomplete.")
         skipped = sum(x["status"] == "skipped" for x in items)
         limited = sum(x["status"] == "partial" for x in items)
         db.execute("""UPDATE range_state SET processed=?,edges=edges+?,skipped=skipped+?,limited=limited+?,
-                  status=? WHERE rid=?""", (last, len(links), skipped, limited,
+                  status=? WHERE rid=?""", (last, count, skipped, limited,
                                              "indexed" if last == state["total"] else "running", rid))
         _record(db, pid, mid, started, first=first, last=last, outcome="committed",
                 timings=batch["timings_ms"], more=last+1 if batch["next"] else None)
@@ -135,9 +155,10 @@ def run(store, pid, mid, cancelled=lambda: False, *, batch_size=128):
                 profile = last["profile"]
         # Resume the exact policy that produced the saved rows, even if an
         # earlier version stopped just after storing its snapshot.
-        wide = last is None or last["snapshot"].startswith(reader.WIDE_PREFIX)
+        streaming = last is None or last["snapshot"].startswith(reader.STREAM_PREFIX)
+        wide = streaming or last["snapshot"].startswith(reader.WIDE_PREFIX)
         with reader.RangeReader(store, pid, mid, cancelled, collect_imports=profile == deep_calls.PROFILE,
-                                wide=wide) as stream:
+                                wide=wide, stream_calls=streaming) as stream:
             state = _begin(store,pid,mid,stream.summary(),started)
             if not state:
                 return False
@@ -145,7 +166,10 @@ def run(store, pid, mid, cancelled=lambda: False, *, batch_size=128):
             for batch in stream.batches(after=state["processed"], limit=batch_size):
                 if cancelled():
                     return False
-                deep_inputs.space(store.root, 8 << 20)
+                # Reserve additional room for the rows and indexes of a
+                # dense frame before beginning its atomic transaction.
+                extra = batch["items"][-1].get("continued", 0)
+                deep_inputs.space(store.root, (8 << 20) + extra * 4096)
                 if not _commit(store,pid,mid,state,batch,started):
                     return False
                 started = monotonic()

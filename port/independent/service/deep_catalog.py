@@ -194,7 +194,9 @@ def early(db, pid):
         result["incomplete"] += row["status"] != "ready"
         result["foreign_modules"] += row["foreign_only"]
         if row["frames"] or row["range_status"] == "indexed":
-            policies.add(row["range_snapshot"].startswith(deep_engine_ranges.WIDE_PREFIX))
+            policies.add(next((prefix for prefix in (deep_engine_ranges.STREAM_PREFIX,
+                                                     deep_engine_ranges.WIDE_PREFIX)
+                               if row["range_snapshot"].startswith(prefix)), ""))
             result["range_modules"] += 1
             result["import_modules"] += row["imports_status"] in ("available", "partial")
         for field in ("frames", "direct", "sites", "limited"):
@@ -203,8 +205,8 @@ def early(db, pid):
     # references between reports made with the same traversal limits.
     if len(policies) > 1:
         result["decoder_profile"] = None
-    elif True in policies and result["decoder_profile"]:
-        result["decoder_profile"] += "/" + deep_engine_ranges.WIDE_PREFIX.rstrip("/")
+    elif policies and "" not in policies and result["decoder_profile"]:
+        result["decoder_profile"] += "/" + policies.pop().rstrip("/")
     return result
 
 
