@@ -114,6 +114,7 @@ Late pages cannot overwrite committed results. An engine timeout leaves the requ
 
 - `ready` concerns import. `indexed` means every module in a nonempty ready set has progressed beyond function enumeration without an incomplete flag.
 - `remaining = known - successful - partial - errors - skipped` counts detected functions only. Zero remaining can coexist with errors or unsupported inputs.
+- `external_placeholders` counts a subset of partial bodies. These are one-byte thunks in uninitialized Ghidra EXTERNAL memory, with a direct external binding and an empty, unclipped listing. Their diagnostic C text is preserved. A null count means at least one partial body lacks the provenance check. Older saved bodies remain unchanged.
 - Byte coverage uses the union of attributed executable ranges. A gap can contain data or padding. Even a complete project can have unresolved import bindings, missing debug information and unfinished optional indexes.
 
 For older edges, `transfer="flow"` can preserve a known destination without identifying the original instruction. A stored origin of `Ghidra call instruction` is presented as `Ghidra call flow` with the old value in `recorded_origin`. Inspect `transfer`, `status`, candidates and conflicts separately.
@@ -124,6 +125,7 @@ For older edges, `transfer="flow"` can preserve a known destination without iden
 | --- | --- |
 | `deep-catalog-1` | Loader dependencies, exports, imports and candidate starts can appear before full function analysis. |
 | `deep-ranges/1/Capstone-<version>` | ELF64 x86-64 and arm64 require a complete start catalog, supported `.eh_frame_hdr` metadata and Capstone. |
+| Decoder summary with `/wide-1` | New project passes prioritize the original 16 KiB window before following more distant branches inside the verified frame. Each frame is bounded by 512 KiB, 131,072 instructions, 16,384 traversal blocks, 2,048 direct calls and 256 import observations. Existing passes resume with their saved limits. Mixed traversal policies disable reference count comparisons. |
 | Range profile with `/plt-1` | Imported call sites cover direct calls through verified stubs in decoded ELF x86-64 frames. A legacy direct-call pass keeps its profile and cursor. Missing sites remain a limitation. Even an `indexed` API call search returns `partial=true`. |
 | `elf64-checked-frame/1` | A checked ELF x86-64 fragment requires a paused, compatible project and an idle runner. The cached rendering is partial and leaves project progress unchanged. |
 | `mach-cxx/1/arm64-itanium-class-si` | Mach-O arm64 class evidence covers limited Itanium metadata. Results remain partial or unavailable. |

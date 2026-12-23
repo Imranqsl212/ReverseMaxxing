@@ -58,6 +58,54 @@ class RangeStore(unittest.TestCase):
             self.read(ranges.page, other, mid, "0x100b", "in", cursor=two["incoming_cursor"])
 
     @unittest.skipUnless(examples.CAPSTONE, "Optional decoder")
+    def test_deep_pass_follows_far_in_frame_branches_and_binds_late_sites(self):
+        import struct
+        gap = 90000
+        body = b"\xe9" + struct.pack("<i", gap) + b"\x90" * gap + bytes.fromhex("e801000000 c3")
+        pid = self.upload([("large.so", examples.image(body, b"\xc3"))])
+        mid, = self.index(pid)
+        self.assertTrue(ranges.run(self.store, pid, mid))
+        page = self.read(ranges.page, pid, mid, "0x1000")
+        self.assertEqual(page["source"]["decoded_bytes"], 11)
+        self.assertEqual(page["source"]["reason"], "unvisited-bytes")
+        edge, = page["items"]
+        self.assertEqual(edge["site"], hex(0x1000 + gap + 5))
+        self.assertEqual(edge["target"], hex(0x1000 + len(body)))
+        self.assertTrue(self.read(deep_views.workspace, pid)["early"]["decoder_profile"].endswith("/wide-1"))
+
+    @unittest.skipUnless(examples.CAPSTONE, "Optional decoder")
+    def test_wide_traversal_keeps_near_calls_even_if_the_far_path_exhausts_the_budget(self):
+        import struct
+        distant = 0x4100
+        data = bytearray(distant)
+        data.extend(b"\xeb\x00" * 300 + b"\xc3")
+        struct.pack_into("<2sBi", data, 0, b"\x75\x0e", 0xe9, distant - 7)
+        struct.pack_into("<BiB", data, 16, 0xe8, len(data) - 21, 0xc3)
+        pid = self.upload([("wide.so", examples.image(bytes(data), b"\xc3"))])
+        mid, = self.index(pid)
+        with patch.object(ranges.reader, "_WIDE_BLOCKS", 280):
+            self.assertTrue(ranges.run(self.store, pid, mid))
+        page = self.read(ranges.page, pid, mid, "0x1000")
+        self.assertIn("traversal-limit", page["source"]["reason"])
+        self.assertEqual([edge["site"] for edge in page["items"]], ["0x1010"])
+
+    @unittest.skipUnless(examples.CAPSTONE, "Optional decoder")
+    def test_resume_keeps_the_original_limits_on_a_partially_saved_pass(self):
+        body = b"\x90" * 20000 + b"\xc3"
+        pid = self.upload([("old.so", examples.image(b"\xc3", body))])
+        mid, = self.index(pid)
+        with ranges.reader.RangeReader(self.store, pid, mid, collect_imports=True) as legacy:
+            state = ranges._begin(self.store, pid, mid, legacy.summary(), ranges.monotonic())
+            self.assertTrue(ranges._commit(self.store, pid, mid, state, next(legacy.batches(limit=1)),
+                                           ranges.monotonic()))
+        self.assertTrue(ranges.run(self.store, pid, mid))
+        page = self.read(ranges.page, pid, mid, "0x1001")
+        self.assertEqual(page["source"]["instructions"], 2048)
+        self.assertIn("clipped-range", page["source"]["reason"])
+        self.assertEqual(self.read(deep_views.workspace, pid)["early"]["decoder_profile"],
+                         ranges.reader.RANGE_PROFILE)
+
+    @unittest.skipUnless(examples.CAPSTONE, "Optional decoder")
     def test_pause_restart_cursor_and_reuse_preserve_the_original_counts(self):
         pid, mid = self.fixture()
         self.assertEqual(self.read(ranges.waiting, pid), [mid])

@@ -174,7 +174,9 @@ def early(db, pid):
     result = dict(_ZERO, catalogs=0, incomplete=0, frames=0, direct=0, sites=0, limited=0,
                   range_modules=0, import_modules=0, foreign_modules=0, catalog_profile=Catalog.profile,
                   decoder_profile=profile if re.fullmatch(r"deep-ranges/1/Capstone-[\w.+-]{1,32}", profile) else None)
+    policies = set()
     for row in db.execute("""SELECT c.indexed,c.status,coalesce(r.processed,l.processed,0) AS frames,
+            coalesce(r.snapshot,l.snapshot,'') AS range_snapshot,
             coalesce(r.edges,l.edges,0) AS direct,coalesce(a.sites,0) AS sites,
             coalesce(r.limited,l.limited,0) AS limited,a.status AS imports_status,
             coalesce(r.status,l.status) AS range_status,
@@ -192,10 +194,17 @@ def early(db, pid):
         result["incomplete"] += row["status"] != "ready"
         result["foreign_modules"] += row["foreign_only"]
         if row["frames"] or row["range_status"] == "indexed":
+            policies.add(row["range_snapshot"].startswith(deep_engine_ranges.WIDE_PREFIX))
             result["range_modules"] += 1
             result["import_modules"] += row["imports_status"] in ("available", "partial")
         for field in ("frames", "direct", "sites", "limited"):
             result[field] += row[field]
+    # A mixed project may span application updates. Only compare initial
+    # references between reports made with the same traversal limits.
+    if len(policies) > 1:
+        result["decoder_profile"] = None
+    elif True in policies and result["decoder_profile"]:
+        result["decoder_profile"] += "/" + deep_engine_ranges.WIDE_PREFIX.rstrip("/")
     return result
 
 

@@ -18,6 +18,36 @@ class Calls(unittest.TestCase):
     index = fixture.ModuleCatalog.index
     read = fixture.ModuleCatalog.read
 
+    @unittest.skipUnless(drawings.frames.CAPSTONE, "Optional decoder")
+    def test_distant_imports_cannot_displace_an_earlier_verified_site(self):
+        import struct
+        data = bytearray(drawings.drawing())
+        start, far = 0x1000, 20000
+        body = bytearray(far)
+        struct.pack_into("<2sBi", body, 0, b"\x75\x12", 0xe9, far - 7)
+        struct.pack_into("<BiB", body, 20, 0xe8, 0x650 - start - 25, 0xc3)
+        for _ in range(260):
+            body.extend(struct.pack("<Bi", 0xe8, 0x650 - start - len(body) - 5))
+        body.append(0xc3)
+        data.extend(bytes(start - len(data)) + body)
+        struct.pack_into("<H", data, 56, 6)
+        struct.pack_into("<II6Q", data, 64 + 56*5, 1, 5, start, 0x400000 + start, 0, len(body), len(body), 16)
+        struct.pack_into("<ii", data, 0x414, start - 0x400, 0x80)
+        struct.pack_into("<IIii", data, 0x480, 20, 0x44, start - 0x488, len(body))
+        pid = self.upload([("large.so", bytes(data))])
+        mid, = self.index(pid)
+        with ranges.reader.RangeReader(self.store, pid, mid, collect_imports=True) as older:
+            self.assertEqual([x["site"] for x in next(older.batches(after=1))["imports"]], ["0x1014"])
+        self.assertTrue(ranges.run(self.store, pid, mid))
+        with self.store.db() as db:
+            status, reason = db.execute("SELECT status,reason FROM range_state").fetchone()
+            self.assertEqual(status, "indexed", reason)
+            sites = {int(r[0], 16) for r in db.execute("SELECT site FROM api_sites WHERE seq=2")}
+            self.assertEqual(len(sites), 256)
+            self.assertIn(start + 20, sites)
+            self.assertIn(start + far, sites)
+            self.assertEqual(db.execute("SELECT clipped FROM api_state").fetchone()[0], 5)
+
     def ingest(self, supplier=True):
         inputs = [("app.so", image())]
         if supplier:

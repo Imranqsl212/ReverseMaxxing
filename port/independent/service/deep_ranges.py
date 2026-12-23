@@ -133,7 +133,11 @@ def run(store, pid, mid, cancelled=lambda: False, *, batch_size=128):
                 return True
             if last:
                 profile = last["profile"]
-        with reader.RangeReader(store, pid, mid, cancelled, collect_imports=profile == deep_calls.PROFILE) as stream:
+        # Resume the exact policy that produced the saved rows, even if an
+        # earlier version stopped just after storing its snapshot.
+        wide = last is None or last["snapshot"].startswith(reader.WIDE_PREFIX)
+        with reader.RangeReader(store, pid, mid, cancelled, collect_imports=profile == deep_calls.PROFILE,
+                                wide=wide) as stream:
             state = _begin(store,pid,mid,stream.summary(),started)
             if not state:
                 return False

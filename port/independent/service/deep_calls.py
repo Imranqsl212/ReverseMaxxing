@@ -83,14 +83,18 @@ def commit(db, state, batch, starts):
     meta = db.execute("SELECT metadata FROM catalog_state WHERE cid=?", (state["cid"],)).fetchone()
     base = int(json.loads(meta[0])["imagebase"], 16)
     prepared, rows = {}, []
+    wide = state["snapshot"].startswith(reader.WIDE_PREFIX)
+    sizes = {row["seq"]: row.get("size") for row in batch["items"]} if wide else {}
     for item in sites:
         seq = item["source_seq"]
         site, stub = hexadecimal(item["site"]), item["stub"]
         thunk = hexadecimal(stub["thunk"])
         instruction = bytes.fromhex(item["bytes"])
         at = int(site,16)
+        length = min(sizes.get(seq) or 0, reader._WIDE_BYTES) if wide else reader._MAX_BYTES
+        start = int(item["source"], 16)
         if (not batch["first"] <= seq <= batch["last"] or starts.get(seq) != item["source"]
-                or not int(item["source"],16) <= at < int(item["source"],16) + 16384
+                or not start <= at <= start + length - 5
                 or int(hexadecimal(item["address"]),16) != base + at
                 or len(instruction) != 5 or instruction[0] != 0xe8
                 or at + 5 + int.from_bytes(instruction[1:], "little", signed=True) != int(thunk,16)):

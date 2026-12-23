@@ -33,7 +33,15 @@ IMPORT_PROFILE = RANGE_PROFILE + "/plt-1"
 _MAX_BYTES = 16 << 10
 _MAX_STEPS = 2048
 _MAX_BLOCKS = 256
+# A full project pass may follow a distant in-frame target. Keep legacy
+# checkpoints and short previews on their original traversal budget. Neither
+# mode increases the number of retained calls per frame.
+WIDE_PREFIX = "wide-1/"
+_WIDE_BYTES = 512 << 10
+_WIDE_STEPS = 131072
+_WIDE_BLOCKS = 16384
 _BLOCK = 128
+_DECODE_WINDOW = 32
 _BATCH_EDGES = 1024
 _MAX_ROWS = 512
 _IMPORTS_PER_RANGE = 256
@@ -91,13 +99,14 @@ def _decoder(arm):
 class RangeReader:
     """Use on one worker thread, in a context manager. No writes are performed."""
 
-    def __init__(self, store, pid, mid, cancelled=None, *, collect_imports=False):
+    def __init__(self, store, pid, mid, cancelled=None, *, collect_imports=False, wide=False):
         from . import deep_catalog as catalog
         from .deep_index import identity
-        if type(collect_imports) is not bool:
-            raise ValueError("Choose whether to include import observations.")
+        if type(collect_imports) is not bool or type(wide) is not bool:
+            raise ValueError("Choose the import and frame traversal policies.")
         self.collect_imports = collect_imports
         self._stubs = {}
+        self.wide = wide
         self.stopped = cancelled or (lambda: False)
         self._cancel()
         self.stream = self.core = None
@@ -122,6 +131,8 @@ class RangeReader:
             verified = time.monotonic()
             self.core, self.decode_error, api = _decoder(self.arm)
             self.snapshot = identity(RANGE_PROFILE, mid, module["sha256"], module["profile"], meta["snapshot"], api)
+            if wide:
+                self.snapshot = identity(WIDE_PREFIX, self.snapshot, _WIDE_BYTES, _WIDE_STEPS, _WIDE_BLOCKS)
             self.metadata = {
                 "module": mid, "sha256": module["sha256"], "catalog": meta["snapshot"],
                 "snapshot": self.snapshot, "profile": RANGE_PROFILE, "engine_profile": module["profile"],
@@ -138,6 +149,9 @@ class RangeReader:
                 self.snapshot = identity(IMPORT_PROFILE, self.snapshot, plt)
                 self.metadata.update(profile=IMPORT_PROFILE, snapshot=self.snapshot, plt=plt)
                 self.metadata["timings_ms"].update(plt=_clock(started_plt), elapsed=_clock(started))
+            if wide:
+                self.snapshot = WIDE_PREFIX + self.snapshot
+                self.metadata["snapshot"] = self.snapshot
         except BaseException:
             self.close()
             raise
@@ -336,19 +350,45 @@ class RangeReader:
             try:
                 extent = frames.extent(address)
                 offset, _ = unwind._segment(self.loads, address, extent["size"], code=True)
-                length = min(_MAX_BYTES, self.sizes[index] or _MAX_BYTES, extent["size"])
+                ceiling = _WIDE_BYTES if self.wide else _MAX_BYTES
+                length = min(ceiling, self.sizes[index] or ceiling, extent["size"])
                 if index + 1 < self.total:
                     length = min(length, self.starts[index + 1] - start)
                 row.update(end=extent["end"], size=extent["size"], origin=extent["origin"],
                            cie_rva=extent["cie_rva"], fde_rva=extent["fde_rva"])
-                return (row, *self._walk(row, reader.read(offset, length), address))
+                if length <= _MAX_BYTES:
+                    data = reader.read(offset, length)
+                else:
+                    data = bytearray()
+                    while len(data) < length:
+                        self._cancel()
+                        data.extend(reader.read(offset + len(data), min(_MAX_BYTES, length - len(data))))
+                return (row, *self._walk(row, data, address, wide=self.wide))
             except _Invalid as exc:
                 if str(exc) == "loader-metadata-budget":
                     raise Unavailable("Unwind metadata budget exhausted.") from exc
                 row["reason"] = "unsupported-frame"
         return row, [], [], 0
 
-    def _walk(self, row, data, address):
+    def _instructions(self, data, address, cap):
+        # Capstone materializes the whole request before the first yield.
+        # Decode smaller windows lazily so an early jump or return avoids
+        # speculative work. A window boundary is not a new traversal block.
+        width = 4 if self.arm else 15
+        offset = 0
+        while cap and offset < len(data):
+            limit = min(_DECODE_WINDOW, cap)
+            chunk = data[offset:offset + limit * width]
+            seen = 0
+            for item in self.core.disasm_lite(chunk, address + offset, limit):
+                yield item
+                offset += item[1]
+                seen += 1
+            if seen != limit:
+                break
+            cap -= seen
+
+    def _walk(self, row, data, address, *, wide=False):
         from .deep_preview import _branch, _direct
         # Only direct transfers within this FDE are traversed. A branch to
         # the interior of another instruction invalidates this range's edges.
@@ -360,25 +400,40 @@ class RangeReader:
         problems = set()
         if len(data) < row["size"]:
             problems.add("clipped-range")
-        while pending and count < _MAX_STEPS and blocks < _MAX_BLOCKS:
+        steps = _WIDE_STEPS if wide else _MAX_STEPS
+        block_limit = _WIDE_BLOCKS if wide else _MAX_BLOCKS
+        # Finish the original window in its original order. Following a new
+        # distant branch immediately could exhaust the page or traversal
+        # budget before a previously confirmed call on the other arm.
+        near = wide and len(data) > _MAX_BYTES
+        deferred = []
+        while (pending or deferred) and count < steps and blocks < block_limit:
             self._cancel()
+            if not pending:
+                pending, deferred, near = deferred, [], False
             at = pending.pop()
+            if near and at >= _MAX_BYTES:
+                deferred.append(at)
+                continue
             if visited[at]:
                 if visited[at] == 255:
                     problems.add("overlapping-instructions")
                     break
                 continue
             blocks += 1
-            cap = min(_BLOCK, _MAX_STEPS - count)
+            cap = min(_BLOCK, steps - count)
             chunk = data[at:at + cap * (4 if arm else 15)]
             before = count
             try:
-                for location, size, mnemonic, operands in self.core.disasm_lite(chunk, address + at, cap):
+                for location, size, mnemonic, operands in self._instructions(chunk, address + at, cap):
                     if at >= len(data) or location != address + at or not 0 < size <= 15 or (
                             arm and size != 4) or at + size > len(data) or not mnemonic:
                         problems.add("invalid-boundary")
                         break
                     if visited[at] and visited[at] != 255:
+                        break
+                    if near and at + size > _MAX_BYTES:
+                        deferred.append(at)
                         break
                     if visited[at] or size > 1 and any(visited[at + 1:at + size]):
                         problems.add("overlapping-instructions")
@@ -415,6 +470,9 @@ class RangeReader:
                         if pos == self.total or self.starts[pos] != target:
                             unknown += 1
                             continue
+                        if len(edges) >= _MAX_STEPS:
+                            problems.add("direct-call-limit")
+                            continue
                         edges.append({"source_seq": row["seq"], "target_seq": pos + 1,
                                       "source": row["rva"], "site": hex(location - base),
                                       "address": hex(location), "target": hex(target),
@@ -443,7 +501,7 @@ class RangeReader:
                 break
             if "overlapping-instructions" in problems:
                 break
-        if pending and (count >= _MAX_STEPS or blocks >= _MAX_BLOCKS):
+        if (pending or deferred) and (count >= steps or blocks >= block_limit):
             problems.add("traversal-limit")
         if "overlapping-instructions" in problems or "invalid-boundary" in problems:
             edges.clear()
