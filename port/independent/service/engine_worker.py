@@ -175,6 +175,38 @@ def _heap_args(compact):
     return ("-Xmx1800m", "-XX:ActiveProcessorCount=4")
 
 
+# Ghidra 12.2 release language sets. Each digest covers the source, every
+# include and every compiled file by name and content. These three sets
+# include only sibling files. New or locally edited kits use native Sleigh
+# timestamp handling until their outputs have been verified independently.
+_SLEIGH_SETS = {
+    "x86": "144abb4ae67eddb89e98c56fc3b90cb1093f93bbffb1880cb73ff0553b4b535e",
+    "AARCH64": "895e77e0ef1a15a54499d0f4187a374cf5b7c50b69990b18e2165635c071fe20",
+    "ARM": "39372a91bacbe7f879c9dcfd5f42d20650416516e0fde39e6cb3ed7cf696349f",
+}
+
+
+def _restore_sleigh_times(processors):
+    """Repair extraction order only in a worker's disposable processor copy."""
+    for processor, expected in _SLEIGH_SETS.items():
+        folder = processors / processor / "data/languages"
+        if not folder.is_dir():
+            continue
+        paths = [p for p in folder.iterdir() if p.suffix in (".sinc", ".slaspec", ".sla")]
+        latest = max((p.stat().st_mtime_ns for p in paths if p.suffix != ".sla"), default=0)
+        stale = [p for p in paths if p.suffix == ".sla" and p.stat().st_mtime_ns < latest]
+        if not stale or not all(p.is_file() for p in paths):
+            continue
+        hashes = {}
+        for path in paths:
+            with path.open("rb") as stream:
+                hashes[path.name] = hashlib.file_digest(stream, "sha256").hexdigest()
+        encoded = json.dumps(hashes, sort_keys=True, separators=(",", ":")).encode()
+        if hashlib.sha256(encoded).hexdigest() == expected:
+            for path in stale:
+                os.utime(path, ns=(path.stat().st_atime_ns, latest))
+
+
 def _runtime_install():
     """Give Sleigh a private processor tree without copying the JDK or full engine.
 
@@ -211,6 +243,7 @@ def _runtime_install():
                 (private / rel / item.name).symlink_to(item, target_is_directory=item.is_dir())
     for rel in (processors, utility):
         shutil.copytree(source / rel, private / rel, symlinks=True, ignore=skip_locks)
+    _restore_sleigh_times(private / processors)
     return private
 
 

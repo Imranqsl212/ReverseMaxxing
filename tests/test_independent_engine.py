@@ -415,6 +415,40 @@ class StaticEngine(unittest.IsolatedAsyncioTestCase):
         with patch.dict(os.environ,env), self.assertRaisesRegex(ValueError, "processor"):
             worker._runtime_install()
 
+    def test_private_sleigh_uses_only_exact_precompiled_sets(self):
+        worker = importlib.import_module(PACKAGE + ".engine_worker")
+        install = self.home / "install"
+        relative = Path("Ghidra/Processors/Example/data/languages")
+        languages = install / relative
+        languages.mkdir(parents=True)
+        (install / "Ghidra/Framework/Utility").mkdir(parents=True)
+        private = self.home / "cache"
+        private.mkdir()
+        files = {"a.sla": b"compiled", "a.slaspec": b"spec", "inc.sinc": b"include"}
+        stamp = 1_700_000_000
+        for index, (name, data) in enumerate(files.items()):
+            (languages / name).write_bytes(data)
+            os.utime(languages / name, (stamp, stamp + index))
+        pin = digest(json.dumps({k: digest(v) for k, v in files.items()},
+                                sort_keys=True, separators=(",", ":")).encode())
+        env = dict(GHIDRA_INSTALL_DIR=str(install), RMX_ENGINE_VIEW=str(private))
+        with patch.dict(os.environ, env), patch.object(worker, "_SLEIGH_SETS", {"Example": pin}, create=True):
+            def compiled():
+                target = worker._runtime_install() / relative / "a.sla"
+                self.assertEqual(target.read_bytes(), (languages / "a.sla").read_bytes())
+                self.assertEqual((languages / "a.sla").stat().st_mtime, stamp)
+                return target.stat().st_mtime
+            self.assertEqual(compiled(), stamp + 2)
+            for name in files:
+                with self.subTest(name=name):
+                    (languages / name).write_bytes(b"changed")
+                    os.utime(languages / name, (stamp, stamp if name == "a.sla" else stamp + 2))
+                    self.assertEqual(compiled(), stamp)
+                    (languages / name).write_bytes(files[name])
+                    os.utime(languages / name, (stamp, stamp if name == "a.sla" else stamp + 2))
+            (languages / "extra.sinc").touch()
+            self.assertEqual(compiled(), stamp)
+
     def _pair(self):
         worker = importlib.import_module(PACKAGE + ".engine_worker")
         self.loads, self.disposals, self.opens = [], [], []
