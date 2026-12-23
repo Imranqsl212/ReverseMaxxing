@@ -777,6 +777,8 @@ export function validRangePage(data,candidate,direction,anchor=null){
   if(data?.partial!==true||!['pending','running','partial','indexed','unavailable'].includes(data.status)||
       !['in','out'].includes(direction)||!Array.isArray(data.items)||
       ![data.processed,data.total,data.edges].every(n=>Number.isSafeInteger(n)&&n>=0)||data.processed>data.total)return false
+  // Only a running, partial or indexed pass can publish calls and cursors.
+  if((data.status==='pending'||data.status==='unavailable')&&(data.items.length||data.next!=null))return false
   if(data.source&&(data.source.rva!==candidate.rva||data.source.partial===false))return false
   if(anchor&&(direction!=='in'||!canLocateIncoming(anchor)||data.items.length!==1||data.next!==null||
       !callFields.every(key=>data.items[0]?.[key]===anchor[key])))return false

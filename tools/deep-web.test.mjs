@@ -751,6 +751,27 @@ test('An incoming call shortcut shows exactly the original instruction or report
   assert.ok(validRangePage(data,target,'in'))
 })
 
+test('A range index without published calls cannot supply rows or a continuation',()=>{
+  const from={rva:'0x120',address:'0x1000120'},to={rva:'0x8ff',address:'0x10008ff'}
+  const edge={kind:'direct',source:from.rva,target:to.rva,site:'0x1ad',address:'0x10001ad',
+    text:'call 0x10008ff',bytes:'e8 4d 07 00 00',origin:'local decoder',incoming_cursor:'one_link'}
+  const page={status:'indexed',partial:true,total:3,processed:3,edges:1,items:[edge],next:null}
+  for(const status of ['unavailable','pending']){
+    const empty={...page,status,items:[],processed:0,edges:0}
+    assert.ok(validRangePage(empty,to,'in'))
+    assert.ok(validRangePage(empty,from,'out'))
+    assert.equal(validRangePage({...page,status},to,'in',edge),false)
+    assert.equal(validRangePage({...page,status},from,'out'),false)
+    assert.equal(validRangePage({...page,status},to,'in'),false)
+    assert.equal(validRangePage({...empty,next:'stale'},to,'in'),false)
+  }
+  for(const status of ['running','partial']){
+    const published={...page,status,processed:1}
+    assert.ok(validRangePage(published,to,'in',edge))
+    assert.ok(validRangePage(published,from,'out'))
+  }
+})
+
 test('A stale response cannot confirm a call after refresh fails',async()=>{
   const {createRangeCalls}=await import('../port/independent/web/deep.js')
   const h=(type,props,...children)=>({type,props,children})
@@ -778,6 +799,17 @@ test('A stale response cannot confirm a call after refresh fails',async()=>{
   assert.equal(query.get('direction'),'in')
   assert.ok(by(selected,'range-match'))
   assert.equal(by(selected,'range-next'),undefined)
+  const refresh=reply.refresh
+  for(const status of ['unavailable','pending']){
+    reply={data:{...data,status},refresh}
+    const bad=show(target)
+    assert.equal(by(bad,'range-match'),undefined)
+    assert.equal(by(bad,'range-call'),undefined)
+    const failure=nodes(bad).find(n=>n.type==='failure')
+    assert.equal(failure.props.error.deepProblem,'receipt')
+    assert.equal(failure.props.retry,refresh)
+    assert.ok(by(bad,'range-all'))
+  }
   by(selected,'range-refresh').props.onClick()
   assert.equal(reply.loading,true)
   reply={data,error:Error('unavailable')}
