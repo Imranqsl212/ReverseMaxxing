@@ -303,8 +303,8 @@ def python_origins(key, headers):
     raise Invalid("Installed Python metadata differs from the reviewed project link")
 
 
-def python_packages(a, rows):
-    expected = kit.pins(ROOT / "port/requirements.txt")
+def python_packages(a, rows, *, modern=False):
+    expected = kit.pins(ROOT / "port/requirements.txt", modern=modern)
     installed, covered, packages = {}, set(), []
     base = RES + "packages/"
     for row in rows:
@@ -590,13 +590,15 @@ def editor_libraries(a, inputs):
                           virtual_member=name, virtual_bytes=len(data), **inputs[outer])
 
 
-def mac_dependencies(a, rows):
+def mac_dependencies(a, rows, *, modern=False, decoder=False):
     python = [r for r in rows if r["source"] == "Python METADATA"]
-    parts = python_packages(a, python)
+    parts = python_packages(a, python, modern=modern)
     npm = json.loads((ROOT / "port/package-lock.json").read_bytes())["packages"]
     names = {"Ghidra", "Java", "CPython", "Runno WASI", "react", "react-dom", "scheduler",
              "CPython WASI", "Clang WASI", "LLD WASI", "Lua WASI", "WasmEdge QuickJS",
              "QuickJS", "WASI libc and C++ headers", *FONTS.values()}
+    if decoder:
+        names.add("Capstone")
     require(names == {r["name"] for r in rows if r not in python}, "Unexpected primary dependency inventory")
     editor_inputs = verify_editor(a)
     parts.extend(editor_libraries(a, editor_inputs))
@@ -620,8 +622,28 @@ def mac_dependencies(a, rows):
             provenance["origins"] = [origin(spec["resolved"],"distribution",
                 "Tarball integrity recorded by package-lock.json. Installed bundle has a separate digest.",
                 tarball, "SHA-512")]
+        if name == "Capstone":
+            require(decoder and version == kit.decoder.VERSION and path == RES + kit.decoder.LIBRARY
+                    and notice == RES + kit.decoder.NOTICE, "Unexpected decoder metadata")
+            provenance["origins"] = [origin("https://github.com/capstone-engine/capstone/releases/tag/" + version,
+                "release-notes", "Capstone. The pinned Mac wheel and digest are recorded separately in decoder.py.")]
+        if name.startswith("Ghidra GNU demangler "):
+            gnu = kit.gnu
+            require(modern and version in gnu.VERSIONS and name == "Ghidra GNU demangler " + version
+                    and path == RES + gnu.HELPERS[gnu.VERSIONS.index(version)] and notice == RES + gnu.NOTICE
+                    and label == "GPL-3.0" and a.sha(path) in (
+                        gnu.RAW[r["path"]]["sha256"], gnu.SIGNED[r["path"]]["sha256"]),
+                    "Unexpected native GNU demangler")
+            provenance["origins"] = [origin(kit.engine122.GHIDRA_URL, "distribution",
+                "Source archive. The local arm64 helper has its own digest.", kit.engine122.GHIDRA_SHA, "SHA-256")]
+            exact = True
         if name in RUNTIME_SOURCES:
             expected, url = RUNTIME_SOURCES[name]
+            if modern and name in ("Java", "Ghidra"):
+                expected = kit.engine122.VERSIONS[name.lower()]
+                url = ("https://github.com/adoptium/temurin25-binaries/releases/tag/jdk-25.0.5.1%2B2"
+                       if name == "Java" else
+                       "https://github.com/NationalSecurityAgency/ghidra/releases/tag/Ghidra_12.2_build")
             require(version == expected, "Unexpected runtime release")
             provenance["origins"] = [origin(url, "release-notes",
                 "Upstream release reference. The application uses a selected runtime tree.")]
@@ -669,7 +691,9 @@ def mac(a):
             "Application metadata differs from the checked-in plist")
     catalog = json.loads(a.read(RES + "DEPENDENCIES.json"))
     kit.components.validate(catalog)
-    require(catalog["locks"] == kit.locks(), "Mac build locks differ from checkout")
+    modern = kit.engine122.check(catalog["files"])
+    decoder = kit.decoder.check(catalog["files"])
+    require(catalog["locks"] == kit.locks(modern=modern), "Mac build locks differ from checkout")
     app = {"version": info["CFBundleShortVersionString"], "build": info["CFBundleVersion"]}
     require(app == catalog["application"] and info["CFBundleExecutable"] == "ReverseMaxxing",
             "Application version or identity mismatch")
@@ -686,7 +710,7 @@ def mac(a):
     for name in ("LICENSE", "NOTICE.md", "PRIVACY.md"):
         require(a.sha(RES + name) == kit.sha256(ROOT / name), "Mac project notices differ from sources")
     rows = catalog["dependencies"]
-    return app, mac_dependencies(a, rows), declared_relationships(a, rows)
+    return app, mac_dependencies(a, rows, modern=modern, decoder=decoder), declared_relationships(a, rows)
 
 
 def fonts():

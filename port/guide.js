@@ -1,34 +1,56 @@
 const uiText=(en,ru)=>globalThis.document?.documentElement?.lang==='en'?en:ru
+const isAddress=value=>typeof value==='string'&&/^0x(?:0|[1-9a-f][0-9a-f]{0,15})$/.test(value)
+const proofLabels=()=>({source:'Source',asm:'ASM',function:uiText("Summary",'Карточка'),index:uiText("Index",'Индекс'),excerpt:uiText("Excerpt",'Фрагмент'),edge:uiText("Call",'Вызов')})
+const validItem=item=>{
+  if(!isAddress(item?.address)||!Object.hasOwn(proofLabels(),item.kind))return false
+  if(item.kind==='edge')return isAddress(item.target)&&typeof item.name==='string'&&typeof item.target_name==='string'
+  if(!['source','asm'].includes(item.kind))return typeof item.name==='string'
+  // Mirror the service's complete-row check, counting Unicode code points.
+  const text=item.text
+  if(typeof text!=='string'||text.length>640||!text.trim()||Array.from(text).length>320||
+    /[\x00-\x08\x0a-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(text))return false
+  return item.kind==='asm'?isAddress(item.instruction):Number.isSafeInteger(item.line)&&item.line>0&&item.line<=1000000
+}
+
+// Match the service's Unicode word boundaries, including Cyrillic identifiers.
+const claimMarker=/\[\s*0x[\da-f]+\s*#[^\]\r\n]*\]?|\[L[^\]\r\n]*\]?|(?<![\p{L}\p{N}_])0x[\da-f]+(?:\s*#(?:\[[^\]\r\n]*\]?|[\w-]*)|(?![\p{L}\p{N}_]))/giu
+
 // Presentation units only. A citation applies to its own statement and is
 // always rechecked by the local service before a jump or annotation.
 export function modelClaims(text,proof,selection){
   const owner=proof?.origin?.owner
   const scoped=proof?.version===1&&proof.local===false&&proof.scope==='function'&&
     /^[a-f0-9]{64}$/.test(proof.file)&&/^[a-f0-9]{64}$/.test(selection)&&
-    proof.origin?.key===selection&&!!proof.origin.engine&&/^0x[0-9a-f]{1,16}$/.test(owner)
-  const rows=scoped&&Array.isArray(proof.items)?proof.items.slice(0,12).filter(item=>item?.address===owner):[]
+    proof.origin?.key===selection&&typeof proof.origin.engine==='string'&&proof.origin.engine.trim()&&isAddress(owner)
+  const rows=new Map()
+  if(scoped&&Array.isArray(proof.items))for(const item of proof.items.slice(0,12)){
+    if(item?.address!==owner||!validItem(item))continue
+    const key=item.kind==='source'?'L'+item.line:item.kind==='asm'?item.instruction:item.kind==='function'?owner:null
+    if(key)rows.set(key,rows.has(key)?null:item)
+  }
   const groups=[]
   // Limit the number of controls even if a provider replies with thousands of bullets.
   let start=0
-  const body=text.slice(0,65536)
+  // Python caps answers at 65,536 code points, each up to two UTF-16 units.
+  const body=text.length<=65536?text:Array.from(text.slice(0,131072)).slice(0,65536).join('')
   const append=(end,overflow=false)=>{
     const claim=body.slice(start,end).trim()
     start=end
     if(!claim)return
     const refs=[]
     let missing=overflow
-    if(!overflow)for(const token of claim.matchAll(/\[\s*0x[\da-f]+\s*#[^\]\r\n]*\]?|\b0x[\da-f]+\s*#[\w-]*|\[L[^\]\r\n]*\]?|\b0x[\da-f]+\b/gi)){
+    if(!overflow)for(const token of claim.matchAll(claimMarker)){
       const line=/^\[L(\d{1,6})\]$/.exec(token[0])
       const address=/^0x[\da-f]{1,16}$/i.test(token[0])?token[0].toLowerCase().replace(/^0x0+(?=[0-9a-f])/,'0x'):null
-      const selected=rows.find(row=>line?row.kind==='source'&&row.line===Number(line[1]):
-        address&&(row.kind==='function'&&row.address===address||row.kind==='asm'&&row.instruction===address))
+      const selected=rows.get(line?'L'+Number(line[1]):address)
       if(!selected)missing=true
       else if(!refs.includes(selected))refs.push(selected)
     }
     const editable=!missing&&refs.some(item=>item.kind==='source'||item.kind==='asm')
     groups.push({claim,refs,missing,editable})
   }
-  for(const split of body.matchAll(/[\r\n]+|[.!?。！？][ \t]+(?![ \t]|\[L\d+\])/gu)){
+  // A marker after the full stop belongs to the preceding sentence only.
+  for(const split of body.matchAll(/[\r\n]+|[.!?。！？](?:[ \t]+\[L\d+\])*[ \t]+(?![ \t]|\[L\d+\])/gu)){
     append(split.index+split[0].length)
     if(groups.length>=80)break
   }
@@ -383,7 +405,6 @@ export function createProgramGuide(React, store, api, queries, Mark, Bot, downlo
         btn([glyph('split'),uiText("Code and chat side by side",'Код и чат рядом')],()=>openGuide(true),{className:'vg-edge'})),
       single?h('div',{className:'vg-single'},children):h(Guide,{side:false,id,key:id}))
   }
-  const isAddress=value=>typeof value==='string'&&/^0x(?:0|[1-9a-f][0-9a-f]{0,15})$/.test(value)
   function textWithLinks(text,nodes,id,refs,proof,{visit,busy}){
     const supplied=new Set(refs.filter(isAddress))
     const rows=Array.isArray(proof?.items)?proof.items.filter(validItem).slice(0,12):[]
@@ -404,14 +425,6 @@ export function createProgramGuide(React, store, api, queries, Mark, Bot, downlo
       return item?btn(token,()=>visit(item,node.address),{key:i,disabled:busy,className:'vg-address',
         title:uiText("Check and open ",'Сверить и открыть ')+node.name}):token
     })
-  }
-  const proofLabels=()=>({source:'Source',asm:'ASM',function:uiText("Summary",'Карточка'),index:uiText("Index",'Индекс'),excerpt:uiText("Excerpt",'Фрагмент'),edge:uiText("Call",'Вызов')})
-  const validItem=item=>{
-    if(!isAddress(item?.address)||!Object.hasOwn(proofLabels(),item.kind))return false
-    if(item.kind==='edge')return isAddress(item.target)&&typeof item.name==='string'&&typeof item.target_name==='string'
-    if(!['source','asm'].includes(item.kind))return typeof item.name==='string'
-    if(typeof item.text!=='string'||!item.text.trim()||item.text.length>640)return false
-    return item.kind==='asm'?isAddress(item.instruction):Number.isSafeInteger(item.line)&&item.line>0
   }
   const pointer=(items,address)=>items.find(v=>validItem(v)&&
     (v.address===address&&['function','index','edge','excerpt'].includes(v.kind)||v.kind==='edge'&&v.target===address))

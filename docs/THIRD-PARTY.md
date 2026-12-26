@@ -4,6 +4,12 @@
 
 The [MIT license](../LICENSE) covers the owner's contributions, including the authorized project-storage code adapted from 1.5. Third-party files keep their terms. Keep **the fully assembled Studio runtime and its two input kits** local for review. The browser demo and Reader can be built without them. No model weights, provider keys or saved projects are required.
 
+## Local Studio preview · build 22
+
+The [offline Mac variant](BUILD.md#studio-next-build-22-preview-on-apple-silicon) accepts a separate [Ghidra 12.2 archive](https://github.com/NationalSecurityAgency/ghidra/releases/tag/Ghidra_12.2_build) and [Temurin 25.0.5.1+2 JDK](https://github.com/adoptium/temurin25-binaries/releases/tag/jdk-25.0.5.1%2B2). The [engine loader](../tools/mac/engine122.py) pins both archives, the PyGhidra 3.2.0 wheel inside the Ghidra release, the C++ source inventory and the resulting runtime. It preserves the vendor notices and JDK license directory. The [optional Capstone 5.0.9 wheel](../tools/mac/decoder.py) supplies the early instruction decoder under BSD-3-Clause with its upstream notices.
+
+The optional [GNU helper builder](../tools/mac/gnu.py) uses the sources and GNU license texts in the same locked Ghidra archive. Keep the corresponding source inventory, licenses, recorded commands and modifications with the local review materials. The public source list includes the builder and synthetic checks. It excludes the compiled helpers, third-party source archive, JDK, wheels and test applications. Review distribution rights and corresponding-source requirements before any separate binary release.
+
 ## Studio Next launchers · build 21
 
 The [release archives](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-next.21) include the Studio core, examples, report SDK and the Go launcher. Each archive carries `GO-LICENSE.txt`, the original project notices, the MIT texts for React, React DOM and Scheduler in `licenses/` and the two font notices in `shared/fonts/`.

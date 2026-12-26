@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import {t} from './language.js'
 import {digest,limits} from './project.js'
-import {parseReview,createFeedback,reviewByteLimit} from './build-review.js'
+import {parseReview,createFeedback,reportedReference,reviewByteLimit} from './build-review.js'
 
 const el=(tag,text,props={})=>Object.assign(document.createElement(tag),{textContent:text,...props})
 const label=(kind)=>{
@@ -24,8 +24,9 @@ function values(pairs){
 
 // A matching SHA-256 checks only the file bytes at the time of selection.
 // Never send those bytes to the host or attach them to the active project.
-function reference(side,ref,readBytes){
+function reference(side,group,ref,other,readBytes,onCheck){
   const name=side.toUpperCase()
+  const report=reportedReference(group,ref)
   const entry=el('section','')
   const details=el('details','')
   details.append(el('summary',t('Reference details','Данные ссылки')),
@@ -43,6 +44,7 @@ function reference(side,ref,readBytes){
     active=null
     status.textContent=message
     unlink.hidden=true
+    onCheck(side,false)
   }
   clear()
   choose.onclick=()=>file.click()
@@ -61,12 +63,19 @@ function reference(side,ref,readBytes){
     unlink.hidden=false
     unlink.textContent=t('Cancel','Отмена')
     try{
-      const hash=await digest(await readBytes(selected,task.signal))
+      const bytes=await readBytes(selected,task.signal)
+      if(task.signal.aborted)return
+      const hash=await digest(bytes)
       if(task.signal.aborted)return
       if(hash!==ref.sha256){
-        clear(t('SHA-256 mismatch. Select the original file.','SHA-256 не совпал. Выберите исходный файл.'))
+        const opposite=side==='a'?'B':'A'
+        clear(hash===other.sha256?t(
+          'SHA-256 mismatch. This file matches '+opposite+'. Select file '+name+'.',
+          'SHA-256 не совпал. Хеш соответствует '+opposite+'. Выберите файл '+name+'.'):
+          t('SHA-256 mismatch. Select the original file.','SHA-256 не совпал. Выберите исходный файл.'))
         return
       }
+      onCheck(side,true)
       status.textContent=t('SHA-256 matched at selection','SHA-256 совпал при выборе файла')
       unlink.textContent=t('Clear check','Сбросить сверку')
     }catch{
@@ -74,22 +83,48 @@ function reference(side,ref,readBytes){
     }
   }
   entry.append(el('h3',name+' · '+ref.sha256.slice(0,12)),
-    el('p','Studio · '+label(ref.state)+' · RVA '+(ref.rva??'—')+
+    el('p',t('Author’s report','В отчёте автора')+' · '+label(report.state)+' · RVA '+(ref.rva??'—')+
       (ref.engine.trim()?'':t(' · Unknown engine',' · Движок неизвестен'))),
     details)
+  if(report.state!==ref.state)entry.append(el('p',t(
+    'The report calls this location indexed but omits part of its reference.',
+    'В отчёте указано совпадение с индексом, но часть данных ссылки отсутствует.')))
   if(ref.excerpt){
-    const excerpt=el('details','')
-    excerpt.append(el('summary',t('Shared excerpt','Фрагмент из отчёта')),el('pre',ref.excerpt,{dir:'auto'}))
+    const excerpt=el('details','',{id:'evidence-excerpt-'+side,open:!!report.location&&report.state==='indexed'})
+    const title=report.location?t('Author’s citation','Ссылка автора')+' · '+report.location:
+      t('Shared excerpt','Фрагмент из отчёта')
+    excerpt.append(el('summary',title))
+    if(report.context){
+      const {cited,first,last,rows}=report.context
+      const code=el('pre','',{dir:'ltr'})
+      for(const [i,row] of rows.entries()){
+        if(i)code.append('\n')
+        code.append(first+i===cited?el('mark',row):row)
+      }
+      excerpt.append(el('p',t('Shared lines','Переданы строки')+' · L'+first+'–L'+last),code)
+    }else if(report.location&&!report.line)excerpt.append(el('p',t('Only a locator was shared. Request the full line.',
+      'В отчёте указана только позиция. Запросите строку целиком.')))
+    else{
+      excerpt.append(el('pre',report.line??ref.excerpt,{dir:'auto'}))
+      if(report.line)excerpt.append(el('p',t(
+        'This citation shows one line. Check the surrounding conditions before drawing a conclusion.',
+        'В ссылке одна строка. Перед выводом сверьте окружающие условия.')))
+    }
+    if(report.state!=='indexed')excerpt.append(el('p',t('Check this excerpt against the original view.',
+      'Сверьте фрагмент с исходным представлением.')))
     entry.append(excerpt)
   }
   entry.append(status,actions)
-  return {entry,clear}
+  const location=[ref.rva&&'RVA '+ref.rva,report.location].filter(Boolean)
+  const citation=location.length?[name,...location].join(' · '):null
+  return {entry,clear,citation}
 }
 
 export function reviewDialog({downloadText,readBytes}){
   const dialog=document.getElementById('evidence-dialog')
   let pending=false
   function open(bytes){
+    if(dialog.open)throw Error(t('Finish or close the current review first.','Сначала завершите или закройте текущую рецензию.'))
     let review
     try{
       if(bytes.byteLength>reviewByteLimit)throw Error()
@@ -113,13 +148,24 @@ export function reviewDialog({downloadText,readBytes}){
       dialog.append(el('h3',t('Example · ','Пример · ')+label(example.origin)),
         values([[t('Input','Вход'),example.input],['A',example.a],['B',example.b]]))
     }
-    const a=reference('a',review.refs[0],readBytes)
-    const b=reference('b',review.refs[1],readBytes)
+    const checks=el('p','',{id:'evidence-checks'})
+    const matched=new Set()
+    function checked(side,ok){
+      if(ok)matched.add(side)
+      else matched.delete(side)
+      checks.textContent=t('File hashes matched locally','Совпадения хешей при локальной сверке')+' · '+matched.size+' / 2'
+    }
+    const [left,right]=review.refs
+    const a=reference('a',review.group,left,right,readBytes,checked)
+    const b=reference('b',review.group,right,left,readBytes,checked)
     const pair=el('div','',{className:'evidence-pair'})
     pair.append(a.entry,b.entry)
+    if(review.refs[0].sha256===review.refs[1].sha256)dialog.append(el('p',t(
+      'A and B share a file digest. Check the order and the location of each reference.',
+      'У A и B совпадают хеши файлов. Сверьте порядок сторон и позиции обеих ссылок.')))
     dialog.append(el('p',t(
       'Without originals, only the author’s report is available. Reader can compare local file hashes. It cannot verify the analysis, excerpts or example outputs. Different bytes alone do not prove different behavior.',
-      'Без оригиналов доступен только отчёт автора. Reader сверяет хеши файлов. Ссылки, фрагменты кода и результаты примера требуют отдельной проверки. Различие байтов само по себе не доказывает разницу в поведении.')),pair)
+      'Без оригиналов доступен только отчёт автора. Reader сверяет хеши файлов. Ссылки, фрагменты кода и результаты примера требуют отдельной проверки. Различие байтов само по себе не доказывает разницу в поведении.')),checks,pair)
 
     const decision=el('select','',{id:'evidence-decision'})
     for(const [value,caption] of [['unresolved',t('Ask for evidence','Запросить данные')],
@@ -136,14 +182,34 @@ export function reviewDialog({downloadText,readBytes}){
     const actions=el('div','',{className:'evidence-actions'})
     const feedback=el('p','',{role:'status'})
     actions.append(download,saved)
+    // Only the reviewer can add a position to their reply. Keep code,
+    // filenames, local check results and decisions out of this shortcut.
+    const quotes=el('div','',{className:'evidence-actions'})
+    const citations=[]
+    for(const [side,{citation}] of [['a',a],['b',b]]){
+      if(!citation)continue
+      const cite=el('button',t('Cite location ','Сослаться на ')+side.toUpperCase(),
+        {id:'evidence-cite-'+side,title:citation})
+      const append=()=>[message.value,citation].filter(Boolean).join('\n')
+      cite.onclick=()=>{
+        if(append().length>message.maxLength)return
+        message.value=append()
+        update()
+        message.focus()
+        message.setSelectionRange(message.value.length,message.value.length)
+      }
+      citations.push(()=>{cite.disabled=message.value.split('\n').includes(citation)||append().length>message.maxLength})
+      quotes.append(cite)
+    }
     dialog.append(el('label',t('Your decision','Ваше решение'),{htmlFor:decision.id}),decision,
-      el('label',t('Your explanation','Ваше пояснение'),{htmlFor:message.id}),message,
+      el('label',t('Your explanation','Ваше пояснение'),{htmlFor:message.id}),message,quotes,
       el('p',t('Share the downloaded reply with the author for import in Studio. It includes your decision, text, IDs, revision and file hashes. Check your text for private details.',
         'Передайте скачанный ответ автору для импорта в Studio. В файле будут решение, текст, идентификаторы, версия и хеши файлов. Проверьте текст на личные данные.')),
       details,actions,feedback)
     let json=''
     function update(){
       pending=!!message.value||decision.value!=='unresolved'
+      for(const refresh of citations)refresh()
       feedback.textContent=''
       saved.hidden=true
       json=''

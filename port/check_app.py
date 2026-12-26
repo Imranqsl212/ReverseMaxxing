@@ -6,7 +6,7 @@ It never launches the samples, a browser, an AI provider, or the desktop UI.
 """
 import argparse
 import base64
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import hashlib
 from http.client import HTTPConnection
 import json
@@ -95,7 +95,7 @@ class LocalAPI:
 def start(resources, library):
     script = "import sys; sys.path.insert(0,sys.argv.pop(1)); import server; server.main()"
     command = [resources / "python/bin/python3.12", "-IBS", "-c", script, resources, library]
-    environment = {"HOME": str(library), "RMX_USER_HOME": str(library),
+    environment = {"HOME": str(library), "RMX_USER_HOME": str(library), "TMPDIR": str(library),
                    "PATH": "/usr/bin:/bin", "LANG": "en_US.UTF-8"}
     process = subprocess.Popen(command, cwd=library, env=environment,
                                stdin=subprocess.PIPE, stdout=subprocess.PIPE)
@@ -196,9 +196,11 @@ def inspect(api, project, examples, sample):
     return {"id": bid, "data": data, "note": note, "next": calls[0]}
 
 
-def run(bundle):
+def run(bundle, keep_profile=False):
     resources = bundle.resolve() / "Contents/Resources"
-    with tempfile.TemporaryDirectory(prefix="rmx-bundle-check-") as temporary:
+    prefix = "rmx-bundle-check-"
+    workspace = nullcontext(tempfile.mkdtemp(prefix=prefix)) if keep_profile else tempfile.TemporaryDirectory(prefix=prefix)
+    with workspace as temporary:
         library = Path(temporary).resolve()
         with start(resources, library) as api:
             catalog = api.request("/solver/runtimes?refresh=true")["runtimes"]
@@ -287,10 +289,14 @@ def run(bundle):
             first = files["receipt.exe"]
             fresh = api.request(f"/binaries/{first['id']}/functions/{first['next']}")
             check(fresh["pseudocode"], "Could not reopen an uncached function.")
-    print("Reopen, cache, annotations and fresh function OK. Temporary library removed.")
+    print("Reopen, cache, annotations and fresh function OK.",
+          "Isolated library retained." if keep_profile else "Temporary library removed.")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bundle", type=Path)
-    run(parser.parse_args().bundle)
+    parser.add_argument("--keep-profile", action="store_true",
+                        help="Preserve the isolated test library in the temporary directory for diagnostics")
+    args = parser.parse_args()
+    run(args.bundle, args.keep_profile)

@@ -56,6 +56,31 @@ export function parseReview(source){
   return doc
 }
 
+// Older reports may call a reference indexed while omitting its location.
+// Preserve the v1 document and display the limitation instead of silently
+// upgrading an incomplete report. A locator is supplied by the author.
+export function reportedReference(group,ref){
+  const incomplete=ref.rva===null||!ref.engine.trim()||(group==='sections'&&!ref.digest)
+  const state=ref.state==='indexed'&&incomplete?'partial':ref.state
+  if(group==='functions'&&ref.excerpt?.startsWith('Source · L')){
+    const [header,...rows]=ref.excerpt.split(/\r?\n/)
+    const range=header.match(/^Source · L([1-9]\d{0,5}) · L([1-9]\d{0,5})–L([1-9]\d{0,5})$/)
+    if(range){
+      const [cited,first,last]=range.slice(1).map(Number)
+      // A malformed range is still readable as plain author-supplied text.
+      // Do not turn it into a labeled location or add it to a reply.
+      if(first<=cited&&cited<=last&&last>first&&cited-first<=4&&last-cited<=4&&
+        rows.length===last-first+1&&rows.every((s,i)=>s.startsWith('L'+(first+i)+' ')&&!s.includes('\r'))){
+        const line=rows[cited-first].slice(('L'+cited+' ').length)
+        if(line.trim())return {state,location:'Source · L'+cited,line,context:{cited,first,last,rows}}
+      }
+    }
+  }
+  const marker=group==='functions'&&ref.excerpt?.match(
+    /^(Source · L[1-9]\d{0,5}|ASM · 0x[0-9a-fA-F]{1,16})(?:\r?\n([^\r\n]+)| · …)$/u)
+  return {state,location:marker?.[1]||null,line:marker?.[2]??null}
+}
+
 export function parseFeedback(source){
   const doc=parse(source,'rmx-feedback-v1')
   fields(doc,['format','id','reviewId','revision','decision','text','hashes'])

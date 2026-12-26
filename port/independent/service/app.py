@@ -5,6 +5,7 @@ import os
 import re
 import secrets
 import time
+from weakref import WeakValueDictionary
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, Request, Response, UploadFile
@@ -14,7 +15,8 @@ from fastapi.responses import JSONResponse
 from pydantic import Field, ValidationError
 
 from . import components, pipeline_store, editor_runs, debug_compat, copilot, engine, mac_ai, project_io, scripts, debug_session, text_search, listing
-from .config import TOKEN
+from .config import DATA_DIR, TOKEN
+from .deep_api import Service as DeepService
 from . import evidence
 from . import note_exchange, source_check
 from .models import Annotation, Model, SavedPipeline, DraftSource15, DraftStep15
@@ -25,8 +27,13 @@ from .workspace import (AssemblyChange, WorkspaceViewChange, PipelineViewChange,
 
 ORIGINS = []
 MAX_UPLOAD = 128 * 1024 * 1024
-FUNCTION_SCHEMA_VERSION = "rmx-studio-v5:" + evidence.engine_id()
+ANALYSIS_ENGINE = evidence.engine_id()
+# Local ordering and the corresponding type graph need a fresh function result.
+# Never rewrite older caches. Project records, notes and bookmarks are separate.
+FUNCTION_SCHEMA_VERSION = "rmx-studio-v11:" + ANALYSIS_ENGINE
+_detail_locks = WeakValueDictionary()
 store = Store()
+deep = DeepService(DATA_DIR, ANALYSIS_ENGINE)
 tasks = {}
 subscribers: set[asyncio.Queue] = set()
 
@@ -81,6 +88,7 @@ async def lifespan(app):
         for task in pending:
             task.cancel()
         await asyncio.gather(*pending, return_exceptions=True)
+        await deep.close()
         await engine.close()
 
 
@@ -127,7 +135,7 @@ editor.mount(app,api,ORIGINS,TOKEN)
 
 @api.get("/health")
 def health():
-    return {"version": "2.0.0", "channel": "Next", "build": 21, "status": "ok", "engine": evidence.engine_id()}
+    return {"version": "2.0.0", "channel": "Next", "build": 22, "status": "ok", "engine": evidence.engine_id()}
 
 
 @api.get("/engines")
@@ -237,6 +245,31 @@ def locate_note(pid: str, target: NoteLocation):
     return {"binary_id": target.binary_id, "address": matches[0]}
 
 
+class TypeHintChange(Model):
+    text: str = Field(max_length=512, strict=True)
+    revision: int = Field(ge=0, lt=2**53 - 1, strict=True)
+
+
+@api.get("/projects/{pid}/binaries/{bid}/type-hints")
+def type_hint_addresses(pid: str, bid: str, response: Response, sha256: str | None = None):
+    response.headers["Cache-Control"] = "no-store"
+    return store.type_hint_addresses(pid, bid, sha256=sha256)
+
+
+@api.get("/projects/{pid}/binaries/{bid}/type-hints/{address}")
+def read_type_hint(pid: str, bid: str, address: str, response: Response, sha256: str | None = None):
+    response.headers["Cache-Control"] = "no-store"
+    return store.type_hint(pid, bid, address, sha256=sha256)
+
+
+@api.put("/projects/{pid}/binaries/{bid}/type-hints/{address}")
+def save_type_hint(pid: str, bid: str, address: str, change: TypeHintChange, sha256: str | None = None):
+    saved = store.save_type_hint(pid, bid, address, change.text, change.revision, sha256=sha256, catalog=functions)
+    if saved is None:
+        raise HTTPException(409, "The type hint changed in another window. Review it before saving.")
+    return saved
+
+
 @api.put("/projects/{pid}/layout")
 def save_layout(pid: str, layout: dict):
     wrapped = set(layout) == {"layout"} and isinstance(layout["layout"], dict)
@@ -304,8 +337,12 @@ def save_reviews(pid: str, change: evidence.Notebook):
 
 
 @api.get("/projects/{pid}/evidence/{bid}")
-def verify_record(pid: str, bid: str):
-    return evidence.artifact_state(store, pid, bid)
+def verify_record(pid: str, bid: str, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    live = evidence.artifact_state(store, pid, bid)
+    if live["state"] == "ok" and engine.is_loaded(live["sha256"]):
+        live["loaded"] = True
+    return live
 
 
 @api.get("/projects/{pid}/workspace-view")
@@ -627,20 +664,25 @@ async def shutdown_service():
 
 async def analyze(bid, jid):
     try:
+        engine.smoke_phase("job-started")
         await job_event(jid, bid, "running", "Ghidra", 10)
         store.update_binary(bid, "analyzing")
         digest = store.digest(bid)
         metadata, summary = await engine.analyze(store.path(bid), digest)
         metadata = {**metadata, "analysis_engine": evidence.engine_id()}
+        summary = {**summary, "analysis_engine": metadata["analysis_engine"]}
         await asyncio.to_thread(store.cache, digest, "functions", summary)
         await asyncio.to_thread(store.cache, digest, "metadata", metadata)
         store.update_binary(bid, "ready", metadata)
+        engine.smoke_phase("result-stored")
         await job_event(jid, bid, "done", "Ready", 100)
     except asyncio.CancelledError:
+        engine.smoke_phase("job-cancelled")
         store.update_binary(bid, "interrupted")
         await job_event(jid, bid, "interrupted", "Stopped", 0)
         raise
     except Exception as exc:
+        engine.smoke_phase("job-failed")
         message = str(exc)[:400] or "File could not be read"
         store.update_binary(bid, "error", error=message)
         await job_event(jid, bid, "error", message, 0)
@@ -667,6 +709,7 @@ async def read_binary(file):
 
 @api.post("/projects/open")
 async def open_file(file: UploadFile, name: str | None = Query(None, min_length=1, max_length=120)):
+    engine.smoke_phase("request-received")
     data = await read_binary(file)
     filename = file.filename or "untitled"
     title = (name or filename.replace("\\", "/").rsplit("/", 1)[-1])[:120]
@@ -710,10 +753,41 @@ def binary(bid: str, legacy: bool = False):
     return decorate_binary(store.binary(bid), legacy)
 
 
+def indexed_functions(index):
+    if not isinstance(index, dict) or not isinstance(index.get("functions"), list):
+        return None
+    rows = index["functions"]
+    if not all(isinstance(f, dict) and isinstance(f.get("address"), str)
+               and isinstance(f.get("name"), str) for f in rows):
+        return None
+    return rows
+
+
 def decorate_binary(item, legacy):
     bid = item["id"]
+    if not legacy and not item.get("metadata") and item.get("status") == "ready":
+        item["clipped"] = True
+        index = store.cached(item["sha256"], "functions") or {}
+        if isinstance(index, dict) and outdated(index.get("analysis_engine")):
+            item["analysis_outdated"] = True
+        elif indexed_functions(index) is None:
+            item["analysis_missing"] = True
     if item.get("metadata"):
         summary = store.cached(item["sha256"], "functions") or {}
+        if not isinstance(summary, dict):
+            summary = {}
+        if outdated(item["metadata"].get("analysis_engine")) or outdated(summary.get("analysis_engine")):
+            item["analysis_outdated"] = True
+            summary = {}
+        if not legacy:
+            if indexed_functions(summary) is None:
+                item["clipped"] = True
+                metadata = item["metadata"]
+                if (item.get("status") == "ready" and not item.get("analysis_outdated")
+                        and (metadata.get("analysis_engine") is not None or indexed_functions(metadata) is None)):
+                    item["analysis_missing"] = True
+            elif type(summary.get("clipped")) is bool:
+                item["clipped"] = summary["clipped"]
         view = listing.metadata_view(item["metadata"], summary.get("imagebase"))
         # Preserve the 1.5 wire spelling without changing the current label.
         if legacy:
@@ -723,6 +797,26 @@ def decorate_binary(item, legacy):
             view["format"] = "Mach-O"
         item["metadata"] = view
     return item
+
+
+def outdated(recorded):
+    # Historic projects may have no provenance. They remain readable, but
+    # their evidence still has an unknown engine until a fresh analysis.
+    return recorded is not None and recorded != ANALYSIS_ENGINE
+
+
+def _require_artifact(digest):
+    if not store.matches_artifact(digest, limit=MAX_UPLOAD):
+        raise HTTPException(409, "Stored file missing or changed. Restore the original file. Notes are preserved.",
+                            headers={"X-RMX-Problem": "artifact_changed"})
+
+
+def analysis_identity(bid):
+    digest, recorded = store.analysis_identity(bid)
+    if outdated(recorded):
+        raise HTTPException(409, "Analysis engine changed. Run analysis again.")
+    _require_artifact(digest)
+    return digest, recorded
 
 
 @api.get("/binaries/{bid}/strings")
@@ -739,26 +833,39 @@ async def retry(bid: str):
 
 @api.get("/binaries/{bid}/functions")
 def functions(bid: str):
-    index = store.cached(store.digest(bid), "functions")
-    if index is None:
-        index = store.binary(bid).get("metadata") or {}
+    digest, recorded = analysis_identity(bid)
+    index = store.cached(digest, "functions")
+    if isinstance(index, dict) and outdated(index.get("analysis_engine")):
+        raise HTTPException(409, "Function index changed. Run analysis again.")
+    rows = indexed_functions(index)
+    if rows is None:
+        # Current parser metadata can contain file-relative names with a
+        # different image base. Only older projects used it as their index.
+        rows = indexed_functions(store.binary(bid).get("metadata")) if recorded is None else None
+        if rows is None:
+            return []
     aliases = {}
     for note in store.annotations(bid):
         key = note_address(note["address"])
         aliases[key] = note["name"] if key not in aliases else None
     if not aliases:
-        return index.get("functions", [])
+        return rows
     return [{**fn, "original_name": fn["name"], "name": alias}
-            if (alias := aliases.get(note_address(fn["address"]))) else fn for fn in index.get("functions", [])]
+            if (alias := aliases.get(note_address(fn["address"]))) else fn for fn in rows]
 
 
 @api.get("/binaries/{bid}/callgraph")
 async def call_graph(bid: str):
-    digest = store.digest(bid)
-    graph = await asyncio.to_thread(store.cached, digest, "callgraph")
+    digest, recorded = await asyncio.to_thread(analysis_identity, bid)
+    key = "callgraph:" + ANALYSIS_ENGINE
+    graph = await asyncio.to_thread(store.cached, digest, key)
+    if graph is None and recorded is None:
+        graph = await asyncio.to_thread(store.cached, digest, "callgraph")
     if graph is None:
         graph = await engine.browse(store.path(bid), digest, "callgraph")
-        await asyncio.to_thread(store.cache, digest, "callgraph", graph)
+        if (digest, recorded) != await asyncio.to_thread(analysis_identity, bid):
+            raise HTTPException(409, "The file changed while reading the graph.")
+        await asyncio.to_thread(store.cache, digest, key, graph)
     return graph
 
 
@@ -786,20 +893,41 @@ async def read_function(bid: str, address: str, legacy: bool = False):
                 work.cancel()
 
 
+def _function_context(bid, address, expected=None):
+    digest, recorded, note = store.function_context(bid, address)
+    if outdated(recorded):
+        raise HTTPException(409, "Analysis engine changed. Run analysis again.")
+    if expected is not None and digest != expected:
+        raise HTTPException(409, "The file changed while reading this function.")
+    _require_artifact(digest)
+    return digest, note
+
+
+def _saved_function(bid, address, key):
+    digest, note = _function_context(bid, address)
+    return digest, note, store.cached(digest, key)
+
+
 async def function_detail(bid: str, address: str, legacy: bool = False):
     if not re.fullmatch(r"0x[0-9A-Fa-f]{1,16}", address):
         raise ValueError("Invalid function address")
     address = hex(int(address, 16))
-    digest = store.digest(bid)
     key = f"function:{FUNCTION_SCHEMA_VERSION}:{address}"
-    detail = await asyncio.to_thread(store.cached, digest, key)
-    if detail is None:
-        detail = await pool.session(bid).request("detail", address=address)
-        await asyncio.to_thread(store.cache, digest, key, detail)
-    notes = [item for item in store.annotations(bid) if note_address(item["address"]) == address]
-    note = notes[0] if len(notes) == 1 else None
-    if note:
-        note.pop("binary_id", None)
+    digest, note, detail = await asyncio.to_thread(_saved_function, bid, address, key)
+    if not isinstance(detail, dict) or detail.get("address") != address:
+        # Coalesce only misses. Each waiter rechecks its own file and note
+        # after a long read, including when another panel populated the cache.
+        lock = _detail_locks.setdefault((digest, key), asyncio.Lock())
+        async with lock:
+            detail = await asyncio.to_thread(store.cached, digest, key)
+            fresh = not isinstance(detail, dict) or detail.get("address") != address
+            if fresh:
+                detail = await pool.session(bid).request("detail", address=address)
+                if not isinstance(detail, dict) or detail.get("address") != address:
+                    raise HTTPException(409, "The function result no longer matches the selection.")
+            _, note = await asyncio.to_thread(_function_context, bid, address, digest)
+            if fresh:
+                await asyncio.to_thread(store.cache, digest, key, detail)
     if legacy and "legacy_xrefs" in detail:
         detail = dict(detail)
         detail["xrefs"] = detail.pop("legacy_xrefs")
@@ -932,6 +1060,7 @@ class UndoCreation(Model):
 @api.put("/binaries/{bid}/annotations")
 @api.post("/binaries/{bid}/annotations")
 def annotate(bid: str, value: Annotation | NoteChange | UndoCreation):
+    _require_artifact(store.digest(bid))
     if isinstance(value, (NoteChange, UndoCreation)):
         removing = isinstance(value, UndoCreation)
         note = value.expected if removing else value.note
@@ -1083,4 +1212,5 @@ async def chat(spec: copilot.ChatRequest):
     return response
 
 
+deep.mount(api)
 app.include_router(api)

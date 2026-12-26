@@ -11,7 +11,7 @@ import socket
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import httpx
 from isolated_service import stage, approve_batch, approve_card
@@ -365,6 +365,159 @@ class Policy(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.api.guide.history(self.bid)["turns"], [])
         self.assertFalse(self.api.guide.reviews.sending)
 
+    async def test_late_reply_stays_in_the_original_project_history(self):
+        self.api.store.save_setting("copilot", CLOUD)
+        await self.change(0, False)
+        item = self.api.store.binary(self.bid)
+        pid = self.api.store.create_project("Second museum")["id"]
+        twin = self.api.store.import_binary(pid, item["name"], self.api.store.path(self.bid).read_bytes())
+        self.api.store.update_binary(twin["id"], "ready", item["metadata"])
+        self.assertEqual(twin["sha256"], self.digest)
+        original = (await self.client.get(f"context/{self.bid}/{ADDRESS}?selection=true")).json()
+        started, finish = asyncio.Event(), asyncio.Event()
+
+        async def delayed(*args):
+            started.set()
+            await asyncio.wait_for(finish.wait(), 3)
+            return "Late [L4]"
+
+        with patch.object(self.api.mac_ai, "codex_answer", side_effect=delayed) as model:
+            approved = await approve_card(self, **self.body(CLOUD, selection=original["origin"]["key"]))
+            model.assert_not_awaited()
+            task = asyncio.create_task(self.client.post("chat", json=approved))
+            try:
+                await asyncio.wait_for(started.wait(), 3)
+                selected = (await self.client.get(f"context/{twin['id']}/{ADDRESS}?selection=true")).json()
+            finally:
+                finish.set()
+                response = await asyncio.wait_for(task, 3)
+            model.assert_awaited_once()
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(selected["project_id"], pid)
+        self.assertNotEqual(selected["origin"]["key"], original["origin"]["key"])
+        self.assertEqual(response.json()["evidence"]["origin"], original["origin"])
+        self.assertEqual([m["content"] for m in self.api.guide.history(self.bid)["turns"]],
+                         [approved["message"],"Late [L4]"])
+        self.assertFalse(self.api.guide.history(twin["id"])["turns"])
+
+    async def test_expired_approval_and_other_selection_cannot_start_a_model(self):
+        """Advance the local preview clock only. No provider, delay or real profile."""
+        self.api.store.save_setting("copilot", CLOUD)
+        await self.change(0, False)
+        card = (await self.client.get(f"context/{self.bid}/{ADDRESS}?selection=true")).json()
+        body = self.body(CLOUD, consent=False, privacy_revision=1, selection=card["origin"]["key"])
+        review = sys.modules[PACKAGE+".message_review"]
+        with patch.object(review, "time") as clock, \
+                patch.object(self.api.mac_ai, "codex_answer", return_value="See [L4]") as model:
+            clock.monotonic.return_value = 10
+            self.assertEqual((await self.client.post("chat", json=dict(body, consent=True))).status_code, 422)
+            approval = await approve_card(self, **body)
+            self.assertEqual((await self.client.post("chat", json=dict(approval, consent=False))).status_code, 422)
+            self.assertEqual((await self.client.post("chat", json=dict(approval, address=OTHER))).status_code, 409)
+            clock.monotonic.return_value += review.REVIEW_SECONDS
+            self.assertEqual((await self.client.post("chat", json=approval)).status_code, 409)
+            self.assertNotIn(approval["approval_id"], self.api.guide.reviews.tickets)
+            model.assert_not_awaited()
+            self.assertFalse(self.api.guide.history(self.bid)["turns"])
+            fresh = await approve_card(self, **body)
+            model.assert_not_awaited()
+            self.assertEqual((await self.client.post("chat", json=fresh)).status_code, 200)
+            model.assert_awaited_once()
+
+    async def test_no_source_or_listing_means_no_claim_evidence(self):
+        self.api.store.save_setting("copilot", CLOUD)
+        await self.change(0, False)
+        self.api.store.cache(self.digest, self.card_key, dict(example_card(), pseudocode=""))
+        text = "Confirmed [L4] 0x1004. Another claim [L999]."
+        with patch.object(self.api.mac_ai, "codex_answer", return_value=text) as model:
+            for listing in (False, True):
+                approved = await approve_card(self, **self.body(CLOUD, include_listing=listing, locale="en"))
+                result = await self.client.post("chat", json=approved)
+                self.assertEqual(result.status_code, 200, result.text)
+                payload = json.loads(model.await_args.args[2])["function"]
+                self.assertFalse(payload["pseudocode"])
+                self.assertEqual("instructions" in payload, listing)
+                answer = result.json()
+                self.assertEqual(answer["answer"], text)
+                proof = answer["evidence"]
+                self.assertNotIn("confirmed", proof)
+                self.assertTrue(proof["limits"])
+                self.assertEqual(proof["unmatched"], ["L4","L999"] if listing else ["L4","0x1004","L999"])
+                self.assertEqual([item["kind"] for item in proof["items"]], ["asm"] if listing else [])
+
+    async def test_function_proof_cannot_use_a_program_excerpt_after_its_card_expires(self):
+        """A matching excerpt from a different cache is not a current selected card."""
+        self.api.store.save_setting("copilot", CLOUD)
+        await self.change(0, False)
+        with patch.object(self.api.mac_ai, "codex_answer", return_value="Adds 35 [L4]"):
+            body = await approve_card(self, **self.body(CLOUD))
+            answer = (await self.client.post("chat", json=body)).json()
+        check = {key:answer["evidence"][key] for key in ("file", "items", "origin")}
+        endpoint = "check/"+self.bid
+        self.assertEqual((await self.client.post(endpoint,json=check)).json()["matches"], [True])
+        self.api.store.cache(self.digest, self.program.SRC_KEY+ADDRESS,
+                             {"address":ADDRESS,"code":example_card()["pseudocode"]})
+        self.api.store.cache(self.digest, self.card_key, {})
+        expired = (await self.client.post(endpoint,json=dict(check, worksheet=True))).json()
+        save = {"expected":None, "note":{"address":ADDRESS,"comment":"Hypothesis"}, "suggestion":check}
+        status = (await self.client.post("../binaries/"+self.bid+"/annotations", json=save)).status_code
+        self.assertEqual((expired["matches"], "worksheet" in expired, status), ([False], False, 409))
+        self.assertFalse(self.api.store.annotations(self.bid))
+        # A real program citation can still use its matching program excerpt.
+        program = self.api.copilot.origin(self.api.store.binary(self.bid), [self.program.MAP_KEY,self.program.SRC_KEY])
+        allowed = (await self.client.post(endpoint,json=dict(check,origin=program))).json()
+        self.assertEqual(allowed["matches"], [True])
+
+    async def test_malformed_compound_reference_cannot_lend_a_valid_inner_marker(self):
+        for text in ("[0x2000#[L4]]", "[L4 or 0x1004]", "[L4[L4]]"):
+            with self.subTest(text=text):
+                proof = self.api.mac_ai.result(text, example_card())["evidence"]
+                self.assertEqual(proof["items"], [])
+
+    async def test_incomplete_card_only_disables_affected_proof_rows(self):
+        answer = (await self.client.post("chat",json=self.body())).json()
+        proof = answer["evidence"]
+        check = dict(file=proof["file"], origin=proof["origin"], items=proof["items"][1:], worksheet=True)
+        self.assertEqual([item["kind"] for item in check["items"]], ["source","asm"])
+        for missing,card,expected in (
+                ("card", ["incomplete"], [False, False]),
+                ("pseudocode", dict(example_card(),pseudocode=None), [False, False]),
+                ("instructions", dict(example_card(),instructions=None), [True, False]),
+                ("line_map", dict(example_card(),line_map=None), [True, False])):
+            with self.subTest(missing=missing):
+                self.api.store.cache(self.digest, self.card_key, card)
+                result = await self.client.post("check/"+self.bid, json=check)
+                self.assertEqual(result.status_code, 200)
+                self.assertEqual(result.json()["matches"], expected)
+                self.assertNotIn("worksheet", result.json())
+
+    async def test_review_requests_unknowns_in_all_modes_and_localizes_missing_context(self):
+        """Check the exact instructions and service copy. All answers are synthetic."""
+        self.api.store.save_setting("copilot", CLOUD)
+        await self.change(0, False)
+        self.api.store.cache(self.digest, self.card_key, dict(example_card(), pseudocode=""))
+        for locale,language,answer,warning,limit in (
+                ("ru", "Russian", "Недостаточно данных.", "Ответ модели", "Модель видела"),
+                ("en", "English", "Cannot determine the result.", "This is a model", "The model received")):
+            for mode in ("MENTOR", "ANALYST", "SPEEDRUN"):
+                with self.subTest(locale=locale, mode=mode), \
+                        patch.object(self.api.mac_ai, "codex_answer", return_value=answer) as model:
+                    body = self.body(CLOUD, message="fare(4)?", locale=locale, mode=mode, consent=False)
+                    preview = (await self.client.post("preview", json=body)).json()
+                    model.assert_not_awaited()
+                    instructions = preview["instructions"]
+                    self.assertIn("Use the language of the question.", instructions)
+                    self.assertIn("answer in "+language, instructions)
+                    self.assertIn("what cannot be determined", instructions)
+                    approved = dict(body, consent=True, approval_id=preview["approval_id"])
+                    result = (await self.client.post("chat", json=approved)).json()
+                    model.assert_awaited_once_with("auto", instructions, preview["prompt"])
+                    self.assertEqual(result["answer"], answer)
+                    self.assertIn(warning, result["verification"])
+                    self.assertIn(limit, result["evidence"]["limits"][0])
+                    self.assertEqual(result["evidence"]["items"], [])
+                    self.assertNotIn("confirmed", result["evidence"])
+
     async def test_function_timeout_does_not_commit_and_requires_a_new_review(self):
         self.api.store.save_setting("copilot", CLOUD)
         await self.change(0, False)
@@ -566,8 +719,24 @@ class Policy(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(reply["evidence"]["items"],[card])
         detail = example_card()
         detail["address"] = "0x9000"
-        self.api.store.cache(self.digest,self.card_key,detail)
-        self.assertEqual((await self.client.post("chat",json=self.body())).status_code,422)
+        with self.assertRaises(ValueError):
+            self.api.copilot.offline_help(OFFLINE, self.api.copilot.ChatRequest(**self.body()), detail)
+        with patch.object(self.api, "function_detail", return_value=detail):
+            self.assertEqual((await self.client.post("chat",json=self.body())).status_code,422)
+
+    async def test_mismatched_cached_card_and_refresh_never_reach_chat(self):
+        detail = dict(example_card(), address="0x9000")
+        self.api.store.cache(self.digest, self.card_key, detail)
+        # An explicit chat may request a fresh card. Simulate the worker also
+        # returning the wrong address without ever starting a real analyzer.
+        with patch.object(self.api.pool, "session") as session, patch.object(self.api.mac_ai, "ask") as ask:
+            session.return_value.request = AsyncMock(return_value=detail)
+            response = await self.client.post("chat",json=self.body())
+            self.assertEqual(response.status_code,409)
+            session.assert_called_once_with(self.bid)
+            session.return_value.request.assert_awaited_once_with("detail",address=ADDRESS)
+            ask.assert_not_awaited()
+        self.assertFalse(self.api.guide.history(self.bid)["turns"])
 
     async def test_verify_current_bytes_and_rows_without_running_analyzer(self):
         reply = (await self.client.post("chat",json=self.body(locale="en"))).json()

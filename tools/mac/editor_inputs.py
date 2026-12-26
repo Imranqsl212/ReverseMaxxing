@@ -118,7 +118,7 @@ def restore(source, target):
     verify(target)
 
 
-def filesystem(archive, output):
+def _filesystem_parts(archive):
     # One header with relative virtual paths and sizes, followed by raw bytes.
     # Nothing from the virtual file system is mounted on the host.
     items = []
@@ -130,11 +130,15 @@ def filesystem(archive, output):
                     raise ValueError(entry.name)
                 items.append(('/' + path.as_posix(), tar.extractfile(entry).read()))
     head = json.dumps([[k, len(data)] for k, data in items], separators=(',', ':')).encode()
+    yield struct.pack("<I", len(head))
+    yield head
+    for _, data in items:
+        yield data
+
+
+def filesystem(archive, output):
     with output.open("wb") as f:
-        f.write(struct.pack("<I", len(head)))
-        f.write(head)
-        for _, data in items:
-            f.write(data)
+        f.writelines(_filesystem_parts(archive))
 
 
 def check_npm(tgz, name, version):
@@ -144,29 +148,58 @@ def check_npm(tgz, name, version):
         raise ValueError("Review changed package metadata for " + name)
 
 
-def stage(inputs, resources):
+def _outputs(inputs):
+    """Yield the same relative names and bytes for staging and catalog verification."""
     verify(inputs)
-    out = resources / "web" / "languages"
-    notices = resources / "licenses" / "editor"
-    for folder in (out, notices):
-        folder.mkdir(exist_ok=True, parents=True)
     for name in ASSETS:
         if name.endswith(".wasm"):
-            shutil.copyfile(inputs / name, out / name)
+            yield "web/languages/" + name, inputs / name
         elif "LICENSE" in name:
-            shutil.copyfile(inputs / name, notices / name)
+            yield "licenses/editor/" + name, inputs / name
     with tarfile.open(inputs / "wasi.tgz") as tgz:
         check_npm(tgz, "@runno/wasi", "0.10.3")
-        (out / "wasi.js").write_bytes(tgz.extractfile("package/dist/main.js").read())
-        (notices / "runno-LICENSE").write_bytes(tgz.extractfile("package/LICENSE").read())
+        yield "web/languages/wasi.js", (tgz.extractfile("package/dist/main.js").read(),)
+        yield "licenses/editor/runno-LICENSE", (tgz.extractfile("package/LICENSE").read(),)
     with tarfile.open(inputs / "lua.tgz") as tgz:
         check_npm(tgz, "@antonz/lua-wasi", "5.4.6")
-        (out / "lua.wasm").write_bytes(tgz.extractfile("package/dist/lua.wasm").read())
-        (notices / "lua-wasi-README").write_bytes(tgz.extractfile("package/README.md").read())
-    shutil.copyfile(inputs / "lua-license", notices / "lua-license.html")
-    filesystem(inputs / "python-3.11.3.tar.gz", out / "python.fs")
-    filesystem(inputs / "clang-fs.tar.gz", out / "clang.fs")
-    shutil.copyfile(LOCK, notices / LOCK.name)
+        yield "web/languages/lua.wasm", (tgz.extractfile("package/dist/lua.wasm").read(),)
+        yield "licenses/editor/lua-wasi-README", (tgz.extractfile("package/README.md").read(),)
+    yield "licenses/editor/lua-license.html", inputs / "lua-license"
+    yield "web/languages/python.fs", _filesystem_parts(inputs / "python-3.11.3.tar.gz")
+    yield "web/languages/clang.fs", _filesystem_parts(inputs / "clang-fs.tar.gz")
+    yield "licenses/editor/" + LOCK.name, LOCK
+
+
+def inventory(inputs):
+    """Recompute installed sizes and digests without a second directory of binaries."""
+    files = {}
+    for name, payload in _outputs(inputs):
+        if name in files:
+            raise ValueError("Repeated editor output: " + name)
+        if isinstance(payload, Path):
+            size, digest = payload.stat().st_size, sha256(payload)
+        else:
+            size, hasher = 0, hashlib.sha256()
+            for block in payload:
+                size += len(block)
+                hasher.update(block)
+            digest = hasher.hexdigest()
+        files[name] = dict(kind="file", size=size, sha256=digest)
+    for name, (source, digest) in DERIVED.items():
+        if source not in ASSETS or files.get(name, {}).get("sha256") != digest:
+            raise ValueError("Review changed editor output and its source archive: " + name)
+    return files
+
+
+def stage(inputs, resources):
+    for name, payload in _outputs(inputs):
+        target = resources / name
+        target.parent.mkdir(exist_ok=True, parents=True)
+        if isinstance(payload, Path):
+            shutil.copyfile(payload, target)
+        else:
+            with target.open("wb") as f:
+                f.writelines(payload)
     check_derived(resources)
 
 

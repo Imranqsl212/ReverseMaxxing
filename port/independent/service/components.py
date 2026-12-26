@@ -43,19 +43,36 @@ REQUIRED = {
     "studio": ("web/index.html", "server.py", "library.py", "migrate.py", "bridge.js", "LICENSE",
                "NOTICE.md", "PRIVACY.md", "THIRD-PARTY.md") + tuple(
         "web/" + name for name in (
-            "app.js", "app.css", "boot.js", "studio.js", "studio.css", "guide.js", "guide.css",
+            "app.js", "analysis-recovery.js", "app.css", "boot.js", "studio.js", "studio.css", "guide.js", "guide.css",
             "assistant.css", "interface.js", "interface.css", "example.js", "shell.css", "editor.js",
             "editor.css", "worksheet.js", "playground.js", "playground.css", "pipeline.js", "pipeline.css",
             "playground-lab.js", "playground-lab.css", "review.js", "reading.js",
-            "flow.js", "extensions.js", "extensions.css", "release-diff.js", "review-model.js", "review-panel.js", "build-review.js",
+            "flow.js", "type-hints.js", "extensions.js", "extensions.css", "release-diff.js", "review-model.js", "review-panel.js", "build-review.js",
+            "deep.js", "deep-inspector.js", "deep-model.js", "deep-questions.js", "deep-labels.js", "deep-classes.js", "deep.css",
+            "deep-call-context.js", "deep-call-checks.js",
+            "deep-action-picker.js", "deep-action-search.js", "deep-action-words.js", "deep-export-layout.js",
+            "deep-references.js", "deep-calculations.js", "deep-switches.js", "deep-fragment.js", "deep-operations.js",
+            "deep-arguments.js",
+            "deep-place.js", "deep-declarations.js", "deep-frame-route.js",
             "arithmetic.js", "arithmetic.css", "debug.js", "debug.css", "findbytes.js",
             "runtime.js", "runtime-worker.js", "lessons.js", "form.svg", "mark.svg")) + tuple(
         "reversemaxxing/" + name + ".py" for name in (
             "app", "components", "engine", "engine_worker", "copilot", "program", "mac_ai",
+            "deep_addresses", "deep_api", "deep_calculations", "deep_call_checks", "deep_call_context", "deep_calls",
+            "deep_catalog", "deep_compare", "deep_context",
+            "deep_cpp", "deep_declarations", "deep_dependencies", "deep_engine", "deep_engine_fragment",
+            "deep_engine_cpp", "deep_engine_plt", "deep_engine_ranges", "deep_engine_symbols", "deep_engine_unwind",
+            "deep_facts", "deep_facts_arguments", "deep_facts_flow", "deep_facts_layout", "deep_facts_observations",
+            "deep_facts_pcode", "deep_facts_reads", "deep_facts_results", "deep_facts_trace", "deep_facts_windows",
+            "deep_fragments", "deep_frame_route", "deep_graph", "deep_groups", "deep_index", "deep_inputs", "deep_labels",
+            "deep_layout", "deep_export_layout", "deep_page_hints", "deep_preview",
+            "deep_quality", "deep_registrations", "deep_report_roles", "deep_reports", "deep_revisions",
+            "deep_questions", "deep_ranges", "deep_runner", "deep_store", "deep_switches", "deep_views",
             "storage", "editor_runs", "workspace", "debug_session", "lesson_worker", "debug_compat",
             "__init__", "assembly", "config", "core15", "listing", "message_review", "models",
             "note_exchange", "pipeline_store", "program_worker", "project_io", "scripts",
-            "source_check", "evidence", "study_sheet", "text_search", "type_info")),
+            "source_check", "evidence", "study_sheet", "text_search", "type_info", "access_info",
+            "integer_info", "dwarf_info", "source_map")),
 }
 EXECUTABLES = {REQUIRED["ghidra"][1], REQUIRED["python"][0], REQUIRED["java"][0]}
 _MAC_REQUIRED = REQUIRED.copy()

@@ -17,6 +17,32 @@ SECOND = fixture.FILE_BYTES + b"-second"
 
 
 class Evidence(unittest.IsolatedAsyncioTestCase):
+    async def test_native_demangler_composition_distinguishes_analysis_without_editing_old_results(self):
+        self.props.write_text("application.version=12.2\n",encoding="utf-8")
+        root = self.props.parent.parent / "GPL/DemanglerGnu/os/mac_arm_64"
+        root.mkdir(parents=True)
+        ev = self.api.evidence
+        with patch("sys.platform", "darwin"), patch("platform.machine", return_value="arm64"):
+            self.assertEqual(ev.engine_id(), "Ghidra 12.2")
+            modern = root / "demangler_gnu_v2_41"
+            classic = root / "demangler_gnu_v2_24"
+            modern.write_bytes(b"fixture A")
+            modern.chmod(0o755)
+            self.assertIn("incomplete",ev.engine_id())
+            classic.write_bytes(b"fixture B")
+            classic.chmod(0o755)
+            first = ev.engine_id()
+            self.assertTrue(first.startswith("Ghidra 12.2 + GNU 2.41,2.24 @"))
+            self.assertEqual(first,ev.engine_id())
+            classic.write_bytes(b"fixture C")
+            self.assertNotEqual(first,ev.engine_id())
+            self.assertLessEqual(len(ev.engine_id()),128)
+            if os.name == "posix":
+                classic.chmod(0o644)
+                self.assertIn("incomplete",ev.engine_id())
+        with patch("sys.platform","linux"):
+            self.assertEqual(ev.engine_id(), "Ghidra 12.2")
+
     async def asyncSetUp(self):
         await fixture.Workspace.asyncSetUp(self)
         self.props = self.home / "Тест комплекта" / "Ghidra" / "application.properties"
@@ -66,16 +92,26 @@ class Evidence(unittest.IsolatedAsyncioTestCase):
         self.store.update_binary(self.bid, "ready", {"format": "PE"})
         self.assertEqual((await self.client.get(url)).json(), dict(expected, engine="", state="unknown"))
         job = self.store.new_job(self.bid, "static")
-        with patch.object(self.api.engine, "analyze", AsyncMock(return_value=({"format": "PE"}, []))):
+        index = {"functions": [], "clipped": False}
+        with patch.object(self.api.engine, "analyze", AsyncMock(return_value=({"format": "PE"}, index))):
             await self.api.analyze(self.bid, job["id"])
         self.assertEqual((await self.client.get(url)).json(), expected)
+        with patch.object(self.api.engine, "is_loaded", return_value=True) as resident:
+            response = await self.client.get(url)
+            self.assertEqual(response.json(), dict(expected, loaded=True))
+            self.assertEqual(response.headers["cache-control"], "no-store")
+            resident.assert_called_once_with(self.digest)
+        self.assertIs(self.api.binary(self.bid)["clipped"], False)
+        self.assertEqual(self.store.cached(self.digest, "functions")["analysis_engine"], ENGINE)
         self.assertEqual((await self.client.get("/api/health")).json()["engine"], ENGINE)
         path = self.store.path(self.bid)
         moved = path.rename(self.home / "Перемещённый файл.bin")
         self.assertEqual((await self.client.get(url)).json(), dict(expected, state="missing"))
         for replacement in (b"x", b"x" * len(fixture.FILE_BYTES)):
             path.write_bytes(replacement)
-            self.assertEqual((await self.client.get(url)).json(), dict(expected, state="stale"))
+            with patch.object(self.api.engine, "is_loaded", return_value=True) as resident:
+                self.assertEqual((await self.client.get(url)).json(), dict(expected, state="stale"))
+                resident.assert_not_called()
         moved.replace(path)
         self.assertEqual((await self.client.get(url)).json(), expected)
         self.store.update_binary(self.bid, "interrupted")
@@ -149,6 +185,36 @@ class Evidence(unittest.IsolatedAsyncioTestCase):
         result = await self.client.get(self.base + "/evidence/" + match["id"])
         self.assertEqual(result.json()["state"], "unknown")
 
+    async def test_missing_record_allows_an_unresolved_fork_of_the_same_saved_pair_only(self):
+        book = await self.commit(self.notebook())
+        with self.store.db() as db:
+            db.execute("DELETE FROM binaries WHERE id=?", (self.ids[1],))
+        original = book["cards"][0]
+        original["review"].update(revision=2, interpretation="Запросить архив")
+        book = await self.commit(book)
+        copy = deepcopy(original)
+        key = "ef" * 16
+        copy["review"].update(id=key, interpretation="Проверить резервную копию")
+        copy["feedback"] = []
+        book["cards"].append(copy)
+        book["tabs"].append(key)
+        book["active"] = key
+        for change in (
+            lambda c: c.update(files=[self.ids[0], "unknown"]),
+            lambda c: c["review"]["refs"][1].update(rva="0x48"),
+            lambda c: c["review"].update(item="unrelated"),
+            lambda c: c["review"].update(decision="confirmed"),
+            lambda c: c.update(manual=[False, True]),
+            lambda c: c.update(feedback=[self.feedback(reviewId=key)]),
+        ):
+            candidate = deepcopy(book)
+            change(candidate["cards"][1])
+            self.assertEqual((await self.client.put(self.url, json=candidate)).status_code, 422)
+        self.assertEqual((await self.read())["cards"], [original])
+        saved = await self.commit(book)
+        self.reopen()
+        self.assertEqual(await self.read(), saved)
+
     async def test_competing_writers_retry_and_retain_both_corrections(self):
         saved = await self.commit(self.notebook())
         first, second = deepcopy(saved), deepcopy(saved)
@@ -220,6 +286,54 @@ class Evidence(unittest.IsolatedAsyncioTestCase):
                           dict(saved, cards=[dict(saved["cards"][0], feedback=[])])):
             self.assertEqual((await self.client.put(self.url, json=candidate)).status_code, 422)
         self.assertEqual(await self.read(), saved)
+
+    async def test_exact_view_citations_survive_restart_and_require_a_new_revision(self):
+        draft = self.notebook()
+        anchors = [dict(pane="Source", line=7, instruction=None, view="e1" * 32),
+                   dict(pane="ASM", line=12, instruction="0xffffffffffffffff", view="a2" * 32)]
+        draft["cards"][0].update(manual=[True, False], lines=[7, 11], anchors=anchors)
+        saved = await self.commit(draft)
+        self.reopen()
+        self.assertEqual(await self.read(), saved)
+        # Navigation alone does not invalidate a Reader response.
+        saved["cards"][0]["lines"] = [10, 0]
+        saved = await self.commit(saved)
+        for change in (dict(manual=[False, False]), dict(anchors=[None, None]),
+                       dict(anchors=[dict(anchors[0], line=9), anchors[1]])):
+            attempt = deepcopy(saved)
+            attempt["cards"][0].update(change)
+            self.assertEqual((await self.client.put(self.url, json=attempt)).status_code, 422)
+        self.assertEqual(await self.read(), saved)
+        saved["cards"][0]["anchors"][1] = None
+        saved["cards"][0]["review"]["revision"] = 2
+        saved = await self.commit(saved)
+        self.reopen()
+        self.assertEqual(await self.read(), saved)
+        self.assertEqual(saved["cards"][0]["feedback"], [self.feedback()])
+        self.assertNotIn(anchors[0]["view"], (await self.client.get(self.base + "/portable")).text)
+
+    async def test_invalid_anchor_or_manual_selection_never_overwrites_a_notebook(self):
+        source = dict(pane="Source", line=7, instruction=None, view="e1" * 32)
+        listing = dict(pane="ASM", line=12, instruction="0x1018", view="a2" * 32)
+        for bad in (dict(source, pane="Info"), dict(source, instruction="0x1"),
+                    dict(source, line=0), dict(source, line=True), dict(source, line=100001),
+                    dict(source, view="f" * 63), dict(source, text="private"),
+                    dict(listing, line=4097), dict(listing, instruction=None),
+                    dict(listing, instruction="0x10000000000000000")):
+            draft = self.notebook()
+            draft["cards"][0]["anchors"] = [bad, None]
+            self.assertEqual((await self.client.put(self.url, json=draft)).status_code, 422)
+        for change in (dict(manual=[1, 0]), dict(manual=[True]), dict(lines=[True, 10]),
+                       dict(anchors=[source]), dict(anchors=[listing, source, None])):
+            draft = self.notebook()
+            draft["cards"][0].update(change)
+            self.assertEqual((await self.client.put(self.url, json=draft)).status_code, 422)
+        for change in (dict(manual=[True, False]), dict(lines=[7, 0]), dict(anchors=[source, None])):
+            draft = self.notebook()
+            draft["cards"][0].update(change)
+            draft["cards"][0]["review"]["refs"][0]["state"] = "ambiguous"
+            self.assertEqual((await self.client.put(self.url, json=draft)).status_code, 422)
+        self.assertEqual(await self.read(), EMPTY)
 
     async def test_concurrent_views_load_each_side_only_once(self):
         opened = []

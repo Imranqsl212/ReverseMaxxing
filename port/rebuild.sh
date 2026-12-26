@@ -10,19 +10,27 @@ source_path=
 destination=
 gui=1
 compact=0
+engine122=
+gnu_demanglers=0
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --output) destination=${2:?missing output directory}; shift 2 ;;
         --headless) gui=0; shift ;;
         --compact) compact=1; shift ;;
+        --engine-122) engine122=${2:?missing upstream archive directory}; shift 2 ;;
+        --gnu-demanglers) gnu_demanglers=1; shift ;;
         --help|-h)
-            echo 'Usage: bash port/rebuild.sh [inputs.zip | Ghidra-folder] [--output NEW_FOLDER] [--headless] [--compact]'
+            echo 'Usage: bash port/rebuild.sh [inputs.zip | Ghidra-folder] [--output NEW_FOLDER] [--headless] [--compact] [--engine-122 ARCHIVE_DIRECTORY [--gnu-demanglers]]'
             exit 0 ;;
         -*) echo "Unknown option $1" >&2; exit 2 ;;
         *) test -z "$source_path" || { echo 'Specify only one input.' >&2; exit 2; }
            source_path=$1; shift ;;
     esac
 done
+if [[ "$gnu_demanglers" = 1 && -z "$engine122" ]]; then
+    echo 'The optional GNU helper pair requires --engine-122 ARCHIVE_DIRECTORY.' >&2
+    exit 2
+fi
 if [ -z "$source_path" ]; then
     for candidate in "$root/ReverseMaxxing-macOS-inputs.zip" "$root/build/independent/1.6.0-build15/ReverseMaxxing-macOS-inputs.zip" "$root/build/independent/ReverseMaxxing-macOS-inputs.zip" "$root/build/ghidra-12.1.4"; do
         if test -e "$candidate"; then source_path=$candidate; break; fi
@@ -54,6 +62,14 @@ if ! test -f "$editor_source"; then
     exit 2
 fi
 editor_source=$(python3 -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).resolve(strict=True))' "$editor_source")
+decoder_source=
+if [[ -n "$engine122" ]]; then
+    engine122=$(python3 -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).resolve(strict=True))' "$engine122")
+    test -f "$source_path" || { echo 'Use a locked base ZIP with --engine-122.' >&2; exit 2; }
+fi
+if [[ -n "${RMX_CAPSTONE_WHEEL:-}" ]]; then
+    decoder_source=$(python3 -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).absolute())' "$RMX_CAPSTONE_WHEEL")
+fi
 if [ -n "$destination" ]; then
     python3 -c 'from pathlib import Path; import sys
 dest = Path(sys.argv[1]).resolve()
@@ -77,8 +93,18 @@ cd "$target"
 if test -f "$source_path"; then
     # Check the complete compressed snapshot before unpacking or running any part of it.
     python3 -B tools/mac/inputs.py restore "$source_path" build
-    python3 -B port/unpack.py "$target/build/engine"
-    mv build/jre ReverseMaxxing.app/Contents/Resources/jre
+    if [[ -n "$engine122" ]]; then
+        python3 -B tools/mac/engine122.py "$engine122" build/engine122
+        mkdir -p ReverseMaxxing.app/Contents/Resources
+        mv build/engine122/engines build/engine122/jre ReverseMaxxing.app/Contents/Resources/
+        mv build/engine122/cpp build/cpp
+        if [[ "$gnu_demanglers" = 1 ]]; then
+            python3 -IBS tools/mac/gnu.py build "$engine122/ghidra_12.2_PUBLIC_20261016.zip" build/gnu
+        fi
+    else
+        python3 -B port/unpack.py "$target/build/engine"
+        mv build/jre ReverseMaxxing.app/Contents/Resources/jre
+    fi
 else
     # Maintainer bootstrap. This path requires the registries, uv and JDK 21.
     python3 -B port/unpack.py "$source_path"
@@ -94,6 +120,12 @@ python3 -B tools/mac/editor_inputs.py restore "$editor_source" build/editor-inpu
 python3 -B port/icon.py
 python3 -B port/decompiler.py
 python3 -B port/independent/stage.py
+if [[ -n "$decoder_source" ]]; then
+    python3 -B tools/mac/decoder.py "$decoder_source" ReverseMaxxing.app
+fi
+if [[ "$gnu_demanglers" = 1 ]]; then
+    python3 -IBS tools/mac/gnu.py install build/gnu ReverseMaxxing.app --sign
+fi
 python3 -B tools/mac/notices.py ReverseMaxxing.app
 bash port/compile.sh
 # All inputs under this build/ were produced above, inside the new target.

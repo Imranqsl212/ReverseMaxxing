@@ -1,5 +1,5 @@
 """Small, read-only views exported from ReverseMaxxing's existing Ghidra session."""
-def read_program_part(program, decompiler, addresses, bodies, *, line_map=False, describe=None):
+def read_program_part(program, decompiler, addresses, bodies, *, line_map=False, describe=None, type_ref=None):
     import pyghidra
     from .engine_worker import address
     factory = program.getAddressFactory()
@@ -16,8 +16,11 @@ def read_program_part(program, decompiler, addresses, bodies, *, line_map=False,
             if bodies:
                 timeout = 45 if line_map else 6
                 result = decompiler.decompileFunction(fn, timeout, pyghidra.task_monitor(timeout+1))
-                if result and result.decompileCompleted() and result.getDecompiledFunction():
-                    code = str(result.getDecompiledFunction().getC()).replace("\r\n","\n")
+                # This accessor renders the markup. Keep the same rendering
+                # for the availability check and the text we actually return.
+                rendered = result.getDecompiledFunction() if result and result.decompileCompleted() else None
+                if rendered:
+                    code = str(rendered.getC()).replace("\r\n","\n")
                     row.update(code=code[:100000], clipped=len(code)>100000)
                     if describe is not None:
                         try:
@@ -29,7 +32,8 @@ def read_program_part(program, decompiler, addresses, bodies, *, line_map=False,
                         markup = result.getCCodeMarkup()
                         if markup is not None:
                             try:
-                                row["line_map"], row["skipped_lines"] = code_tokens(fn, markup, code)
+                                row["line_map"], row["skipped_lines"], row["token_details_clipped"] = code_tokens(
+                                    fn, markup, code, type_ref=type_ref)
                             except Exception:
                                 # A rendering mismatch cannot invalidate otherwise readable text.
                                 row["line_map"], row["skipped_lines"] = [], len(code.splitlines())

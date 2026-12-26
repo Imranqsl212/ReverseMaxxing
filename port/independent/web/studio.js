@@ -1,4 +1,5 @@
-import {buildFlow,showFlow,showTypes} from './flow.js'
+import {accessRows,buildFlow,commentStarts,declarationLine,integerRows,listingRange,operationSites,pointerEvidence,showFlow,showTypes,sourceLinks,sourceParameter,sourceParts,sourceRows,tokenFacts} from './flow.js'
+import {openTypeHints,pendingHints,validHint} from './type-hints.js'
 const uiText=(en,ru)=>globalThis.document?.documentElement?.lang==='en'?en:ru
 // SPDX-License-Identifier: MIT
 // Local, read-only program viewer. Imported names, listings and labels are text.
@@ -56,6 +57,16 @@ const number=n=>Number.isSafeInteger(n)&&n>=0?n.toLocaleString('ru-RU'):'—'
 const byteSize=n=>number(n)+(Number.isSafeInteger(n)?uiText(" B",' Б'):'')
 const field=(label,value)=>div('field',span('muted',label),span('value',value||'—'))
 const empty=(title,text,retry)=>div('empty',el('strong',null,title),el('p',null,text),retry&&button('button',uiText("Retry",'Повторить'),retry))
+const changedFile=()=>uiText('The stored file is missing or changed. Restore the original file to continue. Your notes are preserved.',
+  'Файл в библиотеке отсутствует или изменился. Восстановите исходный файл, чтобы продолжить. Заметки сохранены.')
+function staleView(error,retry){
+  const file=error.problem==='artifact_changed'
+  const alert=empty(file?uiText('Check the file','Проверьте файл'):uiText('Check the analysis','Проверьте анализ'),
+    file?changedFile():uiText('The analysis no longer matches this selection. Reanalyze and reopen the file.',
+      'Анализ больше не соответствует выбранной записи. Повторите анализ и откройте файл заново.'),retry)
+  alert.setAttribute('role','alert')
+  return alert
+}
 const loading=text=>div('loading',text)
 const pageSize=256
 
@@ -75,7 +86,57 @@ function rows(container,entries,render,step=220) {
   append()
 }
 
-const inspectionUI={uiText,div,el,span,button,rows,byteSize}
+// A link to the end of a long function should cost one page, not its
+// entire prefix. Explicitly expanded rows belong to this tab/history entry.
+function listingRows(container,entries,render,target,position,step=220,last=target){
+  const range=listingRange(entries.length,target,position.range,step,last)
+  if(range!==position.range){
+    delete position.top
+    delete position.left
+    position.range=range
+  }
+  function chunk(start,end,control=null,previous=false){
+    const part=document.createDocumentFragment()
+    if(start>0&&(!control||previous)){
+      const count=Math.min(start,step)
+      const earlier=button('more',uiText('Show previous · ','Показать предыдущие · ')+number(count),()=>{
+        range.start=start-count
+        chunk(range.start,start,earlier,true)
+      })
+      earlier.dataset.direction='previous'
+      part.append(earlier)
+    }
+    let focus
+    for(let i=start;i<end;i++){
+      const row=render(entries[i],i)
+      if(i===(previous?end-1:start))focus=row
+      part.append(row)
+    }
+    if(end<entries.length&&!previous){
+      const count=Math.min(entries.length-end,step)
+      const later=button('more',uiText('Show more · ','Показать ещё ')+number(count),()=>{
+        range.end=end+count
+        chunk(end,range.end,later)
+      })
+      later.dataset.direction='next'
+      part.append(later)
+    }
+    if(!control){container.append(part);return}
+    const anchor=previous?control.nextElementSibling:null
+    const top=anchor?.getBoundingClientRect().top
+    control.replaceWith(part)
+    if(anchor){
+      const panel=container.closest('.rms-panel')
+      panel.scrollTop+=anchor.getBoundingClientRect().top-top
+    }
+    focus.tabIndex=-1
+    focus.focus({preventScroll:true})
+    focus.scrollIntoView({block:'nearest',inline:'nearest'})
+  }
+  chunk(range.start,range.end)
+}
+
+export const inspectionUI={uiText,div,el,span,button,rows,byteSize}
 const tabNames=['Source','ASM','P-code','Graph','Sections','Strings','Bytes','Search','Info']
 const defaultDock=()=>({order:[...tabNames],hidden:[],pinned:null,position:'right',split:42,rail:true})
 const validTabs=values=>Array.isArray(values)&&values.length<=tabNames.length&&
@@ -640,8 +701,8 @@ export function matchStudioTarget(detail,target) {
   }else if(target.tab==='ASM'){
     const key=addressKey(target.instruction)
     if(!key)return null
-    const row=items(detail.instructions).find(entry=>addressKey(entry.address)===key)
-    if(row?.text===target.text)return {tab:'ASM',instruction:key}
+    const rows=items(detail.instructions).filter(entry=>addressKey(entry?.address)===key)
+    if(rows.length===1&&rows[0].text===target.text)return {tab:'ASM',instruction:key}
   }
   return null
 }
@@ -650,7 +711,7 @@ export function matchStudioTarget(detail,target) {
 // same bytes, but never a draft. No note is written to browser storage.
 const noteSessions=new WeakMap()
 export function unsavedNotes(api) {
-  let count=0
+  let count=pendingHints(api)
   for(const {drafts,saving} of noteSessions.get(api)?.values()??[]){
     count+=drafts.size
     for(const key of saving.keys())if(!drafts.has(key))count++
@@ -829,8 +890,10 @@ export function mountStudio(host,ctx) {
   let raw=false,visit=-1,lesson=null,compareSource=false,ticketValues=[2,3]
   const visits=[]
   let functions=[],visible=[],cursor=0,pending=addressKey(ctx.address),pendingTarget=ctx.target
-  const functionsByID=new Map(),annotations=new Map()
+  let explicit=ctx.address!=null||ctx.target!=null
+  const functionsByID=new Map(),duplicates=new Map(),annotations=new Map()
   const {drafts,saving,prune,release,history:noteHistory}=openNotes(ctx)
+  const hints=openTypeHints(ctx,updateHintViews)
   const requests=new Map()
   const tabButtons=new Map()
   function request(slot) {
@@ -858,9 +921,12 @@ export function mountStudio(host,ctx) {
       if(onlyStars&&!note?.bookmark)return false
       return !query||[fn.name,note?.name,fn.address].some(value=>value&&value.toLowerCase().includes(query))
     })
-    count.textContent=number(visible.length)
-    count.setAttribute('aria-label',uiText("Functions found · ",'Найдено функций · ')+number(visible.length))
-    count.title=uiText("Total functions in file · ",'Всего функций в файле — ')+number(functions.length)
+    const partial=binary.clipped??(functions.length>=60000)
+    count.textContent=number(visible.length)+(partial?'+':'')
+    count.setAttribute('aria-label',uiText("Functions found · ",'Найдено функций · ')+number(visible.length)+
+      (partial?uiText(' · partial list',' · неполный список'):''))
+    count.title=(partial?uiText('Partial function index · ','Неполный список функций · '):
+      uiText("Total functions in file · ",'Всего функций в файле — '))+number(functions.length)
     const index=reveal?visible.indexOf(selected):-1
     cursor=Math.max(0,Math.floor(index/100)*100)
     drawList(reveal)
@@ -881,14 +947,19 @@ export function mountStudio(host,ctx) {
     for(const [index,fn] of page.entries()) {
       const key=addressKey(fn.address)
       const note=annotations.get(key)
-      const name=functionName(fn)
+      const name=duplicates.has(key)?plain(fn.name)||fn.address:functionName(fn)
       const row=button('function',name+' · '+fn.address,()=>navigate(fn.address),null,false)
       row.dataset.index=String(cursor+index)
       row.tabIndex=-1
       if(key===active)current=row
       pressed(row,key===active)
       row.append(div('name',span('function-name',name),note?.bookmark?icon('star'):(note?.comment||drafts.has(key))&&icon('pencil')),
-        div('function-meta',span('address',fn.address),span('size',fn.external?uiText("Import",'Импорт'):byteSize(fn.size))))
+        div('function-meta',span('address',fn.address),span('size',duplicates.has(key)?
+          uiText('Shared address','Общий адрес'):fn.external?uiText("Import",'Импорт'):byteSize(fn.size))))
+      if(duplicates.has(key)){
+        row.title=locationError(key)
+        row.setAttribute('aria-label',name+' · '+row.title)
+      }
       list.append(row)
     }
     if(cursor+page.length<visible.length){
@@ -965,21 +1036,32 @@ export function mountStudio(host,ctx) {
     } else notify(uiText("Could not read notes. Editing is disabled to protect your work.",'Не удалось прочитать заметки. Изменения отключены, чтобы сохранить данные.'))
     if(catalog.status!=='fulfilled'||!Array.isArray(catalog.value)) {
       list.replaceChildren()
-      panel.replaceChildren(empty(uiText("Function list unavailable",'Список функций недоступен'),uiText("Check whether processing has finished.",'Проверьте, завершена ли обработка файла.'),initialize))
+      panel.replaceChildren(catalog.reason?.status===409?staleView(catalog.reason,initialize):
+        empty(uiText("Function list unavailable",'Список функций недоступен'),uiText("Check whether processing has finished.",'Проверьте, завершена ли обработка файла.'),initialize))
       return
     }
+    functions=[]
+    functionsByID.clear()
+    duplicates.clear()
     for(const fn of catalog.value) {
       const key=addressKey(fn?.address)
-      if(key&&!functionsByID.has(key))functionsByID.set(key,fn.original_name?{...fn,name:fn.original_name}:fn)
+      if(!key)continue
+      const item=fn.original_name?{...fn,name:fn.original_name}:fn
+      functions.push(item)
+      if(functionsByID.has(key)){
+        duplicates.set(key,[functionsByID.get(key),item])
+        functionsByID.delete(key)
+      }else if(duplicates.has(key))duplicates.get(key).push(item)
+      else functionsByID.set(key,item)
     }
-    functions=Array.from(functionsByID.values())
     lesson=classroomLines(teaching.value,binary.sha256,functions)
     initialized=true
     applyDock(dock,false)
     search.disabled=false
     starred.disabled=!annotationReady
-    const first=functionsByID.get(pending)||functionsByID.get(addressKey(meta.entrypoint))||
-      functions.find(fn=>/^_*(w?main|w?winmain)$/i.test(fn.name))||functions.find(fn=>!fn.external)||functions[0]
+    const available=duplicates.size?Array.from(functionsByID.values()):functions
+    const first=explicit?functionsByID.get(pending):functionsByID.get(addressKey(meta.entrypoint))||
+      available.find(fn=>/^_*(w?main|w?winmain)$/i.test(fn.name))||available.find(fn=>!fn.external)||available[0]
     if(first){
       const target=pendingTarget
       pendingTarget=null
@@ -989,10 +1071,16 @@ export function mountStudio(host,ctx) {
         if(signal.aborted||closed)return
         if(!dock.tree&&primary(ctx.resumeTab))tab=ctx.resumeTab
       }
-      if(target&&pending!==addressKey(first.address))notify(uiText("Cannot open this link. The function is missing from the current file.",'Ссылка недоступна. Функция отсутствует в текущем файле.'))
-      await navigate(first.address,target&&pending===addressKey(first.address)?target:true)
+      await navigate(first.address,target||true)
+    }else{
+      if(explicit||duplicates.size){
+        notify(locationError(explicit?pending:duplicates.keys().next().value))
+        ctx.select?.(null)
+      }
+      filter()
+      tab='Info'
+      render()
     }
-    else{filter();tab='Info';render()}
     const origin=ctx.origin
     if(!closed&&origin?.kind==='bytes'&&origin.binary_sha256===binary.sha256&&
       Number.isSafeInteger(origin.offset)&&origin.offset>=0&&origin.offset<binary.size){
@@ -1003,7 +1091,31 @@ export function mountStudio(host,ctx) {
   // Preserve the last result page while navigating within this document.
   // No query or result is stored on disk.
   const lookup={kind:'instruction',query:'',pages:[null],page:null}
-  let lineTarget=null,sourceTarget=null,byteFocus=null,callGraph=null
+  let lineTarget=null,sourceTarget=null,byteFocus=null,callGraph=null,links=null,typeState={}
+  let graphState={},flowModel=null,positions=new Map(),observations=null,integers=null,sourceMap=null,sites=null
+  const panelPositions=new WeakMap()
+  function currentLinks(){
+    return links??=sourceLinks(detail)
+  }
+  function currentSourceMap(){
+    if(!detail?.source_lines)return null
+    return sourceMap??=sourceRows(detail)
+  }
+  function currentFlow(){
+    return flowModel??=buildFlow(detail)
+  }
+  function currentAccesses(){
+    if(!detail?.accesses)return null
+    return observations??=accessRows(detail)
+  }
+  function currentIntegers(){
+    if(!detail?.integer_uses)return null
+    return integers??=integerRows(detail)
+  }
+  function saveVisit(){
+    if(!detail||visits[visit]?.key!==currentKey())return
+    Object.assign(visits[visit],{tab,raw,lineTarget,sourceTarget,positions,graphState,typeState})
+  }
   function showLookup(panel) {
     const box=div('lookup')
     const mode=el('select','input')
@@ -1119,11 +1231,19 @@ export function mountStudio(host,ctx) {
   function move(step) {
     const next=visit+step
     if(next<0||next>=visits.length)return
+    saveVisit()
     visit=next
-    navigate(visits[next],false)
+    navigate(visits[next].key,false)
   }
   root.addEventListener('keydown',event=>{
     if(event.isComposing||event.defaultPrevented||event.target.closest('dialog'))return
+    if(event.altKey&&event.shiftKey&&!event.metaKey&&!event.ctrlKey&&event.code==='KeyC'&&
+        !event.target.closest('input,textarea,select,[contenteditable]')&&canCompare()){
+      event.stopPropagation()
+      event.preventDefault()
+      compareFunction()
+      return
+    }
     if(event.key==='F6'&&!event.altKey&&!event.metaKey&&!event.ctrlKey){
       const areas=[]
       if(!rail.hidden&&!search.disabled)areas.push([rail,search])
@@ -1169,28 +1289,49 @@ export function mountStudio(host,ctx) {
     event.preventDefault()
     move(back?-1:1)
   })
+  function locationError(key){
+    const rows=duplicates.get(key)
+    if(!rows)return uiText('The function is missing from the current file.','Функция отсутствует в текущем файле.')+(key?' '+key:'')
+    return uiText('Several functions share this address. No unique match.',
+      'По этому адресу несколько функций. Однозначной привязки нет.')+' '+key+' · '+
+      rows.slice(0,4).map(row=>plain(row.name).slice(0,72)).join(', ')+(rows.length>4?'…':'')
+  }
   async function navigate(address,record=true,highlight=null) {
     if(closed)return
     const target=typeof record==='object'&&record!==null?record:null
     const key=addressKey(address)
-    if(!initialized){pending=key;pendingTarget=target;return}
+    if(!initialized){explicit=true;pending=key;pendingTarget=target;return}
     const fn=functionsByID.get(key)
-    if(!fn){notify(uiText("This address is missing from the function list.",'Адрес отсутствует в списке функций.'));return}
-    if(record&&visits[visit]!==key){
-      visits.splice(visit+1,visits.length,key)
+    if(!fn){notify(locationError(key));return}
+    if(record&&visits[visit]?.key!==key){
+      saveVisit()
+      visits.splice(visit+1,visits.length,{key})
       if(visits.length>250)visits.shift()
       visit=visits.length-1
     }
     const focused=root.contains(document.activeElement)
     const signal=request('function')
+    // The example opener and the guide may still be waiting on the function
+    // list. An explicit choice owns the selection even before its detail loads.
+    const opening=selected===null
     selected=fn
-    lineTarget=addressKey(highlight)
-    sourceTarget=null
+    if(!opening)ctx.select?.(fn.address)
+    root.querySelector('dialog:is(.rms-choices,.rms-inspect)[open]')?.close()
+    const restore=!record?visits[visit]:null
+    typeState=restore?.typeState??{}
+    graphState=restore?.graphState??{}
+    positions=restore?.positions??new Map()
+    if(restore)raw=!!restore.raw
+    links=flowModel=observations=integers=sourceMap=sites=null
+    lineTarget=restore?.lineTarget??addressKey(highlight)
+    sourceTarget=restore?.sourceTarget??null
     loadingDetail=true
     detail=null
     detailFailed=false
     showEditor=false
-    if(!dock.tree&&!['Source','ASM','P-code','Graph'].includes(tab))tab='Source'
+    const returnTo=restore?.tab
+    if(returnTo&&primary(returnTo)&&canShow(returnTo))tab=returnTo
+    else if(!dock.tree&&!['Source','ASM','P-code','Graph'].includes(tab))tab='Source'
     if(!visible.includes(fn)){search.value='';onlyStars=false}
     filter(true)
     render()
@@ -1200,12 +1341,13 @@ export function mountStudio(host,ctx) {
       if(signal.aborted)return
       if(!data||addressKey(data.address)!==key)throw new Error('different function')
       detail=data
-    }catch{
+    }catch(error){
       if(signal.aborted)return
-      detailFailed=true
+      detailFailed=error?.status===409?error:true
     }
     loadingDetail=false
     render()
+    if(restore&&detail&&dock.tree&&returnTo&&!dock.hidden.includes(returnTo))switchTab(returnTo)
     if(target?.kind==='saved-note'){
       if(annotationReady){
         showEditor=true
@@ -1216,7 +1358,9 @@ export function mountStudio(host,ctx) {
     }else if(detail&&(target||highlight)){
       await workspaceView.loaded
       if(signal.aborted||closed)return
-      const destination=target?matchStudioTarget(detail,target):{tab:'ASM',instruction:addressKey(highlight)}
+      const at=addressKey(highlight)
+      const destination=target?matchStudioTarget(detail,target):
+        at&&items(detail.instructions).filter(row=>addressKey(row?.address)===at).length===1?{tab:'ASM',instruction:at}:null
       if(destination){
         sourceTarget=destination.line??null
         lineTarget=destination.instruction??null
@@ -1226,7 +1370,7 @@ export function mountStudio(host,ctx) {
       }else notify(uiText("This reference no longer matches. Opened the function without highlighting.",'Текст ссылки не совпадает с текущим файлом. Открыта функция без выделения.'))
     }
     if(detail){
-      ctx.select?.(fn.address,detail)
+      if(opening)ctx.select?.(fn.address,detail)
       ctx.remember?.(fn.address,tab)
     }
   }
@@ -1242,14 +1386,14 @@ export function mountStudio(host,ctx) {
     const forward=button('tool',uiText("Forward",'Вперёд'),()=>move(1),'next',false)
     back.disabled=visit<=0
     forward.disabled=visit>=visits.length-1
-    if(!back.disabled)back.title=uiText("Back · ",'Назад · ')+labelFor(visits[visit-1])+' · ⌥←'
-    if(!forward.disabled)forward.title=uiText("Forward · ",'Вперёд · ')+labelFor(visits[visit+1])+' · ⌥→'
+    if(!back.disabled)back.title=uiText("Back · ",'Назад · ')+labelFor(visits[visit-1].key)+' · ⌥←'
+    if(!forward.disabled)forward.title=uiText("Forward · ",'Вперёд · ')+labelFor(visits[visit+1].key)+' · ⌥→'
     header.prepend(div('history',back,forward))
     const book=button('tool',uiText("Bookmark",'Закладка'),toggleBookmark,'star',false)
     pressed(book,!!annotations.get(currentKey())?.bookmark)
     const note=button('tool',uiText("Note",'Заметка'),()=>{showEditor=!showEditor;drawHeader();drawEditor();if(showEditor)editor.querySelector('textarea')?.focus()},'pencil')
     note.setAttribute('aria-expanded',String(showEditor))
-    if(drafts.has(currentKey()))note.classList.add('rms-draft')
+    if(drafts.has(currentKey())||hints?.hasDraft(currentKey()))note.classList.add('rms-draft')
     book.disabled=!annotationReady||saving.has(currentKey())
     note.disabled=!annotationReady
     header.append(book,note)
@@ -1268,8 +1412,8 @@ export function mountStudio(host,ctx) {
     const info=[meta.format,meta.architecture,meta.bits&&meta.bits+uiText(" bits",' бит')].filter(Boolean).join('  ·  ')
     const draft=drafts.get(currentKey())
     const text=draft&&needsReview(draft,savedNote())?uiText("Note changed. Compare versions.",'Заметка изменилась. Сравните версии.'):
-      drafts.size?uiText("Unsaved notes · ",'Несохранённые заметки · ')+drafts.size:
-      detail?.clipped||detail?.listing_clipped?uiText("Showing partial data",'Показана часть данных'):plain(binary.name)
+      drafts.size||hints?.count()?uiText("Unsaved notes · ",'Несохранённые заметки · ')+(drafts.size+(hints?.count()||0)):
+      binary.clipped||detail?.clipped||detail?.listing_clipped?uiText("Showing partial data",'Показана часть данных'):plain(binary.name)
     status.replaceChildren(span('format',info),span('state',text))
   }
 
@@ -1344,6 +1488,15 @@ export function mountStudio(host,ctx) {
           }else next=noteData(saved,key)
         }catch(error){
           if(error.status!==409)throw error
+          if(error.problem==='artifact_changed'){
+            if(!closed&&currentKey()===key){
+              detail=null
+              detailFailed=error
+              renderPanel()
+            }
+            ctx.notify?.(changedFile())
+            return
+          }
           noteHistory.discard(key)
           const updated=await readNote(key,signal)
           if(updated===undefined)return
@@ -1449,6 +1602,171 @@ export function mountStudio(host,ctx) {
     close.focus()
   }
 
+  function startHint(){
+    if(!annotationReady||!selected)return
+    showEditor=true
+    drawHeader()
+    drawEditor()
+    const box=editor.querySelector('.rms-hint-editor')
+    const input=box?.querySelector('input')
+    if(input)input.focus()
+    else if(box){box.tabIndex=-1;box.focus()}
+  }
+  function attachHint(panel,allowCreate=false){
+    if(!hints||!detail)return
+    const view=div('hint')
+    view.dataset.key=currentKey()
+    if(allowCreate)view.dataset.create='true'
+    panel.append(view)
+    refreshHint(view,currentKey())
+  }
+  function refreshHint(view,key){
+    const {failed,saved,busy,draft}=hints.snapshot(key)
+    const create=!!view.dataset.create&&annotationReady
+    const wanted=hints.wants(key)
+    if(!saved&&!failed&&!busy&&(wanted||draft))hints.read(key)
+    view.hidden=!(create||saved?.text||draft||failed&&wanted)
+    view.replaceChildren()
+    if(view.hidden)return
+    const caption=saved?.text?uiText('My signature','Моя сигнатура'):draft?uiText('Signature draft','Черновик сигнатуры'):
+      failed?uiText('Signature unavailable','Сигнатура недоступна'):uiText('Add signature','Добавить сигнатуру')
+    const action=button('link',caption,startHint,'pencil')
+    action.disabled=!annotationReady
+    action.title=uiText('Your annotation. The Ghidra listing stays unchanged.',
+      'Ваша пометка. Листинг Ghidra остаётся без изменений.')
+    view.append(action)
+    if(saved?.text&&!failed)view.append(el('code',null,saved.text))
+    if(draft&&saved?.text)view.append(span('muted',uiText('Draft','Черновик')))
+  }
+  function updateHintViews(affected){
+    const key=currentKey()
+    if(closed||!key)return
+    if(affected&&affected!==key){
+      drawStatus()
+      return
+    }
+    for(const view of root.querySelectorAll('.rms-hint'))if(view.dataset.key===key)refreshHint(view,key)
+    if(!affected)return
+    const box=editor.querySelector('.rms-hint-editor')
+    if(box&&showEditor)drawHintEditor(box,key)
+    drawStatus()
+    markDraft(key)
+  }
+  function markDraft(key){
+    const note=header.querySelector(uiText('[aria-label="Note"]','[aria-label="Заметка"]'))
+    note?.classList.toggle('rms-draft',drafts.has(key)||!!hints?.hasDraft(key))
+  }
+  function drawHintEditor(box,key){
+    const {saved,draft,busy,failed,conflict,undo,redo}=hints.snapshot(key)
+    const focus=box.contains(document.activeElement)
+    box.replaceChildren()
+    const label=uiText('My function signature','Моя сигнатура функции')
+    if(failed){
+      box.append(span('muted',uiText('Could not verify the saved signature.','Не удалось проверить сохранённую сигнатуру.')),
+        button('tool',uiText('Read signature again','Перечитать сигнатуру'),()=>{hints.read(key,true);drawHintEditor(box,key)}))
+      if(draft)box.append(el('code',null,draft.text),
+        button('tool',uiText('Discard signature draft','Сбросить черновик сигнатуры'),()=>hints.resolve(key,false)))
+      if(focus)box.querySelector('button')?.focus({preventScroll:true})
+      return
+    }
+    if(!saved){
+      box.append(loading(label+'…'))
+      if(!busy)hints.read(key)
+      if(focus){box.tabIndex=-1;box.focus({preventScroll:true})}
+      return
+    }
+    if(saved.read_only){
+      box.append(span('muted',uiText('This project uses a different signature format. Open it in the version that saved it.',
+        'В проекте другой формат сигнатур. Откройте его в той версии, где он был сохранён.')))
+      if(saved.text)box.append(el('code',null,saved.text))
+      if(draft)box.append(el('code',null,draft.text),
+        button('tool',uiText('Discard signature draft','Сбросить черновик сигнатуры'),()=>hints.resolve(key,false)))
+      return
+    }
+    const input=el('input','input')
+    input.value=draft?.text??saved.text
+    input.disabled=busy
+    input.spellcheck=false
+    input.autocomplete='off'
+    input.placeholder=uiText('Type or full signature','Тип или полная сигнатура')
+    const message=span('muted','')
+    message.setAttribute('role','status')
+    async function commit(operation){
+      if(closed||currentKey()!==key||!box.isConnected)return
+      const ok=await hints.save(key,operation)
+      if(closed||currentKey()!==key)return
+      if(ok)say(uiText('Signature saved.','Сигнатура сохранена.'))
+      else notify(uiText('Could not save the signature. Review the current version and the file.',
+        'Не удалось сохранить сигнатуру. Проверьте текущую версию и файл.'))
+    }
+    const submit=button('button',uiText('Save signature','Сохранить сигнатуру'),()=>commit('save'))
+    const cancel=button('tool',uiText('Discard signature draft','Сбросить черновик сигнатуры'),()=>hints.resolve(key,false))
+    const history=[]
+    if(undo)history.push(button('tool',uiText('Undo signature','Отменить правку сигнатуры'),()=>commit('undo'),'previous',false))
+    if(redo)history.push(button('tool',uiText('Redo signature','Вернуть правку сигнатуры'),()=>commit('redo'),'next',false))
+    box.append(el('label',null,label,input),div('actions',...history,cancel,submit),message)
+    if(conflict){
+      const compare=div('hint-conflict',span('muted',uiText('The saved signature has changed. In the library',
+        'Сохранённая сигнатура изменилась. В библиотеке')),el('code',null,saved.text||uiText('(empty)','(пусто)')),
+        button('tool',uiText('Keep draft for review','Оставить черновик для проверки'),()=>hints.resolve(key,true)))
+      box.append(compare)
+    }
+    function update(){
+      const state=hints.snapshot(key)
+      const valid=validHint(input.value)
+      const problem=valid?'':uiText('Use one line of up to 512 characters.','Введите одну строку до 512 символов.')
+      input.setCustomValidity(problem)
+      submit.disabled=busy||!state.draft||state.conflict||!valid
+      cancel.hidden=!state.draft
+      cancel.disabled=busy
+      for(const item of history)item.disabled=busy||!!state.draft
+      message.textContent=problem||(state.draft&&!input.value?
+        uiText('Saving an empty line deletes the signature.','Сохранение пустой строки удалит сигнатуру.'):
+        uiText('Saved separately in this project. Included in full project backups. Ghidra output stays unchanged.',
+          'Сохраняется отдельно в проекте и его полной копии. Вывод Ghidra остаётся без изменений.'))
+    }
+    update()
+    // A native text field strips newlines on paste and maxlength truncates
+    // by UTF-16 units. Never silently submit part of a declaration.
+    input.onpaste=event=>{
+      const text=event.clipboardData?.getData('text/plain')
+      if(text&&/[\r\n]/.test(text)){
+        event.preventDefault()
+        message.textContent=uiText('Paste one line. The current draft was kept.',
+          'Вставьте одну строку. Текущий черновик сохранён.')
+      }
+    }
+    input.oninput=()=>{
+      const previous=hints.hasDraft(key)
+      hints.edit(key,input.value)
+      update()
+      if(!hints.snapshot(key).conflict)box.querySelector('.rms-hint-conflict')?.remove()
+      if(previous!==hints.hasDraft(key)){
+        markDraft(key)
+        drawStatus()
+        for(const view of root.querySelectorAll('.rms-hint'))if(view.dataset.key===key)refreshHint(view,key)
+      }
+    }
+    input.onkeydown=event=>{
+      if(event.isComposing)return
+      if(event.key==='Enter'||(event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='s'){
+        event.preventDefault()
+        event.stopPropagation()
+        if(!submit.disabled)submit.click()
+      }else if(event.key==='Escape'){
+        event.preventDefault()
+        event.stopPropagation()
+        showEditor=false
+        drawEditor()
+        drawHeader()
+        header.querySelector(uiText('[aria-label="Note"]','[aria-label="Заметка"]'))?.focus({preventScroll:true})
+      }
+    }
+    if(focus){
+      if(busy){box.tabIndex=-1;box.focus({preventScroll:true})}
+      else input.focus({preventScroll:true})
+    }
+  }
   function drawEditor() {
     editor.hidden=!showEditor
     editor.replaceChildren()
@@ -1513,7 +1831,7 @@ export function mountStudio(host,ctx) {
       submit.querySelector('.rms-label').textContent=label
       submit.setAttribute('aria-label',label)
       submit.title=label
-      header.querySelector(uiText("[aria-label=\"Note\"]",'[aria-label="Заметка"]'))?.classList.toggle('rms-draft',!!draft)
+      header.querySelector(uiText("[aria-label=\"Note\"]",'[aria-label="Заметка"]'))?.classList.toggle('rms-draft',!!draft||!!hints?.hasDraft(key))
     }
     updateSubmit()
     form.oninput=()=>{
@@ -1549,6 +1867,11 @@ export function mountStudio(host,ctx) {
       }
     }
     editor.append(form)
+    if(hints){
+      const hint=div('hint-editor')
+      editor.append(hint)
+      drawHintEditor(hint,key)
+    }
   }
 
   const wrapButton=button('tool',uiText("Wrap lines",'Перенос строк'),()=>{
@@ -2140,6 +2463,14 @@ export function mountStudio(host,ctx) {
     drawStatus()
   }
   function stopPanel(target) {
+    const position=panelPositions.get(target)
+    if(position&&target.isConnected&&target.clientHeight){
+      position.top=target.scrollTop
+      position.left=target.scrollLeft
+      const inner=target.querySelector('.rms-type-scroll')
+      if(inner){position.typeTop=inner.scrollTop;position.typeLeft=inner.scrollLeft}
+    }
+    panelPositions.delete(target)
     target.querySelector('.rms-board')?.stopFlow?.()
     const slot={Bytes:'bytes',Strings:'strings',Search:'lookup',Graph:'callers'}[target.getAttribute('aria-label')]
     if(slot)requests.get(slot)?.abort()
@@ -2171,6 +2502,28 @@ export function mountStudio(host,ctx) {
     panel.setAttribute('aria-label',tab)
     panel.setAttribute('aria-busy',String(loadingDetail&&['Source','ASM','P-code','Graph'].includes(tab)))
     panel.scrollTop=panel.scrollLeft=0
+    const key=tab==='Source'&&raw?'Raw':tab
+    const keep=detail&&['Source','ASM','P-code','Graph','Info'].includes(tab)
+    const position=keep&&positions.get(key)
+    if(keep&&!position)positions.set(key,{})
+    fillPanel(panel,tab)
+    if(!keep)return
+    if(position?.top!=null){
+      panel.scrollTop=position.top??0
+      panel.scrollLeft=position.left??0
+      const inner=panel.querySelector('.rms-type-scroll')
+      if(inner){
+        inner.scrollTop=position.typeTop??0
+        inner.scrollLeft=position.typeLeft??0
+      }
+    }
+    panelPositions.set(panel,positions.get(key))
+  }
+  function fillPanel(panel,tab){
+    if(detailFailed?.status===409){
+      panel.append(staleView(detailFailed,()=>navigate(selected.address)))
+      return
+    }
     if(tab==='Bytes'){readBytes(panel);return}
     if(tab==='Search'){showLookup(panel);return}
     if(tab==='Sections'){sections(panel);return}
@@ -2306,6 +2659,21 @@ export function mountStudio(host,ctx) {
     update()
     return lesson
   }
+  function canCompare(){
+    return !!(ctx.compare&&detail&&!loadingDetail&&selected&&!selected.external&&
+      addressKey(selected.address)===addressKey(detail.address)&&
+      functionsByID.get(addressKey(selected.address))===selected&&
+      /^[0-9a-f]{64}$/.test(binary.sha256))
+  }
+  function compareFunction(){
+    if(canCompare())ctx.compare({address:selected.address,name:selected.name,body:selected.body_sha256})
+  }
+  function parameterCounts(){
+    const counts=detail?.parameter_counts
+    return counts&&Array.isArray(detail.parameters)&&
+      [counts.database,counts.high].every(n=>Number.isSafeInteger(n)&&n>=0)&&
+      Math.min(counts.high,512)===detail.parameters.length?counts:null
+  }
   function codeTools(source,asm,panel) {
     const bar=div('code-tools')
     if(!asm){
@@ -2321,6 +2689,24 @@ export function mountStudio(host,ctx) {
       pressed(read,!raw)
       pressed(original,raw)
       bar.append(div('modes',read,original))
+      const counts=parameterCounts()
+      if(counts&&counts.database!==counts.high){
+        const label=uiText('Parameters','Параметры')
+        const db=number(counts.database),high=number(counts.high)
+        const warning=button('button',label+' '+db+' ≠ '+high,()=>{
+          Object.assign(typeState,{active:false,access:false,integers:false,source:false})
+          positions.delete('Info')
+          switchTab('Info')
+          const target=root.querySelector('.rms-info [data-parameters]')
+          target?.focus({preventScroll:true})
+          target?.scrollIntoView({block:'nearest',inline:'nearest'})
+        })
+        warning.dataset.parameterGap=counts.database+'/'+counts.high
+        warning.title=label+' · '+uiText('Ghidra database','База Ghidra')+' '+db+' · High P-code '+high+
+          ' · '+uiText('Check the difference','Проверить расхождение')
+        warning.setAttribute('aria-label',warning.title)
+        bar.append(warning)
+      }
       if(lesson){
         const compare=button('compare-source',uiText("Compare C",'Сверить с C'),()=>{
           compareSource=!compareSource
@@ -2336,6 +2722,25 @@ export function mountStudio(host,ctx) {
       bar.append(button('button',uiText("Translate to C",'Перевод в C'),()=>lesson('translate')),
         button('button',uiText("Step by step",'По шагам'),()=>lesson('emulate')))
     }
+    if(canCompare()){
+      const jump=button('button','A/B',compareFunction)
+      const label=uiText('Compare this function between builds','Сравнить эту функцию в сборках')
+      jump.dataset.compare='function'
+      jump.title=label+' · Alt+Shift+C'
+      jump.setAttribute('aria-label',label)
+      jump.setAttribute('aria-keyshortcuts','Alt+Shift+C')
+      bar.append(jump)
+    }
+    const accesses=currentAccesses()
+    if(accesses?.rows.length||accesses?.unbound?.length)bar.append(button('button',accessCaption(accesses),()=>{
+      Object.assign(typeState,{access:true,active:false,integers:false,source:false})
+      positions.delete('Info')
+      switchTab('Info')
+    }))
+    const uses=currentIntegers()
+    if(uses?.rows.length)bar.append(button('button',integerCaption(uses),()=>openIntegers(null)))
+    const mapping=currentSourceMap()
+    if(mapping?.groups.length)bar.append(button('button',mapCaption(mapping),()=>openSourceMap(null)))
     const name=(functionName(selected).replace(/[^\p{L}\p{N}_-]/gu,'_').slice(0,100)||'function')+(asm?'.asm':'.c')
     const actions=div('code-actions')
     if(ctx.edit) {
@@ -2354,6 +2759,252 @@ export function mountStudio(host,ctx) {
     if(bar.childElementCount)panel.append(bar)
   }
 
+  function chooseEvidence(title,reason,options,describe,go){
+    if(options.length===1){go(options[0]);return}
+    if(!options.length)return
+    const owner=detail
+    const dialog=el('dialog','dock-dialog')
+    dialog.classList.add('rms-choices')
+    dialog.setAttribute('aria-label',title)
+    const close=button('tool',uiText('Close','Закрыть'),()=>dialog.close(),'close',false)
+    const body=div('candidates')
+    dialog.append(div('dock-heading',el('h2',null,title+' · '+number(options.length)),close),
+      span('muted',reason),body)
+    rows(body,options,option=>{
+      const [place,description]=describe(option)
+      const choice=button('candidate',place,()=>{
+        dialog.close()
+        if(!closed&&detail===owner)go(option)
+      })
+      const value=plain(description)
+      const snippet=value.length>180?value.slice(0,179)+'…':value
+      if(snippet)choice.append(el('code',null,snippet))
+      choice.title=place+' · '+value
+      choice.setAttribute('aria-label',place+' · '+snippet)
+      return choice
+    },60)
+    dialog.onkeydown=event=>{
+      if(event.isComposing||!['ArrowUp','ArrowDown','Home','End'].includes(event.key))return
+      const buttons=Array.from(body.querySelectorAll('button'))
+      const at=buttons.indexOf(document.activeElement)
+      const index=event.key==='Home'?0:event.key==='End'?buttons.length-1:at+(event.key==='ArrowUp'?-1:1)
+      buttons[Math.min(buttons.length-1,Math.max(0,index))]?.focus()
+      event.preventDefault()
+    }
+    dialog.onclose=()=>dialog.remove()
+    root.append(dialog)
+    dialog.showModal()
+    body.querySelector('button')?.focus({preventScroll:true})
+  }
+  function focusVisibleLocation(line,address,view){
+    // Reuse only rows that are still mounted for the current detail and
+    // history entry. Hidden panels and out-of-range links need a fresh paint.
+    if(!detail||loadingDetail||detailFailed||panelZoom||maximized||!['Source','ASM'].includes(view))return false
+    const source=view==='Source'
+    if(source?!Number.isSafeInteger(line)||line<1:!addressKey(address))return false
+    const body=root.querySelector('.rms-panel[aria-label="'+view+'"]')
+    const current=positions.get(view)
+    if(!current||!body||panelPositions.get(body)!==current||!body.clientHeight)return false
+    const selector=source?'[data-source-line="'+line+'"]':'[data-instruction="'+addressKey(address)+'"]'
+    const matches=body.querySelectorAll(selector)
+    if(matches.length!==1)return false
+    if(selected)ctx.remember?.(selected.address,view)
+    if(dock.tree)tab=view
+    for(const row of body.querySelectorAll('.rms-highlight'))row.classList.remove('rms-highlight')
+    matches[0].classList.add('rms-highlight')
+    if(!root.querySelector('dialog[open]'))body.focus({preventScroll:true})
+    matches[0].scrollIntoView({block:'center',inline:'nearest'})
+    return true
+  }
+  function syncLocation(line,address,view) {
+    sourceTarget=line
+    lineTarget=address
+    if(view==='Source')raw=false
+    if(view!=='Graph'){
+      const model=currentFlow()
+      const owners=model.byAddress.get(address)
+      if(owners?.length===1){
+        const {key,address:start}=model.nodes[owners[0]]
+        graphState.node={key,address:start}
+        graphState.location=address
+        graphState.reveal=true
+      }else graphState.location=null
+    }
+    if(!focusVisibleLocation(line,address,view)){
+      positions.delete(view)
+      switchTab(view)
+    }
+    // A pinned pane can stay mounted while its counterpart is repainted.
+    for(const body of root.querySelectorAll('.rms-panel')){
+      const tabName=body.getAttribute('aria-label')
+      if(tabName==='Graph'&&view!=='Graph'&&graphState.mode==='cfg'){
+        paint(body,'Graph')
+        continue
+      }
+      if(!['Source','ASM','P-code'].includes(tabName)||tabName===view)continue
+      for(const row of body.querySelectorAll('.rms-highlight'))row.classList.remove('rms-highlight')
+      let row=tabName==='Source'?body.querySelector('[data-source-line="'+line+'"]'):
+        body.querySelector('[data-instruction="'+address+'"]')
+      if(row&&tabName==='P-code'&&address){
+        const count=(sites??=operationSites(detail)).get(address)?.codes.length
+        if(count>body.querySelectorAll('[data-instruction="'+address+'"]').length)row=null
+      }
+      if(!row&&(tabName==='Source'?line&&!raw:address)){
+        positions.delete(tabName)
+        paint(body,tabName)
+        row=body.querySelector('.rms-highlight')
+      }
+      if(tabName==='P-code'&&address){
+        for(const related of body.querySelectorAll('[data-instruction="'+address+'"]'))
+          related.classList.add('rms-highlight')
+      }else row?.classList.add('rms-highlight')
+      row?.scrollIntoView({block:'nearest',inline:'nearest'})
+    }
+    say([line&&uiText('Line ','Строка ')+line,address&&'ASM '+address].filter(Boolean).join(' ↔ '))
+  }
+  function openLayout(i,member,evidence){
+    if(Number.isInteger(typeState.index)&&typeState.index!==i){
+      const stack=typeState.stack??=[]
+      stack.push(typeState.index)
+      if(stack.length>128)stack.shift()
+    }
+    Object.assign(typeState,{index:i,active:true,access:false,integers:false,source:false,member})
+    if(evidence)Object.assign(typeState,{revealDwarf:evidence.param,query:''})
+    positions.delete('Info')
+    switchTab('Info')
+    const panel=root.querySelector('.rms-types-panel:not([hidden])')
+    if(evidence){
+      const matches=[...(panel?.querySelectorAll('.rms-qualifiers')||[])]
+        .filter(el=>el.dataset.die===evidence.param)
+      if(matches.length===1){
+        matches[0].open=true
+        matches[0].scrollIntoView({block:'center',inline:'nearest'})
+        matches[0].querySelector('summary').focus({preventScroll:true})
+        return
+      }
+    }
+    const row=panel?.querySelector('.rms-type-members .rms-highlight')
+    row?.scrollIntoView({block:'center',inline:'nearest'})
+    panel?.querySelector('select')?.focus({preventScroll:true})
+  }
+  function inspectToken(token) {
+    const owner=detail,defs=items(owner.type_info?.types)
+    const {index,parent,offset,symbol,symbolOffset,decimal,scalar,enumValue,mismatch}=tokenFacts(token,owner.type_info)
+    const title=uiText('Inspect ','Проверить ')+token.text
+    const dialog=el('dialog','dock-dialog')
+    dialog.classList.add('rms-inspect')
+    dialog.setAttribute('aria-label',title)
+    const close=button('tool',uiText('Close','Закрыть'),()=>dialog.close(),'close',false)
+    const data=div('facts')
+    const actions=div('switch')
+    const add=(label,value)=>data.append(field(label,value))
+    const action=(label,run)=>actions.append(button('button',label,()=>{
+      dialog.close()
+      if(!closed&&detail===owner)run()
+    }))
+    function type(i) {
+      const entry=defs[i]
+      if(/^undefined\d*$/.test(entry.name))return uiText('Undetermined','Не определён')+' · '+entry.name
+      const sign=typeof entry.signed!=='boolean'?'':entry.signed?uiText('signed','со знаком'):uiText('unsigned','без знака')
+      return [plain(entry.name)||'#'+(i+1),entry.kind!=='function'&&Number.isSafeInteger(entry.size)&&entry.size>=0&&byteSize(entry.size),
+        sign,plain(entry.debug)].filter(Boolean).join(' · ')
+    }
+    function openType(i,member=token,at=offset){
+      openLayout(i,i===member.parent_ref&&at!=null?{index:i,offset:at,name:member.text}:null)
+    }
+    dialog.append(div('dock-heading',el('h2',null,el('code',null,token.text)),close),
+      span('muted',functionName(selected)+' · '+selected.address+' · '+uiText('Line ','Строка ')+token.line+' · '+uiText('Column ','Столбец ')+token.column),data)
+    if(parent!=null){
+      add(uiText('Record','Структура'),type(parent))
+      add(uiText('Member offset','Смещение поля'),offset==null?uiText('No exact match','Точного совпадения нет'):'+'+hex(offset)+' · '+byteSize(offset))
+      const field=offset!=null&&items(defs[parent].members).find(f=>f?.offset===offset&&f.name===token.text)
+      if(field){
+        if(Number.isSafeInteger(field.bits)&&field.bits>0)
+          add(uiText('Field size','Размер поля'),number(field.bits)+uiText(' bits',' бит'))
+        else if(Number.isSafeInteger(field.size)&&field.size>=0)
+          add(uiText('Field size','Размер поля'),byteSize(field.size))
+      }
+      action(uiText('Layout','Разметка'),()=>openType(parent))
+    }
+    if(token.kind==='variable'){
+      add(uiText('Symbol type','Тип переменной'),symbol==null?uiText('Unknown','Не определён'):type(symbol))
+      if(symbol!=null)action(uiText('Symbol','Переменная')+' · '+(plain(defs[symbol].name)||'#'+(symbol+1)),()=>openType(symbol))
+      if(sourceParameter(owner.parameters,token)){
+        const param=items(owner.type_info?.variables).filter(v=>v.role==='parameter')[token.parameter]
+        if(param?.name===token.text&&param.ref===symbol){
+          const origin=pointerEvidence(owner.type_info,param)
+          if(origin){
+            add('DWARF',origin.marks.join(' · ')||uiText('No qualifiers recorded','Квалификаторы не указаны'))
+            action('DWARF · '+origin.param,()=>openLayout(symbol,null,origin))
+          }
+        }
+        const uses=currentIntegers()?.rows.filter(row=>row.inputs.some(arg=>arg.parameter===token.parameter&&
+          arg.symbol===token.parameter_symbol&&arg.name===token.text))
+        if(uses?.length)action(uiText('Input operations','Операции над аргументом')+' · '+number(uses.length),
+          ()=>openIntegers(token.parameter))
+      }
+      if(symbolOffset!=null)add(uiText('Offset within symbol','Смещение в переменной'),
+        '+'+hex(symbolOffset)+(token.symbol_source==='SUBPIECE'?' · SUBPIECE':''))
+      if(token.memberAccess){
+        const {op,field}=token.memberAccess
+        const match=tokenFacts(field,owner.type_info)
+        if(match.offset!=null){
+          add(token.text+op+field.text,type(match.parent)+' · +'+hex(match.offset))
+          action(uiText('Layout','Разметка')+' · '+field.text,()=>openType(match.parent,field,match.offset))
+        }
+      }
+    }
+    if(index!=null&&index!==symbol){
+      const title=token.kind==='variable'?uiText('Value type','Тип значения'):uiText('Type','Тип')
+      add(title,type(index))
+      action(title+' · '+(plain(defs[index].name)||'#'+(index+1)),()=>openType(index))
+    }
+    if(enumValue!=null)add(uiText('Enumerator','Константа enum'),enumValue)
+    if(decimal!=null)add(uiText('Literal in decimal','Литерал в десятичной записи'),decimal)
+    if(scalar){
+      add(uiText('Ghidra bits','Биты Ghidra'),scalar.raw+' · '+scalar.bits+uiText(' bits',' бит'))
+      add(uiText('As unsigned','Без знака'),scalar.unsigned)
+      add(uiText('As signed','Со знаком'),scalar.signed)
+    }
+    if(mismatch)dialog.append(div('link-warning',uiText(
+      'The printed value and the underlying bits differ. Check the casts and the instruction.',
+      'Отображённое значение и биты различаются. Проверьте приведения типа и инструкцию.')))
+    if(token.kind==='literal'&&(!scalar||index==null||typeof defs[index].signed!=='boolean'))
+      dialog.append(span('muted',uiText('The width or signedness is not fully specified. Conversions are for inspection only.',
+        'Разрядность или знаковость известны не полностью. Пересчёты приведены для проверки.')))
+    if(index!=null||parent!=null||symbol!=null)dialog.append(span('muted',uiText(
+      'Types are those assigned by Ghidra. Debug labels describe the type definition. Optimized code may omit source distinctions.',
+      'Типы приведены по данным Ghidra. Метка отладки относится к определению типа. При оптимизации различия исходных типов могут исчезнуть.')))
+    const address=addressKey(token.address)
+    if(address&&currentLinks().byLine.get(token.line)?.includes(address)){
+      add(uiText('Location','Привязка'),(token.location_source==='pcode'?'P-code':'Ghidra')+' · '+address)
+      action('ASM · '+address,()=>syncLocation(token.line,address,'ASM'))
+    }else add(uiText('Instruction','Инструкция'),uiText('No exact link','Точной привязки нет'))
+    dialog.append(actions)
+    dialog.onclose=()=>dialog.remove()
+    root.append(dialog)
+    dialog.showModal()
+  }
+  function showPointerMarks(panel){
+    const data=detail.type_info
+    const marked=items(data?.variables).flatMap(v=>{
+      const evidence=pointerEvidence(data,v)
+      return evidence?.marks.length?[{v,evidence}]:[]
+    })
+    if(!marked.length)return
+    const strip=div('debug-parameters',span('muted','DWARF'))
+    for(const {v,evidence} of marked.slice(0,6)){
+      const link=button('link',evidence.marks.join(' · '),()=>openLayout(v.ref,null,evidence))
+      link.title=uiText('Show parameter DIE ','Открыть DIE параметра ')+evidence.param
+      link.dataset.die=evidence.param
+      strip.append(link)
+    }
+    if(marked.length>6)strip.append(button('link',uiText('All parameters','Все параметры'),()=>{
+      typeState.query=''
+      openLayout(marked[6].v.ref,null,marked[6].evidence)
+    }))
+    panel.append(strip)
+  }
   function showSource(panel) {
     if(binary.name==='byte-map'&&selected.name==='main')ctx.byteMap?.(panel)
     const text=detail.pseudocode
@@ -2362,6 +3013,10 @@ export function mountStudio(host,ctx) {
       return
     }
     codeTools(text,false,panel)
+    if(!raw){
+      attachHint(panel)
+      showPointerMarks(panel)
+    }
     const view=lesson&&compareSource?classroomSource(panel):panel
     if(raw){
       view.append(el('pre','raw',text))
@@ -2369,69 +3024,105 @@ export function mountStudio(host,ctx) {
     }
     const code=div('code')
     view.append(code)
-    const words=/\/\/.*|\/\*.*?(?:\*\/|$)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|0x[\da-fA-F]+|\b\d+\b|[A-Za-z_]\w*/g
     const keywords=/^(if|else|for|while|do|switch|case|break|return|goto|default|true|false|NULL|continue)$/
     const types=/^(u?int(\d+_t)?|long|void|char|float|double|bool|const|struct|unsigned|signed|short|undefined\d*)$/
     const callees=new Map()
     for(const address of new Set(items(detail.calls).map(addressKey))) {
       const target=functionsByID.get(addressKey(address))
-      if(target)callees.set(target.name,callees.has(target.name)?null:target)
+      if(!target)continue
+      if(!callees.has(target.name))callees.set(target.name,[])
+      callees.get(target.name).push(target)
     }
-    const knownAddresses=new Set(items(detail.instructions).map(row=>addressKey(row.address)))
-    const locations=new Map()
-    for(const token of items(detail.line_map)){
-      const address=addressKey(token.address)
-      if(address&&knownAddresses.has(address)&&!locations.has(token.line))locations.set(token.line,address)
-    }
+    const {byLine,spans,missing}=currentLinks()
+    if(missing||detail.skipped_lines||detail.clipped||detail.listing_clipped||detail.token_details_clipped)
+      code.before(div('link-warning',uiText('Partial mapping. Links are shown only for matching instructions.',
+        'Неполная привязка. Ссылки показаны только для совпавших инструкций.')))
+    // One tab stop for token inspection. Arrow keys step across the exact
+    // tokens already rendered. Call and line links remain ordinary controls.
+    let focusToken=null
+    code.addEventListener('focusin',event=>{
+      if(!event.target.matches('.rms-token'))return
+      if(focusToken)focusToken.tabIndex=-1
+      focusToken=event.target
+      focusToken.tabIndex=0
+    })
+    code.addEventListener('keydown',event=>{
+      if(event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||event.isComposing||
+         !event.target.matches('.rms-token')||!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return
+      const controls=Array.from(code.querySelectorAll('.rms-token'))
+      const next=event.key==='Home'?0:event.key==='End'?controls.length-1:controls.indexOf(event.target)+(event.key==='ArrowRight'?1:-1)
+      controls[next]?.focus()
+      event.preventDefault()
+    })
     let active
-    let inComment=false
-    rows(code,text.split(/\r?\n/),(line,index)=>{
+    const lines=text.split(/\r?\n/)
+    const comments=text.includes('/*')?commentStarts(lines,spans):null
+    listingRows(code,lines,(line,index)=>{
       const source=el('code','source')
-      if(inComment){
-        const close=line.indexOf('*/')
-        inComment=close<0
-        const end=inComment?line.length:close+2
-        source.append(span('comment',line.slice(0,end)))
-        line=line.slice(end)
-      }
-      let start=0
-      for(const token of line.matchAll(words)){
-        const value=token[0]
-        const stop=token.index+value.length
-        if(value.startsWith('/*'))inComment=value.length<4||!value.endsWith('*/')
-        const style=keywords.test(value)?'keyword':types.test(value)?'type':
-          value[0]==='/'?'comment':/^["']/.test(value)?'string':/^\d/.test(value)?'number':null
-        source.append(line.slice(start,token.index))
-        const asFunction=/^\s*\(/.test(line.slice(stop,stop+30))
-        const target=callees.get(value)
-        if(asFunction&&value===selected.name&&alias(selected)){
+      const parsed=sourceParts(line,spans.get(index+1),!!comments?.[index])
+      for(const {text:value,end:stop,kind,token} of parsed.parts){
+        if(!kind){source.append(value);continue}
+        const style=kind==='word'?keywords.test(value)?'keyword':types.test(value)?'type':null:
+          kind==='literal'?/^["']/.test(value)?'string':'number':kind
+        const asFunction=(kind==='word'||kind==='function')&&/^\s*\(/.test(line.slice(stop,stop+30))
+        const named=callees.get(value)
+        const targets=token?.callee!=null?named?.filter(fn=>addressKey(fn.address)===addressKey(token.callee)):named
+        if(asFunction&&value===selected.name&&alias(selected)&&!targets?.some(t=>t!==selected)){
           const name=span('alias',alias(selected))
           name.title=value
           source.append(name)
-        }else if(asFunction&&target){
-          const link=button('link',functionName(target),()=>navigate(target.address))
-          link.title=target.name+' · '+target.address
+        }else if(asFunction&&targets?.length){
+          const multiple=targets.length>1
+          const link=button('link',multiple?value:functionName(targets[0]),()=>chooseEvidence(
+            value,uiText('Several callees have this name. Match the address before opening.',
+              'У нескольких вызываемых функций одинаковое имя. Сверьте адрес перед переходом.'),
+            targets,t=>[t.address,functionName(t)],t=>navigate(t.address)))
+          link.title=value+' · '+targets.map(t=>t.address).join(', ')
+          if(multiple){link.dataset.multiple='true';link.setAttribute('aria-haspopup','dialog')}
           source.append(link)
-        }else if(style)source.append(span(style,value))
+        }else if(token&&(token.type_ref!=null||token.symbol_ref!=null||token.parent_ref!=null||token.memberAccess||token.scalar!=null||
+            kind==='literal'&&/^[+-]?\d/.test(value))){
+          const item=button('token',value,()=>inspectToken(token))
+          item.dataset.kind=style
+          item.setAttribute('aria-haspopup','dialog')
+          item.setAttribute('aria-label',uiText('Inspect ','Проверить ')+value)
+          item.title=uiText('Inspect · ← → between tokens','Проверить · ← → по фрагментам')
+          if(focusToken)item.tabIndex=-1
+          else focusToken=item
+          source.append(item)
+        }else if(style&&!['function','field','variable'].includes(style))source.append(span(style,value))
         else source.append(value)
-        start=stop
       }
-      source.append(line.slice(start))
-      const n=index+1,address=locations.get(n)
-      const marker=address?button('lineno',String(n),()=>{
-        lineTarget=address
-        sourceTarget=n
-        switchTab('ASM')
+      const n=index+1,addresses=byLine.get(n)
+      const marker=addresses?button('lineno',String(n),()=>{
+        const instructions=addresses.length>1?new Map(items(detail.instructions).map(row=>[addressKey(row.address),row.text])):null
+        chooseEvidence(uiText('Instructions for line ','Инструкции строки ')+n,
+          uiText('Different tokens on this line map to different instructions. Choose an address.',
+            'Фрагменты строки относятся к разным инструкциям. Выберите адрес.'),
+          addresses,address=>[address,instructions.get(address)],address=>syncLocation(n,address,'ASM'))
       }):span('lineno',String(n))
-      if(address){
-        marker.title=uiText("Go to instruction ",'Перейти к инструкции ')+address
-        marker.setAttribute('aria-label',uiText("Line ",'Строка ')+n+' → ASM '+address)
+      if(addresses){
+        if(addresses.length>1){
+          marker.dataset.multiple='true'
+          marker.setAttribute('aria-haspopup','dialog')
+        }
+        marker.title=addresses.length===1?uiText("Go to instruction ",'Перейти к инструкции ')+addresses[0]:
+          uiText('Choose an instruction','Выбрать инструкцию')+' · '+number(addresses.length)
+        marker.setAttribute('aria-label',uiText("Line ",'Строка ')+n+' → ASM '+(addresses.length===1?addresses[0]:marker.title))
       }
       const row=div('line',marker,source)
+      row.dataset.sourceLine=n
       if(n===sourceTarget){active=row;row.classList.add('rms-highlight')}
       return row
-    },Math.max(220,sourceTarget||0))
+    },(sourceTarget||0)-1,positions.get('Source'))
     active?.scrollIntoView({block:'center',inline:'nearest'})
+  }
+  function chooseLine(address,lines){
+    const source=lines.length>1?detail.pseudocode.split(/\r?\n/):null
+    chooseEvidence(uiText('Pseudocode for ','Псевдокод для ')+address,
+      uiText('This instruction is linked to several lines. Choose a line.',
+        'Инструкции соответствует несколько строк. Выберите строку.'),
+      lines,line=>[uiText('Line ','Строка ')+line,source[line-1]],line=>syncLocation(line,address,'Source'))
   }
   function listing(panel,tab){
     const asm=tab==='ASM'
@@ -2445,40 +3136,70 @@ export function mountStudio(host,ctx) {
     list.append(div('column-heading',span('address',uiText("Address",'Адрес')),span('mnemonic',asm?uiText("Instruction",'Инструкция'):uiText("Operation",'Операция')),span('operands',asm?uiText("Operands",'Операнды'):uiText("Representation",'Представление'))))
     panel.append(list)
     const target=entries.findIndex(row=>lineTarget&&addressKey(row.address)===lineTarget)
-    const sourceLines=new Map()
-    for(const token of items(detail.line_map)){
-      const key=addressKey(token.address)
-      if(key&&!sourceLines.has(key)&&Number.isInteger(token.line))sourceLines.set(key,token.line)
+    let last=target
+    if(!asm&&target>=0){
+      while(last+1<entries.length&&addressKey(entries[last+1].address)===lineTarget)last++
     }
+    const {byAddress}=currentLinks()
+    const mapping=currentSourceMap()
+    const model=currentFlow()
     let active
-    rows(list,entries,(entry,index)=>{
+    listingRows(list,entries,(entry,index)=>{
       const op=plain(asm?entry.mnemonic:entry.opcode)
       const text=plain(entry.text)
       const operands=op&&text.split(/\s+/,1)[0]===op?text.slice(op.length).trim():text
       const pos=button('link',entry.address,()=>openAddress(entry.address))
       pos.classList.add('rms-address')
       pos.title=uiText("Show bytes at ",'Показать байты по адресу ')+entry.address
-      const line=sourceLines.get(addressKey(entry.address))
+      const address=addressKey(entry.address)
+      const lines=byAddress.get(address)
       const end=span('operands',operands)
-      if(line) {
-        const link=button('source-jump','↖ '+line,()=>{
-          sourceTarget=line
-          lineTarget=addressKey(entry.address)
-          raw=false
-          switchTab('Source')
-        })
-        link.title=uiText("Go to line ",'Перейти к строке ')+line+uiText(" in pseudocode",' в псевдокоде')
+      const owners=model.byAddress.get(address)
+      if(owners?.length){
+        const caption=owners.length===1?'B'+(owners[0]+1):'CFG × '+owners.length
+        const jump=button('cfg-jump',caption,()=>chooseEvidence(
+          uiText('Blocks for ','Блоки для ')+address,
+          uiText('This instruction occurs in several blocks. Choose a block.',
+            'Эта инструкция входит в несколько блоков. Выберите блок.'),
+          owners,id=>['B'+(id+1),model.nodes[id].address+' – '+model.nodes[id].end],id=>{
+            const node=model.nodes[id]
+            graphState.node={key:node.key,address:node.address}
+            graphState.mode='cfg'
+            graphState.location=address
+            graphState.reveal=true
+            syncLocation(lines?.length===1?lines[0]:lines?.includes(sourceTarget)?sourceTarget:null,address,'Graph')
+          }))
+        if(owners.length>1)jump.setAttribute('aria-haspopup','dialog')
+        jump.title=uiText('Open block in graph','Открыть блок в графе')+' · '+caption
+        jump.setAttribute('aria-label',jump.title+' · '+address)
+        end.append(jump)
+      }
+      if(lines) {
+        const label=uiText('Line ','Строка ')
+        const link=button('source-jump','↖ '+(lines.length===1?lines[0]:lines.length+uiText(' lines',' стр.')),
+          ()=>chooseLine(address,lines))
+        if(lines.length>1)link.setAttribute('aria-haspopup','dialog')
+        link.title=lines.length===1?uiText("Go to line ",'Перейти к строке ')+lines[0]+uiText(" in pseudocode",' в псевдокоде'):
+          uiText('Choose a pseudocode line','Выбрать строку псевдокода')+' · '+number(lines.length)
         link.setAttribute('aria-label',link.title)
         end.append(link)
       }
       if(asm&&entry.bytes)pos.title+=' · '+entry.bytes
+      const match=mapping?.byAddress.get(address)
+      if(match){
+        const link=button('origin-jump','F'+match.file+' · '+match.line,()=>openSourceMap(match))
+        link.title=sourceLabel(match)+' · ['+match.start+', '+match.end+')'
+        link.setAttribute('aria-label',link.title)
+        end.append(link)
+      }
       const row=div('listing-row',pos,span('mnemonic',op),end)
-      if(index===target) {
-        active=row
+      if(address)row.dataset.instruction=address
+      if(index===target||!asm&&lineTarget&&address===lineTarget) {
+        active??=row
         row.classList.add('rms-highlight')
       }
       return row
-    },Math.max(220,target+1))
+    },target,positions.get(tab),220,last)
     if(active)active.scrollIntoView({block:'center',inline:'nearest'})
     else if(lineTarget&&asm)panel.prepend(div('lookup-info',uiText("This line is outside the visible listing.",'Эта строка за пределами показанной части листинга.')))
   }
@@ -2486,7 +3207,7 @@ export function mountStudio(host,ctx) {
   function graph(panel){
     const calls=Array.from(new Set(items(detail.calls)))
     const imports=Array.from(new Set(items(detail.imports)))
-    const model=buildFlow(detail)
+    const model=currentFlow()
     const blocks=model.nodes
     const body=div('graph')
     const board=div('board')
@@ -2500,6 +3221,7 @@ export function mountStudio(host,ctx) {
     body.append(toolbar,board)
     panel.append(body)
     async function drawCallers(){
+      graphState.mode='incoming'
       board.stopFlow?.()
       const signal=request('callers')
       pressed(incoming,true)
@@ -2523,6 +3245,7 @@ export function mountStudio(host,ctx) {
       }catch(e){if(!signal.aborted)board.replaceChildren(empty(uiText("Graph unavailable",'Граф недоступен'),e.message,drawCallers))}
     }
     function drawCalls(){
+      graphState.mode='calls'
       board.stopFlow?.()
       requests.get('callers')?.abort()
       pressed(incoming,false)
@@ -2543,6 +3266,7 @@ export function mountStudio(host,ctx) {
       if(!calls.length&&!imports.length)links.append(div('muted',uiText("No direct calls recorded.",'Прямые вызовы не записаны.')))
     }
     function drawFlow(){
+      graphState.mode='cfg'
       requests.get('callers')?.abort()
       board.stopFlow?.()
       pressed(incoming,false)
@@ -2550,11 +3274,14 @@ export function mountStudio(host,ctx) {
       pressed(flow,true)
       board.replaceChildren()
       board.stopFlow=showFlow(board,model,address=>{
-        lineTarget=addressKey(address)
-        switchTab('ASM')
-      },inspectionUI)
+        address=addressKey(address)
+        const lines=currentLinks().byAddress.get(address)
+        const line=lines?.length===1?lines[0]:lines?.includes(sourceTarget)?sourceTarget:null
+        syncLocation(line,address,'ASM')
+      },inspectionUI,graphState)
     }
-    if(!calls.length&&blocks.length)drawFlow()
+    if(graphState.mode==='incoming')drawCallers()
+    else if((graphState.mode==='cfg'||!graphState.mode&&!calls.length)&&blocks.length)drawFlow()
     else drawCalls()
   }
 
@@ -2581,6 +3308,299 @@ export function mountStudio(host,ctx) {
   function entropyLabel(value) {
     return Number.isFinite(value)&&value>=0&&value<=8?value.toFixed(4):'—'
   }
+  function integerCaption(data){
+    return uiText('Integer operations','Целые числа')+' · '+number(data.rows.length)
+  }
+  function openIntegers(parameter){
+    Object.assign(typeState,{active:false,access:false,integers:true,source:false,parameter})
+    positions.delete('Info')
+    switchTab('Info')
+    root.querySelector('.rms-types-panel:not([hidden]) .rms-integer-filter')?.focus({preventScroll:true})
+  }
+  function mapCaption(data){
+    return uiText('Source lines','Строки файла')+' · '+number(data.groups.length)
+  }
+  function sourceLabel(row){
+    return uiText('File F','Файл F')+row.file+uiText(' · Line ',' · Строка ')+row.line
+  }
+  function openSourceMap(match){
+    Object.assign(typeState,{active:false,access:false,integers:false,source:true,
+      sourceMatch:match?.address,sourceQuery:''})
+    positions.delete('Info')
+    switchTab('Info')
+    const active=root.querySelector('.rms-types-panel:not([hidden]) .rms-map-view')
+    const target=active?.querySelector('.rms-highlight button')||active?.querySelector('input')
+    target?.focus({preventScroll:true})
+    target?.scrollIntoView({block:'nearest',inline:'nearest'})
+  }
+  function showSourceMap(panel,data){
+    const body=div('types')
+    body.classList.add('rms-map-view')
+    const note=div('type-note',uiText(
+      'Ghidra source map. File numbers apply only within this function. The end address is excluded. Optimized instructions can represent several expressions.',
+      'Карта исходника Ghidra. Номера файлов действуют только в этой функции. Конечный адрес не входит в диапазон. После оптимизации одна инструкция может соответствовать нескольким выражениям.'))
+    const count=span('count')
+    const search=el('input','input')
+    search.type='search'
+    search.placeholder=uiText('Source line, file number (F1) or ASM address','Строка файла, номер файла (F1) или адрес ASM')
+    search.setAttribute('aria-label',search.placeholder)
+    search.value=typeState.sourceQuery||''
+    const sections=div('origin-list')
+    const reasons={
+      no_line:uiText('No line number','Номер строки не указан'),
+      overlap:uiText('Overlapping records','Записи пересекаются'),
+      gap:uiText('No range at this address','Нет диапазона по адресу'),
+      boundary:uiText('Instruction crosses a boundary','Инструкция пересекает границу'),
+      unknown:uiText('No unique match','Однозначной привязки нет')
+    }
+    const groups=[...data.groups]
+    if(data.unresolved.length)groups.push({id:'unknown',rows:data.unresolved})
+    function show(){
+      typeState.sourceQuery=search.value
+      const q=search.value.trim().toLowerCase()
+      const key=typeState.sourceMatch
+      const visible=groups.filter(g=>!q||String(g.line??'').includes(q)||('f'+g.file).toLowerCase()===q||
+        g.rows.some(r=>r.address.includes(q)))
+      const at=key?visible.findIndex(g=>g.rows.some(r=>r.address===key)):-1
+      if(at>0)visible.unshift(...visible.splice(at,1))
+      count.textContent=visible.length+' / '+groups.length
+      sections.replaceChildren()
+      if(!visible.length)sections.append(span('muted',uiText('No matches','Совпадений нет')))
+      rows(sections,visible,g=>{
+        const label=g.id==='unknown'?uiText('No confirmed line','Нет подтверждённой строки'):sourceLabel(g)
+        const summary=el('summary',null,span(null,label),span('muted','ASM · '+number(g.rows.length)))
+        const group=el('details','origin-group',summary)
+        group.dataset.group=g.id
+        const current=key&&g.rows.find(row=>row.address===key)
+        function expand(){
+          if(group.childElementCount>1)return
+          const items=div('origin-items')
+          const order=current?[current,...g.rows.filter(r=>r!==current)]:g.rows
+          rows(items,order,row=>{
+            const caption=row.reason?reasons[row.reason]:'['+row.start+', '+row.end+')'
+            const entry=div('origin-row',observationLinks({...row,operation:label,opcode:'ASM'}),
+              el('code','muted',caption))
+            entry.dataset.instruction=row.address
+            if(row===current)entry.classList.add('rms-highlight')
+            return entry
+          },48)
+          group.append(items)
+        }
+        group.ontoggle=()=>{if(group.open)expand()}
+        if(current||q&&visible.length===1){group.open=true;expand()}
+        return group
+      },48)
+    }
+    search.oninput=()=>{typeState.sourceMatch=null;show()}
+    body.append(el('h3',null,uiText('Source map','Карта исходника')+' · '+number(data.byAddress.size)+' / '+
+      number(items(detail.instructions).length)+' ASM'),note)
+    if(data.partial)body.append(div('link-warning',uiText('Only verified ranges are linked. Some instructions or mappings are missing.',
+      'Показаны только подтверждённые связи. Часть инструкций или привязок отсутствует.')))
+    body.append(div('type-nav',search,count),sections)
+    panel.append(body)
+    show()
+  }
+  function observationLinks(row){
+    const {address}=row
+    const lines=currentLinks().byAddress.get(address)
+    const pos=button('link','ASM · '+address,()=>syncLocation(lines?.length===1?lines[0]:null,address,'ASM'))
+    pos.title=row.operation+' · '+(row.opcode||(row.kind==='read'?'LOAD':'STORE'))
+    const jump=lines?.length?button('link',lines.length===1?uiText('Line ','Строка ')+lines[0]:
+      uiText('Lines','Строки')+' · '+number(lines.length),()=>chooseLine(address,lines)):null
+    if(lines?.length>1)jump.setAttribute('aria-haspopup','dialog')
+    return div('access-links',pos,jump)
+  }
+  function showOperationSite(row){
+    const site=(sites??=operationSites(detail)).get(row.address)
+    if(!site)return null
+    const {address}=row,{asm,codes,partial}=site
+    const opcode=row.opcode??(row.kind==='read'?'LOAD':'STORE')
+    const matches=codes.filter(name=>name===opcode).length
+    const info=div('instruction-site',el('code',null,asm))
+    info.dataset.matches=matches?String(matches):partial?'unknown':'0'
+    if(codes.length){
+      const jump=button('link','P-code · '+number(codes.length),()=>{
+        const lines=currentLinks().byAddress.get(address)
+        syncLocation(lines?.length===1?lines[0]:null,address,'P-code')
+      })
+      jump.title=uiText('Instruction P-code','P-code инструкции')+' · '+address+' · '+codes.slice(0,16).join(', ')+
+        (codes.length>16?'…':'')
+      info.append(jump)
+    }
+    const message=partial?uiText('Partial listing','Неполный листинг'):
+      matches?uiText('Same opcode','То же имя операции')+' × '+matches:
+      codes.length?uiText('Different opcodes','Другие операции'):
+        uiText('No instruction P-code','У инструкции нет P-code')
+    info.append(span('muted',message))
+    return info
+  }
+  function showIntegers(panel,data){
+    const body=div('types')
+    const note=div('type-note',uiText(
+      'Signedness here describes an operation in High P-code. A cast or optimization can change it. The original declaration may differ.',
+      'Знак относится к конкретной операции High P-code. После приведения типа или оптимизации он может отличаться от знака в исходном объявлении.'))
+    const guide=el('details','operation-guide',el('summary',null,uiText('Reading the links','Как читать привязки')))
+    guide.append(div(null,uiText(
+      'ASM and P-code open the associated instruction. Only operation names are compared. Operands can differ, and one reconstructed operation can span several instructions.',
+      'ASM и P-code открывают связанную инструкцию. Сравниваются только имена операций. Операнды могут отличаться, а одна восстановленная операция может охватывать несколько инструкций.')))
+    guide.append(div(null,uiText(
+      'A parameter is named only for the original input or a chain of copies and casts that preserve all bits. Other values are marked by width.',
+      'Указаны только исходные параметры и их копии или приведения без изменения разрядности. Для остальных значений показана ширина.')))
+    if(data.rows.some(row=>row.inputs.some(arg=>arg.definition)))guide.append(div(null,uiText(
+      'An arrow points to the High P-code operation that produced this input.',
+      'Стрелка указывает на операцию High P-code, давшую входное значение.')))
+    if(data.rows.some(row=>row.inputs.some(arg=>arg.definition?.opcode==='MULTIEQUAL')))guide.append(div(null,uiText(
+      'MULTIEQUAL joins control-flow paths. The path taken is unknown.',
+      'MULTIEQUAL объединяет варианты из разных ветвей. Какая ветвь сработала, неизвестно.')))
+    note.append(guide)
+    if(data.partial)note.append(div('link-warning',uiText('This list is incomplete.','Список неполный.')))
+    const labels={
+      INT_LESS:uiText('Unsigned comparison <','Сравнение без знака <'),
+      INT_LESSEQUAL:uiText('Unsigned comparison ≤','Сравнение без знака ≤'),
+      INT_SLESS:uiText('Signed comparison <','Сравнение со знаком <'),
+      INT_SLESSEQUAL:uiText('Signed comparison ≤','Сравнение со знаком ≤'),
+      INT_DIV:uiText('Unsigned division','Деление без знака'),
+      INT_SDIV:uiText('Signed division','Деление со знаком'),
+      INT_REM:uiText('Unsigned remainder','Остаток без знака'),
+      INT_SREM:uiText('Signed remainder','Остаток со знаком'),
+      INT_RIGHT:uiText('Logical right shift','Логический сдвиг вправо'),
+      INT_SRIGHT:uiText('Arithmetic right shift','Арифметический сдвиг вправо'),
+      INT_ZEXT:uiText('Zero extension','Расширение нулями'),
+      INT_SEXT:uiText('Sign extension','Знаковое расширение')
+    }
+    const bits=n=>number(n)+uiText(' bits',' бит')
+    const label=arg=>'#'+(arg.parameter+1)+(arg.name?' '+arg.name:'')
+    const params=new Map()
+    for(const row of data.rows)for(const arg of row.inputs)
+      if(arg.parameter!=null)params.set(arg.parameter,label(arg))
+    const filter=el('select','integer-filter')
+    filter.setAttribute('aria-label',uiText('Filter by input parameter','Отбор по входному параметру'))
+    const choice=(value,caption)=>{
+      const option=el('option',null,caption)
+      option.value=value
+      filter.append(option)
+    }
+    choice('',uiText('All operations','Все операции'))
+    for(const [index,name] of [...params].sort(([a],[b])=>a-b))choice(String(index),name)
+    if(params.has(typeState.parameter))filter.value=String(typeState.parameter)
+    const count=span('muted',''),list=div('integer-list')
+    count.setAttribute('role','status')
+    body.append(el('h3',null,functionName(selected)+' · '+selected.address),note,
+      div('type-nav',params.size?filter:null,count),list)
+    panel.append(body)
+    function show(row){
+      const {operation,address,opcode,width,inputs}=row
+      const result=opcode.includes('LESS')?uiText('Boolean','Логическое значение'):bits(width)
+      const title=div('integer-head',el('strong',null,labels[opcode]),el('code',null,opcode),
+        span('type-sign','→ '+result))
+      const block=div('integer',title)
+      block.dataset.operation=operation
+      block.dataset.instruction=address
+      if(address===lineTarget)block.classList.add('rms-highlight')
+      inputs.forEach((arg,i)=>{
+        const name=arg.parameter!=null?label(arg):arg.raw??uiText('Value','Значение')
+        const input=div('integer-operand',span('muted',String(i+1)),el('code',null,name),span('type-sign',bits(arg.bits)))
+        if(arg.path?.length)input.append(span('muted',[...arg.path].reverse().join(' → ')))
+        if(arg.raw!=null){
+          const isCount=opcode.endsWith('RIGHT')&&i===1
+          const signed=!isCount&&opcode.startsWith('INT_S')
+          const value=signed?arg.signed:arg.unsigned
+          input.append(span('integer-value','= '+value))
+        }
+        block.append(input)
+        if(arg.definition){
+          const source=arg.definition
+          const origin=button('link','← '+source.opcode+' · '+source.address,()=>{
+            const lines=currentLinks().byAddress.get(source.address)
+            syncLocation(lines?.length===1?lines[0]:null,source.address,'ASM')
+          })
+          origin.title=uiText('Input ','Вход ')+(i+1)+' · High P-code '+source.operation+' → ASM'
+          origin.setAttribute('aria-label',origin.title+' · '+source.opcode)
+          const caption=uiText('Input ','Вход ')+(i+1)
+          const line=div('integer-definition',span('muted',caption),origin)
+          line.dataset.producer=source.operation
+          line.dataset.input=String(i)
+          if(source.opcode==='MULTIEQUAL')line.append(span('muted',uiText('Merged paths','Слияние ветвей')))
+          block.append(line)
+        }
+      })
+      block.append(observationLinks(row))
+      const site=showOperationSite(row)
+      if(site)block.append(site)
+      return block
+    }
+    function render(){
+      const index=filter.value===''?null:Number(filter.value)
+      typeState.parameter=index
+      const values=index==null?data.rows:data.rows.filter(row=>row.inputs.some(arg=>arg.parameter===index))
+      count.textContent=number(values.length)+' / '+number(data.rows.length)
+      list.replaceChildren()
+      rows(list,values,show,60)
+    }
+    filter.onchange=render
+    render()
+  }
+  function accessCaption(data){
+    return uiText('Accesses','Обращения')+' · '+number(data.rows.length+(data.unbound?.length||0))
+  }
+  function showAccesses(panel,data){
+    const body=div('types')
+    const notes=div('type-note',uiText(
+      'Widths and byte offsets describe High P-code. Ghidra can combine several instructions into one operation. ASM opens the associated location. Field links require matching debug layouts.',
+      'Размеры и смещения в байтах относятся к High P-code. Ghidra может объединить несколько инструкций в одну операцию. ASM открывает связанный адрес. Ссылки на поля требуют совпадения с отладочной разметкой.'))
+    if(data.rows.some(row=>row.scale!=null))notes.append(div(null,uiText(
+      'i marks a variable index. Its value may differ between instructions.',
+      'i обозначает переменный индекс. У разных инструкций значения могут различаться.')))
+    if(data.rows.some(row=>row.record?.relative))notes.append(div('relative-layout',uiText(
+      'A relative index is calculated from the pointer and the record size. The length of the array is unknown.',
+      'Относительный индекс рассчитан от указателя по размеру структуры. Длина массива неизвестна.')))
+    if(data.unresolved)notes.append(div(null,uiText('Operations without a known parameter','Операции без привязки к параметру')+' · '+number(data.unresolved)))
+    if(data.partial)notes.append(div('link-warning',uiText('Only verified operations are shown. The list is incomplete.',
+      'Показаны только проверенные операции. Список неполный.')))
+    body.append(el('h3',null,functionName(selected)+' · '+selected.address),notes)
+    const list=div('access-list')
+    const reasons={
+      'ambiguous-parameter':uiText('Several inputs share a slot or symbol','Позиция или символ относятся к нескольким параметрам'),
+      indirect:uiText('The pointer may have changed','Указатель мог измениться'),
+      merge:uiText('Several paths supply the address','Адрес зависит от пути выполнения'),
+      call:uiText('The address comes from a call','Адрес получен при вызове'),
+      derived:uiText('The address comes from another read','Адрес получен из другого чтения'),
+      unknown:uiText('No unique parameter or offset','Не определён параметр или смещение')
+    }
+    function accessItem(row){
+      const {parameter,name,address,kind,offset,size,scale,record}=row
+      const path=record?button('link',record.path,()=>openLayout(record.member.index,record.member)):null
+      const place=row.reason?reasons[row.reason]:
+        '#'+(parameter+1)+(name?' '+name:'')+' + '+hex(offset)+(scale!=null?' + i × '+scale:'')
+      const mode=kind==='read'?uiText('Read','Чтение'):uiText('Write','Запись')
+      const item=div('access',div('access-place',row.reason?span('muted',place):el('code',null,place),path),span('type-sign',mode+' · '+byteSize(size)+' · High P-code'),
+        observationLinks(row))
+      if(record?.relative){
+        const {index,stride,offset:inside}=record.relative
+        const formula=hex(offset)+' = '+index+' × '+stride+' + '+inside
+        const caption=uiText('Relative index','Относительный индекс')
+        const description=span('muted',caption+' · '+formula)
+        item.firstElementChild.append(description)
+        path.title=caption+' · '+formula
+        path.setAttribute('aria-label',record.path+' · '+path.title)
+      }
+      const site=showOperationSite(row)
+      if(site)item.append(site)
+      item.dataset.instruction=address
+      if(address===lineTarget)item.classList.add('rms-highlight')
+      return item
+    }
+    rows(list,data.rows,accessItem,80)
+    body.append(list)
+    if(data.unbound){
+      const unbound=el('details','access-unbound',el('summary',null,
+        uiText('Unresolved addresses','Неустановленные адреса')+' · '+number(data.unbound.length)))
+      unbound.open=!data.rows.length
+      rows(unbound,data.unbound,accessItem,40)
+      body.append(unbound)
+    }
+    panel.append(body)
+  }
   function fileInfo(panel){
     const order=plain(meta.endianness).toLowerCase()
     const endian=order==='little'?'Little endian':order==='big'?'Big endian':plain(meta.endianness)
@@ -2602,13 +3622,33 @@ export function mountStudio(host,ctx) {
       typeof meta.debug_symbols==='boolean'&&field(uiText("Debug information",'Сведения об отладке'),meta.debug_symbols?uiText("Yes",'Есть'):uiText("No",'Нет')),
       meta.source&&field(uiText("Metadata source",'Источник метаданных'),plain(meta.source)),field('SHA-256',plain(binary.sha256)))
     info.append(properties)
-    if(detail?.signature)info.append(field(uiText("Signature",'Сигнатура'),plain(detail.signature)),
-      field(uiText("Calling convention",'Соглашение о вызовах'),plain(detail.calling_convention)),field(uiText("Processor language",'Язык процессора'),plain(detail.language)))
     if(detail){
+      if(detail.signature)info.append(field(uiText('Ghidra database','База Ghidra'),plain(detail.signature)))
+      const header=declarationLine(detail)
+      if(header){
+        const link=button('link',header.text,()=>syncLocation(header.line,null,'Source'))
+        link.dataset.declaration=header.line
+        link.title=uiText('Open line ','Открыть строку ')+header.line
+        info.append(field(uiText('Decompiler','Декомпилятор'),link))
+      }
+      if(detail.signature)info.append(field(uiText('Calling convention','Соглашение о вызовах'),plain(detail.calling_convention)),
+        field(uiText('Processor language','Язык процессора'),plain(detail.language)))
       const params=items(detail.parameters)
       const references=items(detail.legacy_xrefs||detail.xrefs)
       const blocks=items(detail.cfg?.nodes)
-      const panel=div('function-details',field(uiText("Parameters",'Параметры'),number(params.length)))
+      const counts=parameterCounts()
+      const panel=div('function-details')
+      if(counts&&counts.database!==counts.high){
+        const mismatch=field(uiText('Parameter counts differ','Число параметров различается'),
+          div('signature-difference',el('strong',null,uiText('Database ','В базе ')+number(counts.database)+
+            ' · High P-code '+number(counts.high)),
+          span('muted',uiText('The decompiler can infer arguments. Check their types and uses before relying on the signature.',
+            'Декомпилятор может предполагать наличие аргументов. Сверьте их типы и использование.'))))
+        mismatch.dataset.parameters=counts.database+'/'+counts.high
+        mismatch.tabIndex=-1
+        panel.append(mismatch)
+      }else panel.append(field(uiText('Parameters · High P-code','Параметры · High P-code'),
+        counts?number(counts.high):detail.high_available===false||!Array.isArray(detail.parameters)?'—':number(params.length)))
       const subject=detail
       const profile=el('details','records',el('summary',null,uiText("Function summary · High P-code",'Сводка функции · High P-code')))
       profile.dataset.group='profile'
@@ -2704,18 +3744,46 @@ export function mountStudio(host,ctx) {
     }
     if(detail){
       const types=div('types-panel')
-      const fileButton=button('button',uiText('File','Файл'),()=>toggle(false))
-      const typesButton=button('button',uiText('Types','Типы'),()=>toggle(true))
+      const accesses=div('types-panel')
+      const data=currentAccesses()
+      const numbers=div('types-panel')
+      const uses=currentIntegers()
+      const origins=div('types-panel')
+      const mapping=currentSourceMap()
+      const fileButton=button('button',uiText('File','Файл'),()=>toggle('file'))
+      const typesButton=button('button',uiText('Types','Типы'),()=>toggle('types'))
+      const accessButton=data&&(data.rows.length||data.partial||data.unresolved)?
+        button('button',accessCaption(data),()=>toggle('access')):null
+      const integerButton=uses&&(uses.rows.length||uses.partial)?
+        button('button',integerCaption(uses),()=>toggle('integers')):null
+      const originButton=mapping?button('button',mapCaption(mapping),()=>toggle('source')):null
       const current=detail
-      function toggle(on){
-        pressed(fileButton,!on)
-        pressed(typesButton,on)
-        info.hidden=on
-        types.hidden=!on
-        if(on&&!types.childElementCount)showTypes(types,current,inspectionUI)
+      function toggle(mode){
+        pressed(fileButton,mode==='file')
+        pressed(typesButton,mode==='types')
+        if(accessButton)pressed(accessButton,mode==='access')
+        if(integerButton)pressed(integerButton,mode==='integers')
+        if(originButton)pressed(originButton,mode==='source')
+        info.hidden=mode!=='file'
+        types.hidden=mode!=='types'
+        accesses.hidden=mode!=='access'
+        numbers.hidden=mode!=='integers'
+        origins.hidden=mode!=='source'
+        typeState.source=!origins.hidden
+        typeState.integers=!numbers.hidden
+        typeState.active=!types.hidden
+        typeState.access=!accesses.hidden
+        if(!types.hidden&&!types.childElementCount){
+          attachHint(types,true)
+          showTypes(types,current,inspectionUI,typeState)
+        }
+        if(!accesses.hidden&&!accesses.childElementCount)showAccesses(accesses,data)
+        if(!numbers.hidden&&!numbers.childElementCount)showIntegers(numbers,uses)
+        if(!origins.hidden&&!origins.childElementCount)showSourceMap(origins,mapping)
       }
-      toggle(false)
-      panel.append(div('type-switch',fileButton,typesButton),types)
+      toggle(typeState.source&&originButton?'source':typeState.integers&&integerButton?'integers':
+        typeState.access&&accessButton?'access':typeState.active?'types':'file')
+      panel.append(div('type-switch',fileButton,typesButton,accessButton,integerButton,originButton),types,accesses,numbers,origins)
     }
     panel.append(info)
   }
@@ -3052,9 +4120,11 @@ export function mountStudio(host,ctx) {
   }
 
   const workspaceView=mountWorkspaceView(workspace,rail,ctx,applyDock,dockButton)
+  hints?.index()
   initialize()
   return {navigate,destroy(){
     closed=true
+    hints?.close()
     release()
     pinDivider.close()
     workspaceView.close()

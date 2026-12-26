@@ -54,3 +54,53 @@ test('bound control count without losing untrusted text',()=>{
   assert.equal(groups.at(-1).editable,false)
   assert.deepEqual(groups.at(-1).refs,[])
 })
+
+test('missing, invisible or ambiguous quotes cannot create proposal actions',()=>{
+  for(const items of [
+    [{...source,text:undefined}],[{...source,text:'   '}],[{...source,text:'x\ny'}],
+    [{...source,text:'\u202e'}],[{...source,text:'x'.repeat(321)}],
+    [source,{...source,text:'return 0;'}],[{...asm,text:null}],[asm,{...asm,text:'RET'}],
+  ]){
+    const [claim]=read(items[0].kind==='source'?'Claim [L4]':'Claim 0x1004',{items})
+    assert.deepEqual(claim.refs,[])
+    assert.equal(claim.missing,true)
+    assert.equal(claim.editable,false)
+  }
+})
+
+test('a trailing citation cannot become evidence for the next sentence',()=>{
+  const [supported,unsupported]=read('It adds 35. [L4] It also reads a file.')
+  assert.deepEqual(supported.refs,[source])
+  assert.equal(supported.claim,'It adds 35. [L4]')
+  assert.equal(unsupported.claim,'It also reads a file.')
+  assert.equal(unsupported.editable,false)
+  assert.deepEqual(unsupported.refs,[])
+})
+
+test('malformed compounds do not inherit otherwise valid source or assembly rows',()=>{
+  for(const text of ['[0x2000#[L4]]','0x2000#[L4]','[L4 or 0x1004]','[L4[L4]]']){
+    const [claim]=read(text)
+    assert.deepEqual(claim.refs,[])
+    assert.equal(claim.missing,true)
+    assert.equal(claim.editable,false)
+  }
+})
+
+test('an address inside a Unicode word cannot borrow a citation from another sentence',()=>{
+  for(const word of ['код0x1004','0x1004значений','票0x1004','0x1004例']){
+    const [first,second]=read('ASM 0x1004\n'+word)
+    assert.deepEqual(first.refs,[asm])
+    assert.deepEqual(second.refs,[],word)
+    assert.equal(second.editable,false)
+  }
+})
+
+test('the service and the UI count a supplementary character as one code point',()=>{
+  const text='🧾'.repeat(32767)+' [L4]'
+  const [claim]=read(text)
+  assert.equal(claim.claim.length,text.length)
+  assert.deepEqual(claim.refs,[source])
+  const [capped]=read('🧾'.repeat(65536)+' [L4]')
+  assert.equal(capped.claim.length,131072)
+  assert.deepEqual(capped.refs,[])
+})

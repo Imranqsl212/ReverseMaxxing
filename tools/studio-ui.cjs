@@ -25,16 +25,41 @@ async function run() {
     await page.addStyleTag({content:read('app.css').replace(/@font-face\s*\{[^}]*\}/g,'')})
     await page.addStyleTag({content:read('studio.css')})
     const moduleURLFor=source=>'data:text/javascript;base64,'+Buffer.from(source).toString('base64')
-    const moduleURL=moduleURLFor(read('studio.js').replace('./flow.js',moduleURLFor(read('flow.js'))))
+    const moduleURL=moduleURLFor(read('studio.js').replace('./flow.js',moduleURLFor(read('flow.js')))
+      .replace('./type-hints.js',moduleURLFor(read('type-hints.js'))))
     await page.evaluate(async url=>{
       const {mountStudio,unsavedNotes}=await import(url)
       const list=[{name:'admission',address:'0x1000',size:14},{name:'child_fare',address:'0x1100',size:8},{name:'main',address:'0x1200',size:32}]
       const notes=new Map()
+      const hints=new Map()
       const calls=[],actions=[]
-      const original='int admission() {\r\n  // child_fare()\r\n  /*\r\n  child_fare()\r\n  */\r\n  const char *name = "child_fare()";\r\n  return child_fare();\r\n}\r\n'
+      const original='int admission(Ticket *person, int count) {\r\n  // child_fare()\r\n  /*\r\n  child_fare()\r\n  */\r\n  const char *name = "child_fare()"; Ticket *p = t->next; value = 0xfedcba9876543210;\r\n  return child_fare();\r\n}\r\n'
+      const located=(line,text,kind,meta)=>{
+        const column=original.split('\r\n')[line-1].indexOf(text)+1
+        return {line,column,end_column:column+text.length,text,kind,...meta}
+      }
       window.results={calls,notes,actions,original,layout:{revision:0,view:null},writes:[]}
       let lesson=null
       const api=async(path,options={})=>{
+        if(window.changed&&(
+          (window.changed==='index'&&path.endsWith('/functions'))||
+          (window.changed==='detail'&&path.includes('/functions/'))||
+          (window.changed==='note'&&path.endsWith('/annotations')&&options.method==='PUT')))
+          throw Object.assign(Error('Test file changed'),{status:409,problem:'artifact_changed'})
+        if(path.includes('/type-hints')){
+          const [route,hash]=path.split('?')
+          if(!route.startsWith('/projects/my%20workspace/binaries/sample/type-hints')||hash!=='sha256='+'1'.repeat(64))
+            throw Error('Bad signature scope')
+          const key=route.split('/').at(-1)
+          if(key==='type-hints')return {addresses:[...hints].filter(([,v])=>v.text).map(([k])=>k),partial:false}
+          if(options.method==='PUT'){
+            const next=JSON.parse(options.body)
+            if(window.delayHint)await new Promise(resolve=>{window.finishHint=resolve})
+            if(next.revision!==(hints.get(key)?.revision||0))throw Object.assign(Error('conflict'),{status:409})
+            hints.set(key,{...next,revision:next.revision+1})
+          }
+          return hints.get(key)||{text:'',revision:0}
+        }
         if(path==='/projects/my%20workspace?compact=true')return window.results.legacy
         if(path==='/projects/my%20workspace/workspace-view'){
           const {layout,writes}=window.results
@@ -62,7 +87,7 @@ async function run() {
           if(options.method&&options.method!=='GET')throw Error('Expected a conditional note update')
           return [...notes.values()]
         }
-        if(path.endsWith('/functions'))return lesson?[lesson]:list
+        if(path.endsWith('/functions'))return window.extraIndex?[...list,...window.extraIndex]:lesson?[lesson]:list
         if(path.endsWith('/callgraph'))return {edges:[{source:'0x1000',target:'0x1100'}]}
         if(path.includes('/hex?'))return {offset:1}
         if(path.endsWith('/strings'))return {strings:[
@@ -89,19 +114,63 @@ async function run() {
         if(!fn)throw Error('Unexpected route')
         const first=fn.name==='admission'
         return {...fn,pseudocode:first?original:'int '+fn.name+'() { return 150; }',
-          line_map:[{line:1,address:fn.address}],
+          signature:first?'undefined admission(void)':undefined,
+          parameter_counts:first?{database:0,high:2}:null,
+          parameters:[{index:0,name:'person',size:8,symbol_id:'14'},{index:1,name:'count',size:4,symbol_id:'9007199254740993'}],
+          high_operations:first?[{id:'0x1002:0',address:'0x1002',opcode:'LOAD',width:64},
+            {id:'0x1000:3',address:'0x1000',opcode:'LOAD',width:8},
+            {id:'0x1000:5',address:'0x1000',opcode:'INT_SEXT',width:64},
+            {id:'0x1001:6',address:'0x1001',opcode:'INT_SLESS',width:8},
+            {id:'0x1002:7',address:'0x1002',opcode:'INT_LESS',width:8},
+            {id:'0x1001:1',address:'0x1001',opcode:'STORE',stored_bits:32}]:[],
+          integer_uses:first?{definitions:[
+            {operation:'0x1001:6',input:0,source:'0x1000:5'},
+            {operation:'0x1002:7',input:0,source:'0x1002:0'}
+          ],items:[
+            {operation:'0x1000:5',inputs:[{bits:32,parameter:1,path:['CAST','COPY']}]},
+            {operation:'0x1001:6',inputs:[{bits:64},{bits:64,raw:'0xfffffffffffffffe'}]},
+            {operation:'0x1002:7',inputs:[{bits:64},{bits:64,raw:'0xfffffffffffffffe'}]}
+          ]}:null,
+          accesses:first?{items:[
+            {parameter:0,offset:8,size:8,operation:'0x1002:0',address:'0x1002',kind:'read'},
+            {parameter:0,offset:0,scale:16,size:4,operation:'0x1001:1',address:'0x1001',kind:'write'}
+          ],unresolved:1,unbound:[{operation:'0x1000:3',reason:'indirect'}]}:null,
+          line_map:[{line:1,address:fn.address},...(first?[
+            located(1,'admission','function',{address:null}),
+            located(1,'person','variable',{symbol_ref:2,type_ref:2,parameter:0,parameter_symbol:'14'}),
+            located(1,'count','variable',{symbol_ref:1,type_ref:1,parameter:1,parameter_symbol:'9007199254740993'}),
+            located(6,'Ticket','type',{type_ref:0}),
+            located(6,'value','variable',{symbol_ref:0,symbol_offset:8,symbol_source:'SUBPIECE',type_ref:2}),
+            located(6,'next','field',{parent_ref:0,field_offset:8}),
+            located(6,'0xfedcba9876543210','literal',{scalar:{bits:64,raw:'0xfedcba9876543210'}}),
+            located(7,'child_fare','function',{callee:'0x1100'}),
+            {line:7,address:'0x1001'},{line:7,address:'0x1002'},{line:7,address:'0x01002'},
+            {line:8,address:'0x1002'},{line:8,address:'0x1001',column:1,end_column:2,text:'!'}
+          ]:[])],
           cfg:first?{nodes:[{id:'a',address:'0x1000',end:'0x1000',instructions:[{address:'0x1000',text:'ret'}]},
             {id:'b',address:'0x1001',end:'0x1001',instructions:[{address:'0x1001',text:'nop'}]},
             {id:'c',address:'0x1002',end:'0x1002',instructions:[{address:'0x1002',text:'ret'}]}],
             edges:[{source:'a',target:'b',label:'true'},{source:'a',target:'c',label:'false'},
               {source:'b',target:'a',label:'flow'}]}:undefined,
           type_info:{types:[{name:'Ticket',kind:'struct',size:16,debug:'DWARF',count:2,
+            gaps:[{offset:4,size:4}],
             members:[{name:'<b>fare</b>',offset:0,size:4,ref:1},{name:'next',offset:8,size:8,ref:2}]},
-            {name:'int',kind:'scalar',size:4},{name:'Ticket *',kind:'pointer',size:8,target:0}],
-            variables:[{role:'parameter',name:'person',ref:2,source:'imported'},
+            {name:'int',kind:'scalar',size:4,signed:true},{name:'Ticket *',kind:'pointer',size:8,target:0},
+            {name:'Tone',kind:'enum',size:8,count:3,values:[
+              {name:'neutral',value:'-2'},{name:'bright',value:'9007199254740993'},{name:'<b>alias</b>',value:'9007199254740993'}]},
+            {name:'Row',kind:'array',size:12,count:3,target:1,element_size:4},
+            {name:'Scale',kind:'function',return_ref:1,count:1,parameters:[{name:'x',ref:1}],variadic:true}],
+            variables:[{role:'parameter',name:'person',ref:2,source:'imported',
+              dwarf:{function_die:'0xa',parameter_die:'0x19',qualifiers:[[],['const','volatile']]}},
+              {role:'parameter',name:'count',ref:1,source:'imported'},
               {role:'local',name:'price',ref:1,source:'inferred'}]},
-          instructions:[{address:fn.address,mnemonic:'ret',text:'ret',bytes:'c3'},
-            ...(first?[{address:'0x1001',mnemonic:'nop',text:'nop',bytes:'90'},
+          source_lines:first?{items:[
+            {address:'0x1000',file_id:1,line:18,start:'0x1000',end_exclusive:'0x1002'},
+            {address:'0x1001',file_id:1,line:18,start:'0x1000',end_exclusive:'0x1002'}],
+            unresolved:[{address:'0x1002',reason:'no_line'}],partial:true}:null,
+          instructions:[{address:fn.address,mnemonic:'ret',text:'ret',bytes:'c3',
+            pcode:[{opcode:'RETURN',text:'RETURN value'}]},
+            ...(first?[{address:'0x1001',mnemonic:'nop',text:'nop',bytes:'90',pcode:[]},
               {address:'0x1002',mnemonic:'ret',text:'ret',bytes:'c3'}]:[])],
           operations:[{address:fn.address,opcode:'RETURN',text:'RETURN value'}],calls:first?['0x1100']:[],imports:[]}
       }
@@ -126,9 +195,32 @@ async function run() {
         byteMap:panel=>{const mark=document.createElement('span');mark.id='map-demo';panel.append(mark)}}
       let viewer=mountStudio(host,options)
       window.noteCount=()=>unsavedNotes(api)
+      window.hints=hints
+      window.openSigned=()=>{viewer.destroy();lesson=null;viewer=mountStudio(host,
+        {...options,binary:{...options.binary,project_id:'my workspace',sha256:'1'.repeat(64)}})}
       window.otherNoteCount=()=>unsavedNotes(async()=>{})
       window.reopen=()=>{viewer.destroy();viewer=mountStudio(host,options)}
       window.openRow=(address,target)=>viewer.navigate(address,target)
+      window.longFixture=()=>{
+        viewer.destroy()
+        const address=i=>'0x'+(0x1000+i*4).toString(16)
+        const functions=[{name:'running_total',address:address(0),size:12000},{name:'other',address:'0x4800',size:4}]
+        const lines=Array.from({length:3000},(_,i)=>'  sum += '+i+';')
+        lines[2200]='  /* running subtotal'
+        lines[2494]='  */'
+        const detail={...functions[0],pseudocode:lines.join('\n'),
+          line_map:[{line:1,address:address(2550)},{line:2501,address:address(0)}],
+          instructions:lines.map((_,i)=>({address:address(i),mnemonic:'add',text:'add r1,'+i})),
+          operations:lines.map((_,i)=>({address:address(i),opcode:'INT_ADD',text:'INT_ADD '+i}))}
+        const fake=async route=>{
+          if(route.endsWith('/annotations'))return []
+          if(route.endsWith('/functions'))return functions
+          if(route.endsWith('/functions/0x1000'))return detail
+          if(route.endsWith('/functions/0x4800'))return {...functions[1],pseudocode:'int other() {return 0;}'}
+          throw Error('Unexpected large fixture request')
+        }
+        viewer=mountStudio(host,{...options,address:address(0),api:fake})
+      }
       window.withTarget=(address,target)=>{viewer.destroy();viewer=mountStudio(host,{...options,address,target})}
       window.workspace=()=>{viewer.destroy();lesson=null;viewer=mountStudio(host,{...options,projectId:'my workspace'})}
       window.sample=(arch,rows,mountFindBytes)=>{
@@ -150,14 +242,180 @@ async function run() {
     const actions=()=>page.evaluate(()=>window.results.actions)
     const raw=await page.evaluate(()=>window.results.original)
     assert.match(await text('.rms-code'),/admission/)
+    const verifyChanged=async()=>{
+      await page.waitForSelector('.rms-empty[role=alert]')
+      assert.match(await text('.rms-empty[role=alert]'),/Файл в библиотеке отсутствует или изменился/)
+      assert.equal(await page.locator('.rms-code').count(),0)
+    }
+    await page.evaluate(()=>{window.changed='index';window.reopen()})
+    await verifyChanged()
+    await page.evaluate(()=>{window.changed='detail'})
+    await click('Повторить')
+    await verifyChanged()
+    await click('ASM')
+    await verifyChanged()
+    await page.evaluate(()=>{window.changed=null})
+    await click('Повторить')
+    await page.waitForSelector('.rms-listing-row')
+    await click('Source')
+    await page.waitForSelector('.rms-code')
+    await click('Заметка')
+    await page.locator('.rms-note textarea').fill('Незавершённая сверка')
+    await page.evaluate(()=>{window.changed='note'})
+    await click('Сохранить')
+    await verifyChanged()
+    assert.equal(await page.locator('.rms-note textarea').inputValue(),'Незавершённая сверка')
+    assert.equal(await page.evaluate(()=>noteCount()),1)
+    assert.equal(await page.evaluate(()=>window.results.notes.size),0)
+    await page.evaluate(()=>{window.changed=null})
+    await click('Повторить')
+    await page.waitForSelector('.rms-code')
+    await click('Заметка')
+    assert.equal(await page.locator('.rms-note textarea').inputValue(),'Незавершённая сверка')
+    await page.locator('.rms-note textarea').fill('')
+    await click('Заметка')
+    assert.equal(await page.evaluate(()=>noteCount()),0)
+    await page.evaluate(()=>{window.results.actions.length=0;window.results.calls.length=0;window.reopen()})
+    await page.waitForSelector('.rms-code')
+    console.log('Studio • file conflict, draft retained, retry, listing and source recovered OK')
+    assert.equal(await text('.rms-debug-parameters button'),'*person · const volatile')
     await click('Raw')
+    assert.equal(await page.locator('.rms-debug-parameters').count(),0)
     assert.equal(await text('.rms-raw'),raw)
     await click('Read')
+    await page.locator('.rms-debug-parameters button').press('Enter')
+    assert.equal(await page.locator('.rms-qualifiers[open] summary:focus').count(),1)
+    assert.match(await text('.rms-qualifiers[open]'),/DIE функции 0xa · DIE параметра 0x19/)
+    await page.locator('.rms-types input').fill('price')
+    await click('Source')
     assert.equal(await page.locator('.rms-code .rms-link').count(),1)
+    assert.equal((await page.locator('.rms-code .rms-source').allTextContents()).join('\r\n'),raw)
+    const tokens=page.locator('.rms-source .rms-token')
+    assert.deepEqual(await tokens.allTextContents(),['person','count','Ticket','next','value','0xfedcba9876543210'])
+    await tokens.first().click()
+    assert.match(await text('.rms-inspect[open]'),/DWARF\*person · const volatile/)
+    await click('DWARF · 0x19')
+    assert.equal(await page.locator('.rms-qualifiers[open] summary:focus').count(),1)
+    assert.equal(await page.locator('.rms-types input').inputValue(),'')
+    await click('Source')
+    await click('Строки файла · 1')
+    assert.match(await text('.rms-map-view h3'),/2 \/ 3 ASM/)
+    const origin=page.locator('.rms-map-view')
+    await origin.locator('input').fill('F1')
+    assert.equal(await origin.locator('.rms-origin-group').count(),1)
+    assert.equal(await origin.locator('.rms-origin-row').count(),2)
+    assert.match(await text('.rms-origin-row code'),/\[0x1000, 0x1002\)/)
+    await origin.getByRole('button',{name:'ASM · 0x1001'}).click()
+    assert.equal(await text('.rms-listing-row.rms-highlight .rms-address'),'0x1001')
+    assert.equal(await page.locator('.rms-origin-jump').count(),2)
+    await page.locator('.rms-listing-row.rms-highlight .rms-origin-jump').press('Enter')
+    assert.equal(await text('.rms-map-view .rms-highlight button:focus'),'ASM · 0x1001')
+    assert.match(await text('.rms-origin-group[open] summary'),/Файл F1 · Строка 18/)
+    await origin.locator('input').fill('0x1002')
+    assert.match(await text('.rms-origin-group[open]'),/Номер строки не указан/)
+    await origin.locator('input').fill('0x1001')
+    await capture('source-map')
+    await page.setViewportSize({width:320,height:660})
+    await origin.locator('input').fill('0x1001')
+    assert.ok(await origin.evaluate(node=>node.scrollWidth<=node.clientWidth+1))
+    await capture('source-map-compact')
+    await origin.locator('[data-instruction="0x1001"]').getByRole('button',{name:'Строка 7'}).click()
+    assert.equal(await text('.rms-line.rms-highlight .rms-lineno'),'7')
+    await page.setViewportSize({width:1150,height:710})
+    await click('Строки файла · 1')
+    await origin.locator('input').fill('0x1002')
+    await origin.locator('[data-instruction="0x1002"]').getByRole('button',{name:'Строки · 2'}).click()
+    await page.getByRole('dialog').getByRole('button',{name:/Строка 7/}).click()
+    assert.equal(await text('.rms-line.rms-highlight .rms-lineno'),'7')
+    await tokens.nth(1).click()
+    await click('Операции над аргументом · 1')
+    assert.equal(await page.locator('.rms-integer').count(),1)
+    assert.match(await text('.rms-integer'),/Знаковое расширениеINT_SEXT→ 64 бит1#2 count32 битCOPY → CAST/)
+    await page.getByLabel('Отбор по входному параметру').selectOption('')
+    assert.equal(await page.locator('.rms-integer').count(),3)
+    assert.deepEqual(await page.locator('.rms-integer-value').allTextContents(),['= -2','= 18446744073709551614'])
+    await capture('integer-evidence')
+    assert.deepEqual(await page.locator('.rms-integer-definition button').allTextContents(),
+      ['← INT_SEXT · 0x1000','← LOAD · 0x1002'])
+    await page.locator('.rms-integer-definition button').first().click()
+    assert.equal(await text('.rms-listing-row.rms-highlight .rms-address'),'0x1000')
+    await click('Source')
+    await click('Целые числа · 3')
+    const rawSite=page.locator('.rms-integer .rms-instruction-site').first()
+    assert.equal(await rawSite.getAttribute('data-matches'),'0')
+    assert.match(await rawSite.innerText(),/Другие операции/)
+    await rawSite.getByRole('button',{name:'P-code · 1'}).click()
+    assert.equal(await text('.rms-listing-row.rms-highlight .rms-address'),'0x1000')
+    assert.equal(await text('.rms-listing-row.rms-highlight .rms-mnemonic'),'RETURN')
+    await click('Source')
+    await click('Целые числа · 3')
+    await page.locator('.rms-integer').first().getByRole('button',{name:'ASM · 0x1000'}).click()
+    assert.equal(await text('.rms-listing-row.rms-highlight .rms-address'),'0x1000')
+    await click('Source')
+    await click('Целые числа · 3')
+    assert.equal(await page.locator('.rms-integer').count(),3)
+    await page.locator('.rms-integer').last().getByRole('button',{name:'Строки · 2'}).click()
+    await page.getByRole('dialog').getByRole('button',{name:/Строка 7/}).click()
+    assert.equal(await text('.rms-line.rms-highlight .rms-lineno'),'7')
+    await tokens.first().press('End')
+    await page.keyboard.press('Enter')
+    assert.match(await text('.rms-inspect[open]'),/18364758544493064720/)
+    assert.match(await text('.rms-inspect[open]'),/-81985529216486896/)
+    assert.match(await text('.rms-inspect[open]'),/знаковость известны не полностью/)
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('ArrowLeft')
+    await page.keyboard.press('Enter')
+    assert.match(await text('.rms-inspect[open]'),/Тип переменнойTicket · 16 Б/)
+    assert.match(await text('.rms-inspect[open]'),/Смещение в переменной\+0x8 · SUBPIECE/)
+    assert.match(await text('.rms-inspect[open]'),/Тип значенияTicket \* · 8 Б/)
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('ArrowLeft')
+    await page.keyboard.press('Enter')
+    assert.match(await text('.rms-inspect[open]'),/Ticket \* · 8 Б/)
+    await click('Разметка')
+    assert.match(await text('.rms-type-members .rms-highlight'),/\+0x8next/)
+    await click('Файл')
+    await click('Source')
+    await click('Обращения · 3')
+    await page.locator('.rms-access-unbound summary').click()
+    assert.match(await text('.rms-access-unbound .rms-access'),/Указатель мог изменитьсяЧтение · 1 Б.*ASM · 0x1000/)
+    assert.equal(await page.locator('.rms-access-unbound .rms-access-place code').count(),0)
+    assert.equal(await text('.rms-access-unbound .rms-instruction-site code'),'ret')
+    assert.match(await text('.rms-access-list'),/#1 person \+ 0x8Ticket.nextЧтение · 8 Б/)
+    assert.match(await text('.rms-access-list'),/#1 person \+ 0x0 \+ i × 16Ticket\[i\].<b>fare<\/b>Запись · 4 Б/)
+    assert.match(await text('.rms-type-note'),/без привязки к параметру · 1/)
+    assert.equal(await page.locator('.rms-access-list b').count(),0)
+    await capture('accesses')
+    await click('Ticket.next')
+    assert.match(await text('.rms-type-members .rms-highlight'),/\+0x8next/)
+    await click('Обращения · 3')
+    await click('Строки · 2')
+    await page.getByRole('dialog').getByRole('button',{name:/Строка 8/}).click()
+    assert.equal(await text('.rms-line.rms-highlight .rms-lineno'),'8')
+    await click('Обращения · 3')
+    await click('ASM · 0x1001')
+    assert.equal(await text('.rms-listing-row.rms-highlight .rms-address'),'0x1001')
+    await click('Source')
     await page.locator('button.rms-lineno').first().click()
     assert.match(await text('.rms-highlight'),/ret/)
     await page.locator('.rms-source-jump').first().click()
     assert.match(await text('.rms-line.rms-highlight'),/admission/)
+    const multi=page.locator('.rms-line[data-source-line="7"] button.rms-lineno')
+    await multi.click()
+    const choices=page.locator('.rms-choices[open] .rms-candidate')
+    assert.deepEqual(await choices.locator('.rms-label').allTextContents(),['0x1001','0x1002'])
+    await page.keyboard.press('Escape')
+    assert.ok(await multi.evaluate(node=>node===document.activeElement))
+    await multi.press('Enter')
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Enter')
+    assert.equal(await text('.rms-listing-row.rms-highlight .rms-address'),'0x1002')
+    await page.locator('.rms-listing-row.rms-highlight .rms-source-jump').click()
+    assert.deepEqual(await choices.locator('.rms-label').allTextContents(),['Строка 7','Строка 8'])
+    await choices.last().click()
+    assert.equal(await text('.rms-line.rms-highlight .rms-lineno'),'8')
+    assert.equal(await page.locator('.rms-line.rms-highlight .rms-lineno[data-multiple]').count(),0)
+    assert.match(await text('.rms-link-warning'),/Неполная привязка/)
     await click('Заметка')
     await page.locator('.rms-note input').fill('museum')
     await page.locator('.rms-note textarea').fill('Ticket total <em>text</em>')
@@ -288,25 +546,78 @@ async function run() {
     await page.mouse.move(box.x+24,box.y+24,{steps:4})
     await page.mouse.up()
     assert.notEqual(await transform(),beforePan)
+    const moved=await transform()
+    await click('ASM')
+    await click('Graph')
+    assert.equal(await transform(),moved,'tab switches preserve pan and zoom')
     await click('Весь граф')
     await page.locator('.rms-flow-node[data-index="1"]').click()
     assert.match(await text('.rms-flow-selection'),/0x1001/)
+    await click('Увеличить')
+    const zoomed=await transform()
+    await page.locator('.rms-function').filter({hasText:'student'}).click()
+    await click('Назад')
+    await page.waitForSelector('.rms-flow-selection')
+    assert.match(await text('.rms-flow-selection'),/0x1001/)
+    assert.equal(await transform(),zoomed,'history restores CFG selection and transform')
     await page.getByLabel('Основной блок').selectOption('0')
     await click('B3 · Нет')
     assert.match(await text('.rms-flow-selection'),/0x1002/)
     await click('Открыть в ASM')
     assert.match(await text('.rms-listing-row.rms-highlight'),/0x1002/)
+    await page.locator('[data-instruction="0x1001"] .rms-cfg-jump').click()
+    assert.match(await text('.rms-flow-selection'),/0x1001/)
+    assert.match(await text('.rms-block-line.rms-highlight'),/nop/)
+    await click('Открыть в ASM')
+    assert.match(await text('.rms-listing-row.rms-highlight'),/0x1001/)
+    await click('Source')
+    assert.equal(await text('.rms-line.rms-highlight .rms-lineno'),'7')
+    const difference=page.locator('.rms-code-tools [data-parameter-gap]')
+    assert.equal(await difference.count(),1)
+    assert.equal(await difference.innerText(),'Параметры 0 ≠ 2')
+    assert.match(await difference.getAttribute('aria-label'),/База Ghidra 0 · High P-code 2/)
+    await difference.press('Enter')
+    assert.equal(await page.locator('.rms-info [data-parameters="0/2"]:focus').count(),1)
+    assert.match(await text('.rms-info [data-parameters="0/2"]'),/В базе 0 · High P-code 2/)
+    assert.match(await text('.rms-info [data-declaration="1"]'),/admission\(Ticket \*person, int count\)/)
+    await page.locator('.rms-info [data-declaration="1"]').click()
+    assert.equal(await text('.rms-line.rms-highlight .rms-lineno'),'1')
+    assert.equal(await text('.rms-announce'),'Строка 1')
     await click('Info')
     await click('Типы')
     assert.match(await text('.rms-type-details'),/DWARF/)
     assert.match(await text('.rms-type-details'),/\+0x8/)
+    assert.match(await text('.rms-type-gap'),/\+0x4Байты без полей4 Б/)
+    assert.match(await text('.rms-qualifiers summary'),/DWARF · \*person · const volatile/)
+    await page.locator('.rms-qualifiers summary').click()
+    assert.match(await text('.rms-qualifiers[open]'),/DIE функции 0xa · DIE параметра 0x19/)
+    await page.locator('.rms-types input').fill('volatile')
+    assert.equal(await page.locator('.rms-type-row').count(),1)
+    await page.locator('.rms-types input').fill('')
+    assert.match(await text('.rms-type-members .rms-type-sign'),/со знаком/)
     assert.equal(await page.locator('.rms-types b').count(),0)
     await capture('types')
     await page.locator('.rms-type-members button').last().click()
     assert.match(await text('.rms-type-details'),/Указывает на/)
     await click('Предыдущий тип')
+    const typePicker=page.getByLabel('Открыть тип',{exact:true})
+    await typePicker.selectOption('3')
+    assert.equal(await page.locator('.rms-type-members td:first-child').allTextContents().then(x=>x.join(',')),
+      '-2,9007199254740993,9007199254740993')
+    assert.match(await text('.rms-type-details'),/Знаковость не установлена/)
+    assert.equal(await page.locator('.rms-types b').count(),0)
+    await typePicker.selectOption('4')
+    assert.match(await text('.rms-type-details'),/Шаг 4 Б/)
+    await typePicker.selectOption('5')
+    assert.match(await text('.rms-type-details'),/Переменное число аргументов/)
+    assert.match(await text('.rms-type-details'),/Результатint/)
+    await typePicker.selectOption('0')
     await page.locator('.rms-types input').fill('price')
     assert.match(await text('.rms-type-variables'),/Предположение Ghidra/)
+    assert.equal(await page.locator('.rms-type-row').count(),1)
+    await click('ASM')
+    await click('Info')
+    assert.equal(await page.locator('.rms-types input').inputValue(),'price')
     assert.equal(await page.locator('.rms-type-row').count(),1)
     await click('Файл')
     assert.match(await text('.rms-info'),/ELF/)
@@ -744,6 +1055,18 @@ async function run() {
     await pinned.locator('.rms-source-jump').first().click()
     assert.equal(await primary.locator('.rms-highlight').count(),1)
     assert.ok(await primary.isVisible(),'the return link also restores both panels')
+    const existingListing=await pinned.locator('.rms-listing').elementHandle()
+    const existingCode=await primary.locator('.rms-code').elementHandle()
+    await primary.locator('button.rms-lineno').first().click()
+    assert.ok(await existingListing.evaluate(n=>n.isConnected),'a visible ASM target keeps the same listing')
+    assert.equal(await pinned.locator('.rms-listing-row.rms-highlight').count(),1)
+    assert.ok(await pinned.locator('.rms-panel').evaluate(n=>document.activeElement===n))
+    await pinned.locator('.rms-source-jump').first().click()
+    assert.ok(await existingCode.evaluate(n=>n.isConnected),'an exact return keeps the same code')
+    assert.equal(await primary.locator('.rms-line.rms-highlight').count(),1)
+    assert.ok(await primary.evaluate(n=>document.activeElement===n))
+    await existingListing.dispose()
+    await existingCode.dispose()
     const beforeResize=await savedView()
     const railWidth=(await rail.boundingBox()).width
     await page.setViewportSize({width:railWidth+681,height:710})
@@ -815,6 +1138,23 @@ async function run() {
     await page.evaluate(()=>withTarget('0x1100',{tab:'ASM',instruction:'0x01100',text:'ret'}))
     await page.waitForSelector('.rms-listing-row.rms-highlight')
     assert.equal(await page.locator('.rms-listing-row.rms-highlight .rms-address').textContent(),'0x1100')
+    await page.evaluate(()=>withTarget('0x4040',{tab:'Source',line:7,text:'  return child_fare();'}))
+    await page.waitForSelector('.rms-info')
+    assert.equal(await page.locator('.rms-function[aria-pressed=true]').count(),0)
+    assert.match((await actions()).at(-1)[1],/отсутствует.*0x4040/)
+    assert.equal(await page.evaluate(()=>results.calls.at(-1)),null)
+    await page.evaluate(()=>{
+      window.extraIndex=[{name:'other_function',address:'0x001000',size:12}]
+      withTarget('0x1000',{tab:'Source',line:7,text:'  return child_fare();'})
+    })
+    await page.waitForSelector('.rms-info')
+    assert.match((await actions()).at(-1)[1],/несколько функций.*admission.*other_function/)
+    assert.equal(await page.locator('.rms-function[aria-pressed=true]').count(),0)
+    await page.locator('.rms-function[data-index="1"]').click()
+    await page.waitForSelector('.rms-code')
+    await page.evaluate(()=>openRow('0x1000'))
+    assert.match(await text('.rms-subtitle'),/0x1100/)
+    await page.evaluate(()=>{window.extraIndex=null})
     await page.evaluate(()=>workspace())
     await ready()
     const tab=name=>page.getByRole('tab',{name,exact:true})
@@ -1034,6 +1374,113 @@ async function run() {
     assert.equal(await page.locator('.rms-dock-dialog img').count(),0)
     await close()
     assert.equal(await page.locator('.rms-group').count(),3)
+    // Signatures are scoped to the exact build and separate from the raw
+    // decompiler listing, the note form and its save operation.
+    await page.setViewportSize({width:955,height:700})
+    await page.evaluate(()=>openSigned())
+    await page.waitForSelector('.rms-code')
+    await click('Info')
+    await click('Типы')
+    await click('Добавить сигнатуру')
+    const hint=page.getByLabel('Моя сигнатура функции',{exact:true})
+    const prototype='Ticket *проверить(const Row<x> *p)'
+    await hint.fill(prototype)
+    assert.equal(await page.evaluate(()=>noteCount()),1)
+    await hint.press('Escape')
+    await page.evaluate(()=>openRow('0x1100'))
+    await click('Заметка')
+    assert.equal(await hint.inputValue(),'')
+    await page.evaluate(()=>openRow('0x1000'))
+    await click('Заметка')
+    assert.equal(await hint.inputValue(),prototype)
+    await page.evaluate(()=>{window.delayHint=true})
+    await hint.press('Enter')
+    await page.waitForFunction(()=>!!window.finishHint)
+    await page.evaluate(()=>openSigned())
+    assert.equal(await page.evaluate(()=>noteCount()),1)
+    await page.evaluate(()=>{window.delayHint=false;finishHint()})
+    await page.waitForSelector('.rms-hint code')
+    assert.equal(await text('.rms-hint code'),prototype)
+    assert.equal(await page.locator('.rms-hint x').count(),0)
+    assert.equal(await page.evaluate(()=>noteCount()),0)
+    await click('Raw')
+    assert.equal(await text('.rms-raw'),raw)
+    assert.equal(await page.locator('.rms-hint').count(),0)
+    await click('Read')
+    await click('Моя сигнатура')
+    await click('Отменить правку сигнатуры')
+    await page.waitForFunction(()=>hints.get('0x1000')?.revision===2)
+    assert.equal(await hint.inputValue(),'')
+    await click('Вернуть правку сигнатуры')
+    await page.waitForFunction(()=>hints.get('0x1000')?.revision===3)
+    assert.equal(await hint.inputValue(),prototype)
+    await hint.fill('my pending change')
+    await page.evaluate(()=>hints.set('0x1000',{text:'another edit',revision:4}))
+    await click('Сохранить сигнатуру')
+    await page.waitForSelector('.rms-hint-conflict')
+    assert.match(await text('.rms-hint-conflict'),/another edit/)
+    assert.equal(await hint.inputValue(),'my pending change')
+    assert.equal(await page.getByRole('button',{name:'Сохранить сигнатуру'}).isEnabled(),false)
+    await click('Оставить черновик для проверки')
+    assert.equal(await page.evaluate(()=>hints.get('0x1000').text),'another edit')
+    await click('Сохранить сигнатуру')
+    await page.waitForFunction(()=>hints.get('0x1000')?.revision===5)
+    assert.equal(await text('.rms-hint code'),'my pending change')
+    await page.setViewportSize({width:320,height:670})
+    await hint.fill('λ'.repeat(512))
+    assert.ok(await page.locator('.rms-hint-editor').evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+    const oversized='λ'.repeat(1200)
+    assert.equal(await hint.evaluate(node=>{
+      const clipboardData=new DataTransfer()
+      clipboardData.setData('text/plain','int sum(int n)\nint total(int n)')
+      return node.dispatchEvent(new ClipboardEvent('paste',{clipboardData,cancelable:true}))
+    }),false)
+    assert.match(await text('.rms-hint-editor [role=status]'),/Вставьте одну строку/)
+    assert.equal((await hint.inputValue()).length,512)
+    await hint.fill(oversized)
+    assert.equal((await hint.inputValue()).length,oversized.length)
+    assert.equal(await page.getByRole('button',{name:'Сохранить сигнатуру'}).isEnabled(),false)
+    await click('Сбросить черновик сигнатуры')
+    assert.equal(await page.evaluate(()=>noteCount()),0)
+    console.log('Studio • private signatures, separate Raw, scoped drafts, reopen, undo/redo, concurrent writes and compact layout OK')
+    await page.setViewportSize({width:1100,height:760})
+    await page.evaluate(()=>longFixture())
+    await page.locator('button.rms-lineno').first().click()
+    assert.equal(await page.locator('.rms-listing-row').count(),220)
+    assert.equal(await text('.rms-listing-row.rms-highlight .rms-address'),'0x37d8')
+    await click('P-code')
+    assert.equal(await page.locator('.rms-listing-row').count(),220)
+    assert.match(await text('.rms-listing-row.rms-highlight'),/2550/)
+    await click('ASM')
+    await page.locator('.rms-more[data-direction=previous]').click()
+    await page.locator('.rms-more[data-direction=next]').click()
+    assert.equal(await page.locator('.rms-listing-row').count(),660)
+    await click('Source')
+    await page.locator('button.rms-lineno').first().click()
+    await click('Source')
+    await page.evaluate(()=>openRow('0x1000',{tab:'ASM',instruction:'0x1000',text:'add r1,0'}))
+    await page.locator('.rms-source-jump').first().click()
+    assert.equal(await text('.rms-line.rms-highlight .rms-lineno'),'2501')
+    assert.equal(await page.locator('.rms-line').count(),220)
+    assert.match(await text('.rms-line[data-source-line="2490"] .rms-comment'),/2489/)
+    await page.locator('.rms-more[data-direction=previous]').click()
+    await page.locator('.rms-more[data-direction=next]').click()
+    const numbers=await page.locator('.rms-lineno').allTextContents()
+    assert.deepEqual(numbers,Array.from({length:660},(_,i)=>String(2171+i)))
+    const scroll=()=>page.locator('.rms-panel[aria-label="Source"]').evaluate(node=>node.scrollTop)
+    const offset=await scroll()
+    assert.ok(offset>2000)
+    await click('Raw')
+    assert.equal((await text('.rms-raw')).split('\n').length,3000)
+    await click('Read')
+    assert.equal(await scroll(),offset)
+    await page.evaluate(()=>openRow('0x4800'))
+    await click('Назад')
+    await page.waitForSelector('.rms-line.rms-highlight')
+    assert.equal(await page.locator('.rms-line').count(),660)
+    assert.equal(await text('.rms-line.rms-highlight .rms-lineno'),'2501')
+    assert.equal(await scroll(),offset)
+    console.log('Studio • far links, comment state, expansion in both directions, Raw and history restore OK')
     assert.deepEqual(errors,[])
     console.log('Studio • linked rows, keyboard, focus, grouped docking, JSON, nested 1.5 layouts, 320–1150 px, revisions and note conflicts with CRLF OK')
   } finally {

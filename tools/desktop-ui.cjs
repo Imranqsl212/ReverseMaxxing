@@ -117,7 +117,7 @@ async function run() {
     if (browser) await browser.close()
     if (service.exitCode === null && !service.killed) service.kill()
     await done.catch(()=>{})
-    rmSync(profile,{force:true,recursive:true})
+    if(process.env.RMX_UI_KEEP_PROFILE!=='1')rmSync(profile,{force:true,recursive:true})
   }
 }
 run().catch(e=>{console.error(String(e?.stack || e).replace(/#[a-f0-9]{64}/g,'#…')); process.exitCode=1})

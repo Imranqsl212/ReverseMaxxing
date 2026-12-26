@@ -8,6 +8,8 @@ Read the [community guidelines](CODE_OF_CONDUCT.md). Start with the [live demo](
 
 Fork the repository, clone your fork and create a branch with `git switch -c docs/pixel-walkthrough`. Try the [classroom exercise](docs/LAUNCH.md). If a step is confusing, [report the lesson and input](https://github.com/Imranqsl212/ReverseMaxxing/issues/new?template=lesson.md) or edit the relevant guide. Keep translated steps aligned with the English controls. Run `node --test tools/launch.test.mjs` and the source check below. Open a pull request against `main` with the problem, your change and the checks you ran.
 
+Prefer Python? Try the [file inventory exercise](docs/adding-a-format.md) with a fictional color header. You only need the standard library.
+
 ## Make a focused change
 
 1. Describe the observed behavior in an included lesson. Record edition, OS, architecture and language. Add a small regression test using synthetic data. Avoid private binaries, service tokens, transcripts and screenshots from a personal library.

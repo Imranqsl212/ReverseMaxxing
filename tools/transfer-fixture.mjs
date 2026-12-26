@@ -64,8 +64,15 @@ if(mode==='generate'){
   // exact string that WebKit passes to the native writer, before JSON parsing.
   const read=name=>readFileSync(new URL('../port/'+name,import.meta.url),'utf8')
   const src=read('independent/web/app.js')
-  const parts=src.slice(src.indexOf('async function api('),src.indexOf('const runProgram='))+
-    src.slice(src.indexOf('async function download('),src.indexOf('// Cancel obsolete reads'))
+  // Use declarations as boundaries. A changed comment must never turn the
+  // end of a slice into -1 and pull unrelated UI initialization into the VM.
+  const section=(begin,end)=>{
+    const start=src.indexOf(begin),stop=src.indexOf(end,start+begin.length)
+    assert.ok(start>=0 && stop>start,`Studio transfer functions not found between ${begin} and ${end}`)
+    return src.slice(start,stop)
+  }
+  const parts=section('async function api(','const runProgram=')+
+    section('async function download(','function useRead(')
   let saved=false
   const context={Headers,Blob,Response,TextEncoder,token:'local',state:{projectId:'test'},
     settlePractice:async()=>{},notify:()=>{},uiText:s=>s,

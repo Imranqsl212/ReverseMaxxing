@@ -203,6 +203,7 @@ test('linked display rows require exact text and location from the current docum
   const row={tab:'ASM',instruction:'0x0120',text:'example'}
   assert.deepEqual(matchStudioTarget(item,line),{tab:'Source',line:2})
   assert.deepEqual(matchStudioTarget(item,row),{tab:'ASM',instruction:'0x120'})
+  assert.equal(matchStudioTarget({...item,instructions:[...item.instructions,{address:'0X0120',text:'other'}]},row),null)
   for(const invalid of [{...line,text:'two'}, {...line,line:3}, {...line,line:'2'}, {...row,text:'Example'},
     {...row,instruction:'0x121'}, {...row,tab:'Info'}, null])assert.equal(matchStudioTarget(item,invalid),null)
 })

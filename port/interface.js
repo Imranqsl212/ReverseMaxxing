@@ -14,6 +14,7 @@ const paths = {
   debug:'M8 5h8v4H8z M7 9h10v6a5 5 0 0 1-10 0z M3 9l4 2 M3 15h4 M17 11l4-2 M17 15h4 M12 12v7',
   translate:'M3 6h17l-4-4 M21 18H4l4 4 M10 10l-2 2 2 2 M14 10l2 2-2 2',
   emulate:'M6 3l14 9-14 9z',
+  deep:'M12 2l10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5',
   extensions:'M3 4h7v16H3z M14 4h7v16h-7z M5 8h3m8 0h3M5 12h3m8 4h3',
   playground:'M2 9l10-5 10 5-10 5z M6 11v5q6 6 12 0v-5 M22 9v7',
   pad:'M3 5h18v14H3z M7 9l3 3-3 3 M13 15h4',
@@ -42,6 +43,8 @@ const russianLabels = Object.freeze({
   'Assembly to C':'Ассемблер и C',
   'Emulation & analysis':'Пошаговый разбор',
   'Debug session':'Отладка',
+  'Deep Analysis':'Глубокий анализ',
+  'Index a program or folder and follow calls across modules':'Индекс программы или папки и вызовы между модулями',
   'Build comparison':'Сравнение сборок',
   'Compare files and run report extensions':'Сравнение файлов и расширения отчётов',
   'Write and run code locally':'Запуск кода на этом компьютере',
@@ -152,12 +155,14 @@ export function createInterface(React,store,display,invoke,api,canMove,guide) {
   }
   function Insignia(){return h('div',{className:'rm-badge','aria-hidden':true},h(Mark,{size:35}))}
   const pages = {
+    deep:'Deep Analysis',
     extensions:'Build comparison',
     home:'Start', projects:'Library', workspace:'Studio', copilot:'Assistant',
     playground:'Playground',pad:'Reading guide',notes:'Script editor',bytes:'Data pipeline',engines:'Components',
     translate:'Assembly to C',emulate:'Emulation & analysis',debug:'Debug session'
   }
   const descriptions = {
+    deep:'Index a program or folder and follow calls across modules',
     extensions:'Compare files and run report extensions',
     playground:'Try a lesson and check your answer',notes:'Write and run code locally',bytes:'Convert, preview and export bytes',
     translate:'Read arithmetic as C',emulate:'Trace register arithmetic',
@@ -206,7 +211,7 @@ export function createInterface(React,store,display,invoke,api,canMove,guide) {
       action('display',label('Display settings'),options))
   }
 
-  function Home({projects,project,onCreate,restore,error,retry,reading,returnToPixel}) {
+  function Home({projects,project,recentDeep,onCreate,onPair,restore,error,retry,reading,returnToPixel}) {
     const restoreInput=useRef(null)
     const current=store(s=>s.binaryId)
     const [loading,setLoading]=useState('')
@@ -241,6 +246,14 @@ export function createInterface(React,store,display,invoke,api,canMove,guide) {
       glyph('arrow',15)],()=>open(p),{className:'rm-row',key:p.id,title:p.name,disabled:!!loading,
         'data-resume':last?.address})
     }
+    const resumeDeep=recentDeep&&button([
+      h('span',{key:0,className:'rm-tile'},glyph('deep',19)),
+      h('span',{key:1,className:'rm-line'},h('strong',null,recentDeep.name),
+        h('small',null,[ru()?'Продолжить':'Resume',label(pages.deep),
+          recentDeep.selection?.rva&&'RVA '+recentDeep.selection.rva].filter(Boolean).join(' · '))),
+      h('span',{key:2,className:'rm-date'},new Date(recentDeep.updated).toLocaleDateString(ru()?'ru-RU':'en-GB',{day:'numeric',month:'short'})),
+      glyph('arrow',15)],()=>to('deep'),{className:'rm-row',key:'deep-'+recentDeep.id,
+        'data-deep':'resume',title:recentDeep.name,disabled:!!loading})
     const sample=(id,name,format,hotkey)=>button([
       h('span',{key:0,className:'rm-file'},glyph(id==='mac'?'chip':'bytes',23)),
       h('span',{key:1,className:'rm-line'},h('strong',null,label(name)),h('small',null,format)),
@@ -256,6 +269,11 @@ export function createInterface(React,store,display,invoke,api,canMove,guide) {
           h('section',{className:'rm-open','aria-label':label('Open a program')},
             h('div',{className:'rm-ctas'},
               h(guide.OpenButton,{primary:true,label:label('Choose file')}),
+              button([glyph('deep',18),label(pages.deep)],()=>to('deep'),
+                {className:'rm-deep','data-deep':'open',title:label(descriptions.deep)}),
+              onPair&&button([glyph('extensions',18),ru()?'Сравнить сборки':'Compare builds'],onPair,
+                {className:'rm-compare','data-action':'compare-builds'})),
+            h('div',{className:'rm-learn'},
               button([glyph('chip',18),label('Pixel Lab')],()=>to('pixel'),
                 {className:'rm-pixel',autoFocus:returnToPixel,title:label('Explore two filters, then save your findings'),'data-action':'pixel'}),
               button([glyph('playground',18),label('Playground')],()=>to('playground'),
@@ -268,8 +286,10 @@ export function createInterface(React,store,display,invoke,api,canMove,guide) {
                 onChange:e=>{const file=e.target.files?.[0];e.target.value='';if(file)restore.mutate(file)}}),
               button([label('Library'),glyph('arrow',15)],()=>to('projects'))),
             error?h('div',{className:'rm-empty',role:'alert'},
-              h('span',null,label('Could not load projects')),button(label('Retry'),retry)):
-            projects?.length?h('div',{className:'rm-recents'},(reading?.first(projects)||projects.slice(0,6)).map(recent)):
+              h('span',null,label('Could not load projects')),button(label('Retry'),retry)):null,
+            projects?.length||recentDeep?h('div',{className:'rm-recents'},resumeDeep,
+              projects&&(reading?.first(projects)||projects.slice(0,6)).map(recent)):
+            !error&&
               h('div',{className:'rm-empty'},glyph('projects',20),
                 h('span',null,projects?label('No recent projects'):label('Loading projects…')),
                 button([glyph('add',15),label('New project')],onCreate))),

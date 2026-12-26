@@ -2,6 +2,41 @@
 
 [Russian Mac build notes](#сборка-reversemaxxing-200-rc-1-для-mac) · [Test commands](TESTING.md) · [Components](THIRD-PARTY.md)
 
+## Studio Next build 22 preview on Apple silicon
+
+Use the new source tree for this preview. The release links below describe build 21. The preview keeps the Reader database separate from the [Deep Analysis index](deep-index.md).
+
+Use macOS 14 or later on arm64, Apple Command Line Tools, Python 3.12, Node 22 or later, `ld.lld` and `lld-link`. The two optional GNU binaries are pinned to Apple clang 16.0.0 (clang-1600.0.26.6) with SDK 15.2. The builder rejects different products. Leave room for the expanded runtime, compiler and a separate output ZIP. Keep 8 GiB free beyond these files. On small machines set `RMX_BUILD_JOBS=1`.
+
+For a fully offline build put the following files together in a folder named `Inputs` alongside the extracted source directory. Review their provenance in [Components](THIRD-PARTY.md). The source ZIP does not contain the vendor kits. An ordinary source checkout can run the synthetic tests without installing them.
+
+| File | Expected SHA-256 |
+| --- | --- |
+| ReverseMaxxing-macOS-inputs.zip | `4eaa303b324afe556806601c9181e3f3d772339a1651c28e9d60e18d3fcb0d33` |
+| ReverseMaxxing-editor-inputs.zip | `6cbce5a85c246618de6d8ad9359c2a9b5c2e9e52a8de80aee6242dd6ba4e8867` |
+| ghidra_12.2_PUBLIC_20261016.zip | `2c2cd776db3c1f6a097ba418922378ac3649cadd5e844a6f5f088ae628a7be67` |
+| OpenJDK25U-jdk_aarch64_mac_hotspot_25.0.5.1_2.tar.gz | `248353ea41be39d5d2c1c67c7ce0ae4d1668966aacd0c5308464bc1be42f677b` |
+| capstone-5.0.9-py3-none-macosx_11_0_arm64.whl | `fc269c5082e17d7f9f265cd6980e2fdc6ab572df913951d76db0357e06b8001d` |
+
+Run from the source root. Choose an unused output directory.
+
+```sh
+INPUTS="$PWD/../Inputs"
+export RMX_BUILD_JOBS=1
+export RMX_CAPSTONE_WHEEL="$INPUTS/capstone-5.0.9-py3-none-macosx_11_0_arm64.whl"
+bash port/rebuild.sh "$INPUTS/ReverseMaxxing-macOS-inputs.zip" \
+  --engine-122 "$INPUTS" --gnu-demanglers --output build/preview22 --headless
+APP="$PWD/build/preview22/ReverseMaxxing.app"
+codesign --verify --deep --strict "$APP"
+python3.12 -IB port/check_app.py "$APP"
+codesign --verify --deep --strict "$APP"
+open "$APP"
+```
+
+The Mac builder compiles the decompiler locally. The optional `--gnu-demanglers` switch builds the 2.41 and 2.24 helpers from the locked archive, checks their sources and licenses, and verifies both local signatures before installing the pair. The staged sources, commands and hashes remain in `build/preview22/build/gnu`. Without that switch no GNU helper pair is bundled. Without the wheel the early instruction reader is unavailable. Without `--engine-122` the base engine and its matching runtime are retained. Changing the engine changes the analysis profile.
+
+The [smoke test](../port/check_app.py) starts the local service twice on a private library. It does not test an AppKit window. Local ad hoc signing does not provide an Apple Developer ID or notarization. Keep the assembled application local. See [the Russian guide](DEEP.ru.md) for a first project.
+
 ## Studio Next build 21
 
 Use the [full source archive](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/studio-v2.0.0-next.21/ReverseMaxxing-source.zip) for the prerelease. See [the Russian guide](STUDIO-NEXT.md), [review exchange](REVIEWS.md) and the [report SDK](EXTENSIONS.md). The older RC 1 archives predate this workflow. An Apple Silicon maintainer machine builds all three launchers. Use the locked Mac and editor inputs described below with the usual Mac build tools, Python 3.12 and Go 1.23 or later. Keep the uncompressed build directory including the parser notices in `build/cpp`. Choose fresh output directories each time.
@@ -42,15 +77,25 @@ Run a freshly built launcher in a terminal to see verified files, the percentage
 
 ### Windows x64 installation and restart check
 
-Use Node 22+, Chrome and a locally built or checksum-verified extracted launcher. Run these commands in PowerShell from the source tree. The first command installs the locked test driver. The last command downloads the pinned vendor inputs into a disposable folder.
+On Windows x64 use Python 3.12, Node 22+ and Chrome. Start in the source tree from which the ZIP was built. Supply the expected SHA-256 from the build receipt or another trusted source. These PowerShell commands install the locked test driver and run three independent installations. Each installation downloads and verifies its pinned runtime inputs.
 
 ```powershell
 npm ci --prefix tools/browser --ignore-scripts --no-audit --no-fund
 $env:RMX_BROWSER = Join-Path $env:ProgramFiles 'Google\Chrome\Application\chrome.exe'
-node tools/studio/windows-smoke.cjs 'C:\Проверка Studio\ReverseMaxxing-Studio.exe' --download
+$zip = 'D:\Candidate\ReverseMaxxing-Studio-Next-windows-x86_64.zip'
+$sha = Read-Host 'Expected ZIP SHA-256'
+$out = Join-Path 'build' ('windows-check-' + [guid]::NewGuid())
+python -IB -X utf8 tools/studio/windows_archive.py $zip --sha256 $sha --download --runs 3 --output $out
+if ($LASTEXITCODE -ne 0) { throw 'Studio check failed' }
 ```
 
-For a prepared offline cache replace `--download` with `--cache 'D:\Studio cache'`. The [smoke test](../tools/studio/windows-smoke.cjs) uses spaces in the runtime path and Cyrillic in the library path. It starts the installed service twice with `--offline` and an empty cache. In a fresh browser profile it opens the bundled example, saves a Unicode note and exits through Studio. After restart it checks the note and clean exit. The output separates installation time and expected input bytes from launch times. The [manual Windows workflow](../.github/workflows/studio-windows.yml) tests launcher code from the checkout and runs the full installation check on an existing release identified by tag and independently supplied ZIP digest. Report the exact release tested. Cross-compilation and `--resources` browser checks alone cannot verify Windows installation.
+For offline testing use an already installed driver and replace `--download` with `--cache 'D:\Studio cache'`. For inspection alone on any platform use `--inspect-only`. Supply a fresh output directory each time. The [archive verifier](../tools/studio/windows_archive.py) records the exact ZIP, launcher, embedded source set, worker, bundled example and test script digests. A different embedded source set stops the run unless you explicitly request `--historical`. An optional `--source-revision` records the declared commit separately.
+
+The [browser check](../tools/studio/windows-smoke.cjs) uses a new runtime and distinct Cyrillic and ASCII library names. It records whether the full path actually contains Unicode. Both launches per library run offline with a separate empty download cache. The first must analyse the built-in ticket example, show the exact function and save a note at its address. The second must reopen the same binary, function and note in a fresh browser context. Both must exit cleanly.
+
+The verifier writes `identity.json` before installation. Inspect `summary.json` and `run-*.jsonl` in the output directory. The smoke runner enables service phase markers for its own processes. Timestamps show when the runner observed each marker. Terminal analysis failures stop the wait immediately. For a timeout, `waitingFor` identifies the next missing observation. A completed index containing the target with no visible row points to rendering. An independently visible target while the locator still waits points to the automation. A timeout on its own does not prove the cause. Reports exclude launch URLs, user paths, project IDs, note contents, code, raw errors and browser traces.
+
+The [manual workflow](../.github/workflows/studio-windows.yml) accepts exactly one release tag or a run ID from this repository with an artifact named `studio-windows-x64` containing the ZIP at its root. It requires an independent ZIP digest, captures the package commit, and retains only the identity, summary and event records for seven days. A successful inspection, cross-build or browser-only run with `--resources` cannot verify Windows installation.
 
 ## Browser demo and site
 

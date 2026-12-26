@@ -659,8 +659,17 @@ final class ReverseMaxxing: NSObject, NSApplicationDelegate, NSWindowDelegate, W
         NSApp.mainMenu = bar
     }
     @objc func about() {
+        let engine = Bundle.main.resourceURL.flatMap { root -> String? in
+            let url = root.appendingPathComponent("engines/ghidra/Ghidra/application.properties")
+            let key = "application.version="
+            guard let raw = try? String(contentsOf: url, encoding: .utf8),
+                  let row = raw.split(whereSeparator: { $0.isNewline }).first(where: { $0.hasPrefix(key) })
+            else { return nil }
+            let value = String(row.dropFirst(key.count))
+            return value.range(of: #"^[0-9]+(\.[0-9]+){1,3}$"#, options: .regularExpression) != nil ? value : nil
+        }
         NSApp.orderFrontStandardAboutPanel(options:[.applicationName:"ReverseMaxxing Studio",
-            .applicationVersion:"2.0 Next",.version:"20 · macOS · Apple Silicon", .credits:NSAttributedString(string:"Author · Imransql212\nStudio · Codex · Ollama\nGhidra 12.1.4 · LIEF 0.16.6")])
+            .applicationVersion:"2.0 Next Preview",.version:"\(Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "22") · macOS · Apple Silicon", .credits:NSAttributedString(string:"Author · Imransql212\nStudio · Codex · Ollama\nGhidra \(engine ?? "—") · LIEF 0.16.6")])
     }
     @objc func helpGuide() {
         let alert = NSAlert()
@@ -767,8 +776,13 @@ final class ReverseMaxxing: NSObject, NSApplicationDelegate, NSWindowDelegate, W
             return
         }
         let panel = NSOpenPanel()
-        panel.canChooseDirectories = false
-        panel.canChooseFiles = true
+        // WebKit requests directory access only for the explicit folder input.
+        // Leave the classic file, lesson and project pickers file-only.
+        let folders = parameters.allowsDirectories
+        panel.canChooseDirectories = folders
+        panel.canChooseFiles = !folders
+        panel.treatsFilePackagesAsDirectories = folders
+        if folders { panel.resolvesAliases = false }
         panel.allowsMultipleSelection = parameters.allowsMultipleSelection
         if checkPanels {
             panel.directoryURL = dataDir

@@ -241,20 +241,23 @@ dialog.rmx-atlas::backdrop{background:#090b09}
 
 /* Keep file selection prominent and both optional tools within reach. */
 .rm-home .rm-desk{gap:clamp(20px,3.9vh,52px)}
-.rm-home .rm-ctas{gap:10px;margin:0}
+.rm-home .rm-ctas{gap:10px;margin:0;flex-wrap:wrap}
+.rm-home .rm-learn{display:flex;align-items:center;gap:20px;flex-wrap:wrap;margin-top:10px}
+.rm-home .rm-learn button{font:500 13px var(--font-body);min-height:28px;gap:7px;background:none;
+  color:var(--secondary);border:0;padding:0 2px}
+.rm-home .rm-learn button svg{color:var(--muted)}
 .rm-headline p{line-height:1.45;max-width:53ch}
-.rm-home .rm-ctas button:is(.rm-pixel,.rm-practice){
+.rm-home .rm-ctas button:is(.rm-deep,.rm-compare){
   font:550 14px var(--font-body);min-height:44px;gap:8px;border:1px solid var(--line);
   border-radius:7px;background:var(--paper);color:var(--text);padding-inline:14px
 }
-.rm-home .rm-ctas button:is(.rm-pixel,.rm-practice):hover{background:var(--selected);border-color:#636c60}
+.rm-home .rm-ctas button:is(.rm-deep,.rm-compare):hover{background:var(--selected);border-color:#636c60}
 .rm-recent header{gap:14px;flex-wrap:wrap}
 .rm-recent header h3{margin-right:auto}
 .rm-recent header button[data-action=restore]{color:var(--secondary)}
 @container home (width < 1160px) {
-  .rm-home .rm-ctas button:is(.rm-pixel,.vg-open,.rm-practice){min-height:38px;font-size:13px;gap:6px;padding-inline:10px}
+  .rm-home .rm-ctas button:is(.rm-deep,.rm-compare,.vg-open){min-height:38px;font-size:13px;gap:6px;padding-inline:10px}
   .rm-home .rm-ctas{gap:7px}
-  .rm-ctas button.rm-practice>svg,.rm-ctas button.rm-pixel>svg{display:none}
   .rm-recent header{gap:10px}
 }
 @media(max-height:675px){

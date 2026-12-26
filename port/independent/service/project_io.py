@@ -8,7 +8,8 @@ from typing import Literal
 from pydantic import Field, JsonValue
 
 from .models import Annotation, DraftSource15, DraftStep15, Model, SavedPipeline
-from .storage import AmbiguousNote, note_address
+from .core15 import _layout
+from .storage import AmbiguousNote, HINT_FORMAT, TYPE_HINTS, has_hint_transfer, note_address, validate_hint_text
 from .workspace import validate_transfer
 
 LIMIT = 64 * 1024 * 1024
@@ -34,6 +35,47 @@ class PortableProject(Model):
     layout: dict[str, JsonValue] = Field(default_factory=dict)
     binaries: list[PortableBinary] = Field(max_length=FILE_COUNT)
     pipeline: SavedPipeline | None = None
+
+
+class _TypeHint(Model):
+    address: str = Field(pattern=r"^0x[0-9a-fA-F]{1,16}$")
+    text: str = Field(min_length=1, max_length=512)
+
+
+class _FileHints(Model):
+    index: int = Field(ge=0, lt=FILE_COUNT, strict=True)
+    name: str = Field(min_length=1, max_length=255)
+    sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    hints: list[_TypeHint] = Field(min_length=1, max_length=NOTE_COUNT)
+
+
+class _HintTransfer(Model):
+    format: Literal[HINT_FORMAT]
+    files: list[_FileHints] = Field(min_length=1, max_length=FILE_COUNT)
+
+
+def _unpack_hints(doc):
+    if not has_hint_transfer(doc.layout):
+        return doc.layout, {}
+    _layout(doc.layout)
+    groups = {}
+    for group in _HintTransfer.model_validate(doc.layout[TYPE_HINTS]).files:
+        # Names and hashes alone cannot distinguish two separate imports
+        # of the same bytes. Preserve the position in the ordered file list.
+        if group.index in groups or group.index >= len(doc.binaries):
+            raise ValueError("Invalid file position for type hints")
+        owner = doc.binaries[group.index]
+        if owner.name != group.name or owner.sha256 != group.sha256:
+            raise ValueError("Type hints do not match the project file.")
+        addresses = set()
+        for hint in group.hints:
+            validate_hint_text(hint.text)
+            address = note_address(hint.address)
+            if address in addresses:
+                raise ValueError("Multiple type hints for the same address")
+            addresses.add(address)
+        groups[group.index] = group
+    return {k: v for k, v in doc.layout.items() if k != TYPE_HINTS}, groups
 
 
 def _notes(records):
@@ -90,7 +132,7 @@ def _for_library15(project):
 
 
 def export_project(store, project_id, *, for_15=False):
-    project, notes, saved = store.project_snapshot(project_id)
+    project, notes, saved = store.project_snapshot(project_id, include_type_hints=True)
     validate_transfer(project["layout"])
     entries = project["binaries"]
     if len(entries) > FILE_COUNT or sum(item["size"] for item in entries) > LIMIT:
@@ -126,6 +168,9 @@ def export_project(store, project_id, *, for_15=False):
                                     annotations=_notes(notes[entry["id"]])))
     document = PortableProject(format=CURRENT, name=project["name"], layout=project["layout"],
                                binaries=files, pipeline=pipeline)
+    # A 1.5 library may hold the original transfer section intact. Refuse
+    # a stale file position or changed owner before publishing its contents.
+    _unpack_hints(document)
     result = document.model_dump(mode="json")
     return _for_library15(result) if for_15 else result
 
@@ -153,5 +198,6 @@ def unpack_project(project):
 def import_project(store, project):
     """Validate all fields and all file contents before creating any records."""
     doc, files = unpack_project(project)
-    return store.restore_project(doc.name, doc.layout, files, doc.pipeline)
+    layout, hints = _unpack_hints(doc)
+    return store.restore_project(doc.name, layout, files, doc.pipeline, type_hints=hints)
 

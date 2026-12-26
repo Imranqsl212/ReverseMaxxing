@@ -1,5 +1,15 @@
 # ReverseMaxxing releases
 
+## Studio 22 Preview · local source candidate
+
+Open a file or an application folder in **Deep Analysis**. Add companion libraries before starting. The local index exposes the first catalog pages while background work continues. You can pause the queue, inspect a result, attach a note and resume later. Existing Reader documents keep their own size limits.
+
+Try [CreasePrint](../examples/creaseprint/README.md) to follow an export through two libraries. **Questions → By action** searches imported names on supported x86-64 ELF images. Check the caller, the selected site and each possible supplier. A nearby name can lead to another question. A gap in a static path stays open.
+
+This candidate uses a separate index profile for a different engine. [Keep your workspace and verify the profile](deep-index.md#preserve-the-original) before changing installations. The [Apple silicon build guide](BUILD.md#studio-next-build-22-preview-on-apple-silicon) lists the locked runtime inputs. The Windows and Linux packages below belong to build 21. Preview 22 has no public release here.
+
+## Published prereleases
+
 Both build 21 editions are prereleases. Keep your earlier installation and back up your library before switching. Choose the [package for your platform](DOWNLOADS.md) and verify the archive against the checksum list for that edition.
 
 ## Studio Next · build 21

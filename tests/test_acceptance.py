@@ -516,15 +516,11 @@ async def browser_fixture():
         stage(root)
         web = runpy.run_path(str(fixture.PORT / "independent/stage.py"))["web"]
         # The Mac build kit may keep dependencies in a separate input tree.
-        # Link that read-only tree into this test only, never into the checkout.
+        # Only dependencies move. Reader and other source assets stay in the checkout.
         build = fixture.ROOT / "build"
-        if (build / "node_modules/react").is_dir():
-            web(root)
-        else:
-            (root / "build").symlink_to(build / "clean-inputs", target_is_directory=True)
-            (root / "shared").symlink_to(fixture.ROOT / "shared", target_is_directory=True)
-            with patch.dict(web.__globals__, ROOT=root):
-                web(root)
+        if not (build / "node_modules/react").is_dir():
+            build = build / "clean-inputs"
+        web(root, build=build)
         legacy_library(root / "old")
         COPY(root / "old", root / "copy")
         os.environ.update(HOME=temp, RMX_USER_HOME=temp, RMX_DATA_DIR=str(root / "copy"),

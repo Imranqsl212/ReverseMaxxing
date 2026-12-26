@@ -280,6 +280,13 @@ def _reading_notes(detail, proof, locale="ru"):
     return notes
 
 
+# Consume malformed compound references whole, as in guide.js. A row or
+# address nested inside a different function's marker is not a citation.
+_FUNCTION_MARKER = re.compile(
+    r"\[\s*0[xX][\da-fA-F]+\s*#[^\]\r\n]*\]?|\b0[xX][\da-fA-F]+\s*#(?:\[[^\]\r\n]*\]?|[\w-]*)"
+    r"|\[[Ll][^\]\r\n]*\]?|\b0[xX][\da-fA-F]+\b")
+
+
 def model_result(text, detail, short=False, locale="ru"):
     """Match markers only within the exact, bounded function payload."""
     tr = _translator(locale)
@@ -303,12 +310,13 @@ def model_result(text, detail, short=False, locale="ru"):
     if len(answer) != len(original):
         proof["limits"].append(tr("The answer was cut to 65,536 characters. Only the visible part was checked.", "Ответ обрезан до 65 536 символов. Проверена только видимая часть."))
     cited = {}
-    for match in re.finditer(r"\[L([0-9]{1,6})\]|\b0[xX][0-9a-fA-F]{1,16}\b(?!\s*#)", answer):
+    for match in _FUNCTION_MARKER.finditer(answer):
         if len(cited) >= 100:
             proof["limited"] = True
             break
-        if match[1] is not None:
-            number = int(match[1])
+        line = re.fullmatch(r"\[L([0-9]{1,6})\]", match[0])
+        if line:
+            number = int(line[1])
             if not _source(proof, owner, rows, number, clipped):
                 _unmatched(proof, "L"+str(number))
             continue

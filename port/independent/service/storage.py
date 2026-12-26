@@ -18,7 +18,12 @@ from library import previous_entry
 from .config import SCHEMA_VERSION
 from .core15 import Library15, _digest, _directory, _encode, _layout, _new_project, _required
 from .models import Annotation, SavedPipeline
-from .workspace import SECTIONS, validate_transfer
+from .workspace import MAX_LAYOUT, SECTIONS, validate_transfer
+
+
+TYPE_HINTS = "rmxTypeHintsV1"
+HINT_FORMAT = "rmx.type-hints/1"
+HINT_ADDRESS_LIMIT = 4096
 
 
 @contextmanager
@@ -46,6 +51,83 @@ def note_address(address):
         r"0x[0-9a-fA-F]{1,16}", address) else address
 
 
+def _hint_address(value):
+    if not isinstance(value, str) or not re.fullmatch(r"0x[0-9a-fA-F]{1,16}", value):
+        raise ValueError("Invalid function address")
+    return note_address(value)
+
+
+def validate_hint_text(value):
+    if (not isinstance(value, str) or len(value) > 512 or
+            re.search(r"[\x00-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069\ud800-\udfff]", value)):
+        raise ValueError("Use a single line of up to 512 characters for the type hint.")
+    return value
+
+
+def has_hint_transfer(layout):
+    section = layout.get(TYPE_HINTS)
+    return isinstance(section, dict) and section.get("format") == HINT_FORMAT
+
+
+def _legacy_hints(db, pid, layout):
+    """Read annotations preserved by an earlier client without changing its layout.
+
+    Validate the entire ordered list using the portable import rules. Never
+    choose an owner by digest alone or overwrite an existing revision.
+    """
+    from types import SimpleNamespace
+    from .project_io import _unpack_hints
+
+    files = [SimpleNamespace(**dict(r)) for r in db.execute(
+        "SELECT id,name,sha256 FROM binaries WHERE project_id=? ORDER BY created,rowid", (pid,))]
+    clean, groups = _unpack_hints(SimpleNamespace(layout=layout, binaries=files))
+    conflict = db.execute("""SELECT 1 FROM type_hints h JOIN binaries b ON b.id=h.binary_id
+                             WHERE b.project_id=? LIMIT 1""", (pid,)).fetchone()
+    if conflict:
+        raise AmbiguousNote("Conflicting type-hint records. Preserve the original library.")
+    return clean, {files[i].id: group for i, group in groups.items()}
+
+
+def _write_hint(db, pid, bid, digest, address, text, revision):
+    # A cleared hint keeps its revision so an old create/undo cannot win later.
+    db.execute("""INSERT INTO type_hints(project_id,binary_id,sha256,address,text,revision)
+                  VALUES (?,?,?,?,?,?)
+                  ON CONFLICT(binary_id,address) DO UPDATE SET
+                      text=excluded.text,revision=excluded.revision""",
+               (pid, bid, digest, _hint_address(address), validate_hint_text(text), revision))
+    return {"text": text, "revision": revision}
+
+
+def _transfer_hints(db, project):
+    """Add to the outgoing portable copy only. Reader preserves unknown layout sections."""
+    layout = project["layout"]
+    if has_hint_transfer(layout):
+        # A cleared local row is also a revision. Never resurrect a portable
+        # value just because the conflicting local text is now empty.
+        _legacy_hints(db, project["id"], layout)
+        return
+    owners = {entry["id"]: (i, entry) for i, entry in enumerate(project["binaries"])}
+    groups, budget = {}, MAX_LAYOUT
+    rows = db.execute("""SELECT h.* FROM type_hints h JOIN binaries b ON b.id=h.binary_id
+                         WHERE b.project_id=? AND h.text!='' ORDER BY h.binary_id,h.address""",
+                      (project["id"],))
+    for row in rows:
+        index, entry = owners[row["binary_id"]]
+        if row["project_id"] != project["id"] or row["sha256"] != entry["sha256"]:
+            raise AmbiguousNote("A type hint belongs to a different build. The library is unchanged.")
+        if TYPE_HINTS in layout:
+            raise ValueError("The project already has a different type-hint section. Keep a library backup.")
+        # Bound allocation before the final, exact layout-length check.
+        budget -= len(row["text"]) + len(row["address"]) + 20
+        if budget < 0:
+            raise ValueError("Type hints exceed the project transfer limit. Keep a library backup.")
+        group = groups.setdefault(index, dict(index=index, name=entry["name"], sha256=entry["sha256"], hints=[]))
+        group["hints"].append(dict(address=_hint_address(row["address"]), text=validate_hint_text(row["text"])))
+    if groups:
+        layout[TYPE_HINTS] = {"format": HINT_FORMAT, "files": [groups[i] for i in sorted(groups)]}
+        _layout(layout)
+
+
 def _save_note(db, binary_id, annotation):
     value = Annotation.model_validate(annotation).model_dump()
     db.execute("""
@@ -62,6 +144,13 @@ class Store(Library15):
 
     @staticmethod
     def _extend_schema(db):
+        db.execute("""CREATE INDEX IF NOT EXISTS annotation_address
+                      ON annotations(binary_id,address COLLATE NOCASE)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS type_hints(
+            project_id TEXT NOT NULL REFERENCES projects(id),
+            binary_id TEXT NOT NULL REFERENCES binaries(id), sha256 TEXT NOT NULL,
+            address TEXT NOT NULL, text TEXT NOT NULL, revision INTEGER NOT NULL,
+            PRIMARY KEY(binary_id,address))""")
         db.execute("""CREATE TABLE IF NOT EXISTS review_notebooks(
             project_id TEXT PRIMARY KEY REFERENCES projects(id), payload TEXT NOT NULL)""")
         db.execute("""CREATE TABLE IF NOT EXISTS pipeline_history(
@@ -69,11 +158,17 @@ class Store(Library15):
             payload TEXT NOT NULL, replaced REAL NOT NULL, source TEXT NOT NULL,
             PRIMARY KEY(project_id, revision))""")
 
-    def project_snapshot(self, project_id, compact=True):
+    def project_snapshot(self, project_id, compact=True, *, include_type_hints=False):
         """Read every editable part in one snapshot. Release SQLite before file I/O."""
         with self.db() as db:
             db.execute("BEGIN")
             project = self._project(db, project_id, compact)
+            if include_type_hints:
+                _transfer_hints(db, project)
+            elif has_hint_transfer(project["layout"]):
+                # An older client may have kept a complete portable layout.
+                # Omit its recognized extension from the classic manifest.
+                del project["layout"][TYPE_HINTS]
             notes = {entry["id"]: [] for entry in project["binaries"]}
             for row in db.execute("""SELECT a.binary_id,a.address,a.name,a.comment,a.bookmark
                   FROM annotations a JOIN binaries b ON a.binary_id=b.id
@@ -125,6 +220,12 @@ class Store(Library15):
                 for key in SECTIONS:
                     if key in saved:
                         layout[key] = saved[key]
+                # Never accept an injected transfer section via a panel update.
+                # Keep an unfamiliar section from an older library verbatim.
+                if TYPE_HINTS in layout and (TYPE_HINTS not in saved or layout[TYPE_HINTS] != saved[TYPE_HINTS]):
+                    raise ValueError("Type hints cannot be changed through the layout.")
+                if TYPE_HINTS in saved:
+                    layout[TYPE_HINTS] = saved[TYPE_HINTS]
                 validate_transfer(layout)
             db.execute("UPDATE projects SET layout=? WHERE id=?", (_layout(layout), project_id))
 
@@ -192,12 +293,18 @@ class Store(Library15):
             project = _new_project(db, name, {})
             return self._put(db, published, project["id"], filename, data, "importing")
 
-    def restore_project(self, name, layout, files, pipeline):
+    def restore_project(self, name, layout, files, pipeline, *, type_hints=None):
         """Persist one fully validated transfer, including notes, in one transaction."""
         with self._import() as (db, published):
             pid = _new_project(db, name, layout)["id"]
-            for filename, data, notes in files:
+            for index, (filename, data, notes) in enumerate(files):
                 binary = self._put(db, published, pid, filename, data, "imported")
+                if type_hints and index in type_hints:
+                    group = type_hints[index]
+                    if binary["name"] != group.name or binary["sha256"] != group.sha256:
+                        raise ValueError("Type hints do not match the project file.")
+                    for hint in group.hints:
+                        _write_hint(db, pid, binary["id"], binary["sha256"], hint.address, hint.text, 1)
                 addresses = set()
                 for note in notes:
                     address = note_address(Annotation.model_validate(note).address)
@@ -209,6 +316,155 @@ class Store(Library15):
                 payload = SavedPipeline.model_validate(pipeline).model_dump_json()
                 db.execute("INSERT INTO pipelines(project_id,payload) VALUES (?,?)", (pid, payload))
         return self.project(pid)
+
+    @staticmethod
+    def _hint_row(db, pid, bid, key, digest):
+        row = db.execute("""SELECT b.sha256,b.size,h.project_id AS owner,h.sha256 AS build,
+                            h.text,h.revision,p.layout FROM binaries b JOIN projects p ON p.id=b.project_id
+                            LEFT JOIN type_hints h
+                            ON h.binary_id=b.id AND h.address=? WHERE b.id=? AND b.project_id=?""",
+                         (key, bid, pid)).fetchone()
+        _required(row, "Binary")
+        if ((digest is not None and _digest(digest) != row["sha256"]) or
+                (row["owner"] is not None and (row["owner"] != pid or row["build"] != row["sha256"]))):
+            raise AmbiguousNote("Type hint and selected build do not match. Reopen the file.")
+        result = dict(row)
+        layout = json.loads(result.pop("layout"))
+        if has_hint_transfer(layout):
+            clean, groups = _legacy_hints(db, pid, layout)
+            result["transfer"] = (clean, groups)
+            if bid in groups:
+                for hint in groups[bid].hints:
+                    if note_address(hint.address) == key:
+                        result.update(text=hint.text, revision=1)
+                        break
+        elif TYPE_HINTS in layout:
+            # Preserve future descriptors verbatim. A conflicting edit would
+            # make the portable project impossible to export in this version.
+            result["reserved"] = True
+        return result
+
+    def matches_artifact(self, digest, *, size=None, limit=None):
+        """Verify the stored bytes, including same-size edits with a restored mtime.
+
+        Run outside database transactions. A path changed during the read does
+        not validate a different file now occupying the same location.
+        """
+        try:
+            path = self._artifact(digest)
+            if path.is_file():
+                with path.open("rb") as f:
+                    info = os.fstat(f.fileno())
+                    if ((size is not None and info.st_size != size)
+                            or (limit is not None and info.st_size > limit)):
+                        return False
+                    if hashlib.file_digest(f, "sha256").hexdigest() != digest:
+                        return False
+                    now = path.stat(follow_symlinks=False)
+                    return (os.path.samestat(info, now) and info.st_size == now.st_size
+                            and info.st_mtime_ns == now.st_mtime_ns and info.st_ctime_ns == now.st_ctime_ns)
+        except (OSError, ValueError):
+            pass
+        return False
+
+    def _check_hint_file(self, row):
+        if self.matches_artifact(row["sha256"], size=row["size"]):
+            return
+        raise AmbiguousNote("The stored file changed or is missing. Existing type hints are preserved.")
+
+    def type_hint(self, project_id, binary_id, address, *, sha256=None):
+        key = _hint_address(address)
+        with self.db() as db:
+            db.execute("BEGIN")
+            row = self._hint_row(db, project_id, binary_id, key, sha256)
+        if row["text"]:
+            self._check_hint_file(row)
+        result = {"text": row["text"] or "", "revision": row["revision"] or 0}
+        if row.get("reserved"):
+            result["read_only"] = True
+        return result
+
+    def type_hint_addresses(self, project_id, binary_id, *, sha256=None):
+        """List saved locations without returning user text or scanning function results."""
+        addresses = []
+        with self.db() as db:
+            db.execute("BEGIN")
+            owner = self._hint_row(db, project_id, binary_id, None, sha256)
+            if owner.get("transfer"):
+                group = owner["transfer"][1].get(binary_id)
+                if group:
+                    addresses = sorted(_hint_address(h.address) for h in group.hints)
+            rows = db.execute("""SELECT project_id,sha256,address FROM type_hints
+                                 WHERE binary_id=? AND text!='' ORDER BY address LIMIT ?""",
+                              (binary_id, HINT_ADDRESS_LIMIT + 1))
+            for row in rows:
+                if row["project_id"] != project_id or row["sha256"] != owner["sha256"]:
+                    raise AmbiguousNote("Type hint and selected build do not match. Reopen the file.")
+                addresses.append(_hint_address(row["address"]))
+        # An empty index says nothing about the bytes on disk.
+        if addresses:
+            self._check_hint_file(owner)
+        return {"addresses": addresses[:HINT_ADDRESS_LIMIT], "partial": len(addresses) > HINT_ADDRESS_LIMIT}
+
+    def save_type_hint(self, project_id, binary_id, address, text, revision, *, sha256=None, catalog=None):
+        key = _hint_address(address)
+        validate_hint_text(text)
+        if type(revision) is not int or not 0 <= revision < 2**53 - 1:
+            raise ValueError("Invalid type hint revision")
+        with self.db() as db:
+            db.execute("BEGIN")
+            current = self._hint_row(db, project_id, binary_id, key, sha256)
+        if current.get("reserved"):
+            raise AmbiguousNote("Unsupported type-hint format. Open the project in the version that saved it.")
+        if (current["revision"] or 0) != revision:
+            return None
+        digest = current["sha256"]
+        self._check_hint_file(current)
+        # Live edits use the same catalog as navigation, after validating
+        # ownership. Clearing old text must still work after reanalysis.
+        if text and catalog is not None:
+            if sum(note_address(f["address"]) == key for f in catalog(binary_id)) != 1:
+                raise AmbiguousNote("No unique function for this type hint. Reopen the file.")
+        with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            current = self._hint_row(db, project_id, binary_id, key, digest)
+            if current.get("reserved"):
+                raise AmbiguousNote("Unsupported type-hint format. Preserve the original library.")
+            if (current["revision"] or 0) != revision:
+                return None
+            if current.get("transfer"):
+                # Migrate on the first confirmed edit only. A failed edit rolls
+                # back all inserts and the removal of the portable copy.
+                clean, groups = current["transfer"]
+                for owner, group in groups.items():
+                    for hint in group.hints:
+                        _write_hint(db, project_id, owner, group.sha256, hint.address, hint.text, 1)
+                db.execute("UPDATE projects SET layout=? WHERE id=?", (_layout(clean), project_id))
+            return _write_hint(db, project_id, binary_id, digest, key, text, revision + 1)
+
+    @staticmethod
+    def _matching_notes(db, binary_id, address):
+        # Historical records can use mixed hex case and any number of leading
+        # zeros up to 16 digits. A NOCASE index keeps this a bounded lookup.
+        # Recheck the canonical spelling in Python, including the 0x prefix.
+        digits = address[2:]
+        spellings = ["0x" + digits.zfill(width) for width in range(len(digits), 17)]
+        slots = ",".join("?" for _ in spellings)
+        rows = db.execute(f"""SELECT address,name,comment,bookmark FROM annotations
+                             WHERE binary_id=? AND address COLLATE NOCASE IN ({slots})""",
+                          (binary_id, *spellings))
+        return [dict(row) for row in rows if note_address(row["address"]) == address]
+
+    def function_context(self, binary_id, address):
+        """Read provenance and the unique annotation in the same snapshot."""
+        address = _hint_address(address)
+        with self.db() as db:
+            db.execute("BEGIN")
+            row = db.execute("""SELECT sha256,json_extract(metadata, '$.analysis_engine') AS engine
+                                FROM binaries WHERE id=?""", (binary_id,)).fetchone()
+            _required(row, "Binary")
+            matches = self._matching_notes(db, binary_id, address)
+            return _digest(row["sha256"]), row["engine"], matches[0] if len(matches) == 1 else None
 
     def annotate(self, binary_id, annotation, *, expected=..., undo_creation=False):
         """Return a row or removal receipt, or None if a supplied snapshot is stale.
@@ -226,18 +482,15 @@ class Store(Library15):
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
             _required(db.execute("SELECT 1 FROM binaries WHERE id=?", (binary_id,)).fetchone(), "Binary")
-            rows = db.execute("SELECT address FROM annotations WHERE binary_id=?", (binary_id,))
-            matches = [row[0] for row in rows if note_address(row[0]) == address]
+            matches = self._matching_notes(db, binary_id, address)
             if len(matches) > 1:
                 raise AmbiguousNote("У этого адреса несколько заметок. Записи сохранены без изменений.")
             # A previous project may rely on letter case and leading zeros in its exported notes.
-            key = matches[0] if matches else note.address
+            key = matches[0]["address"] if matches else note.address
             if expected is not ...:
                 # Compare in the write transaction, after resolving equivalent
                 # addresses. Require the original spelling and exact line endings.
-                row = db.execute("""SELECT address,name,comment,bookmark FROM annotations
-                                    WHERE binary_id=? AND address=?""", (binary_id, key)).fetchone()
-                current = None if row is None else dict(row)
+                current = matches[0] if matches else None
                 if current != expected:
                     return None
                 if undo_creation:

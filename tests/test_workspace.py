@@ -1,6 +1,8 @@
 """Real HTTP document serialization, optimistic writes and nested window layouts."""
+import asyncio
 from copy import deepcopy
 import unittest
+from unittest.mock import patch
 
 import test_public as fixture
 from test_public import setUpModule  # staged service and synthetic project
@@ -34,6 +36,98 @@ class ProjectSections(unittest.IsolatedAsyncioTestCase):
 
     def section(self, name):
         return f"/api/projects/{self.project}/" + name
+
+    async def test_type_hint_revision_conflicts_privacy_and_transfer(self):
+        url = self.section(f"binaries/{self.bid}/type-hints/0x00001000")
+        self.store.cache(self.digest, "functions", {"functions": self.index["nodes"]})
+        other = self.store.create_project("Other")["id"]
+        index = self.section(f"binaries/{self.bid}/type-hints")
+        empty = {"addresses": [], "partial": False}
+        self.assertEqual((await self.client.get(index)).json(), empty)
+        self.assertEqual((await self.client.get(index.replace(self.project, other))).status_code, 404)
+        self.assertEqual((await self.client.get(index, params={"sha256": "bad"})).status_code, 422)
+        self.assertEqual((await self.client.get(index, params={"sha256": "0"*64})).status_code, 409)
+        self.assertEqual((await self.client.get(url)).json(), {"text": "", "revision": 0})
+        spec = {"text": "unsigned private_total(int x)", "revision": 0}
+        remote = url.replace(self.project, other)
+        self.assertEqual((await self.client.get(remote)).status_code, 404)
+        self.assertEqual((await self.client.put(remote, json=spec)).status_code, 404)
+        self.assertEqual((await self.client.put(url, params={"sha256": "0"*64}, json=spec)).status_code, 409)
+        self.assertEqual((await self.client.get(url, params={"sha256": "0"*64})).status_code, 409)
+        for bad in ({"text": 2}, {"revision": True}, {"revision": -1}, {"text": "x"*513},
+                    {"text": "x\ry"}, {"text": "x\x00y"}, {"extra": True}):
+            self.assertEqual((await self.client.put(url, json={**spec, **bad})).status_code, 422, bad)
+        for addr in ("0x", "abc", "0x12345678901234567"):
+            invalid = url.replace("0x00001000", addr)
+            self.assertEqual((await self.client.get(invalid)).status_code, 422)
+            self.assertEqual((await self.client.put(invalid, json=spec)).status_code, 422)
+        writes = await asyncio.gather(*(self.client.put(url, json=spec, params={"sha256": self.digest})
+                                        for _ in range(2)))
+        self.assertEqual(sorted(w.status_code for w in writes), [200, 409])
+        saved = {**spec, "revision": 1}
+        result = await self.client.get(index, params={"sha256": self.digest})
+        self.assertEqual(result.headers["Cache-Control"], "no-store")
+        self.assertEqual(result.json(), {"addresses": ["0x1000"], "partial": False})
+        self.assertEqual((await self.client.get(url.replace('0x00001000', '0x1000'))).json(), saved)
+        for path in (self.section("export"), self.section("export?legacy=true"),
+                     f"/api/binaries/{self.bid}/annotations", f"/api/binaries/{self.bid}/functions/0x1000"):
+            response = await self.client.get(path)
+            self.assertEqual(response.status_code, 200)
+            self.assertNotIn("private_total", response.text)
+        for path in ("portable", "portable?target=1.5"):
+            response = await self.client.get(self.section(path))
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertIn("private_total", response.text)
+        undo = await self.client.put(url, json={"text": "", "revision": 1})
+        self.assertEqual(undo.json(), {"text": "", "revision": 2})
+        self.assertEqual((await self.client.get(index)).json(), empty)
+        self.assertEqual((await self.client.put(url, json=spec)).status_code, 409)
+        self.assertNotIn("rmxTypeHintsV1", (await self.client.get(self.section("portable"))).json()["layout"])
+
+    async def test_type_hint_requires_one_matching_function_but_clears_historical_text(self):
+        url = self.section(f"binaries/{self.bid}/type-hints/0x1000")
+        spec = {"text": "long total(void)", "revision": 0}
+        self.assertEqual((await self.client.put(url, json=spec)).status_code, 409)
+        # Older workspaces carry the catalog in metadata.
+        self.store.update_binary(self.bid, "ready", {"functions": self.index["nodes"]})
+        saved = {**spec, "revision": 1}
+        self.assertEqual((await self.client.put(url, json=spec)).json(), saved)
+        duplicate = {"address": "0x00001000", "name": "other"}
+        missing = {"address": "0x1001", "name": "next"}
+        for index in ({"functions": [*self.index["nodes"], duplicate]}, {"functions": [missing]},
+                      {"functions": self.index["nodes"], "analysis_engine": "old"}):
+            self.store.cache(self.digest, "functions", index)
+            self.assertEqual((await self.client.put(url, json=saved)).status_code, 409)
+            self.assertEqual((await self.client.get(url)).json(), saved)
+        cleared = await self.client.put(url, json={"text": "", "revision": 1})
+        self.assertEqual(cleared.json(), {"text": "", "revision": 2})
+
+    async def test_note_transfer_never_applies_type_hints_from_another_project(self):
+        self.store.cache(self.digest, "functions", {"functions": self.index["nodes"]})
+        source = self.section(f"binaries/{self.bid}/type-hints/0x1000")
+        text = "int source_only(void)"
+        self.assertEqual((await self.client.put(source, json={"text": text, "revision": 0})).status_code, 200)
+        data = (await self.client.get(self.section("portable"))).content
+        upload = {"file": ("project.json", data)}
+        other = self.store.project_from_file("Elsewhere", "sample.exe", fixture.FILE_BYTES)
+        root = f"/api/projects/{other['project_id']}"
+        endpoint = root + f"/binaries/{other['id']}/type-hints/0x1000"
+        preview = await self.client.post(root + "/notes/preview", files=upload)
+        self.assertEqual(preview.status_code, 200)
+        self.assertNotIn("source_only", preview.text)
+        changes = preview.json()["changes"]
+        self.assertEqual(len(changes), 1)
+        self.assertEqual((await self.client.post(root + "/notes/apply", json={"changes": changes})).status_code, 200)
+        self.assertEqual((await self.client.get(endpoint)).json(), {"text": "", "revision": 0})
+        with patch.object(self.api, "start_analysis") as enqueue:
+            imported = await self.client.post("/api/projects/import", files=upload)
+        self.assertEqual(imported.status_code, 200)
+        self.assertNotIn("source_only", imported.text)
+        copy = imported.json()
+        bid = copy["binaries"][0]["id"]
+        enqueue.assert_called_once_with(bid)
+        endpoint = f"/api/projects/{copy['id']}/binaries/{bid}/type-hints/0x1000"
+        self.assertEqual((await self.client.get(endpoint)).json(), {"text": text, "revision": 1})
 
     async def test_independent_revisions_portable_and_conflicts(self):
         for dest,key,payload in [("playground","progress",practice()),("workspace-view","view",layout())]:

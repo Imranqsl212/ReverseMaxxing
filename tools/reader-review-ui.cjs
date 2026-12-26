@@ -12,13 +12,14 @@ const {createInterface}=require('node:readline')
 const {freshPage}=require('./browser/profile.cjs')
 const {chromium}=require(require.resolve('playwright-core',{paths:[join(__dirname,'browser'),__dirname]}))
 
-const args=process.argv.slice(2)
+const standalone=require.main===module
+const args=standalone?process.argv.slice(2):[]
 const before=args.length===1&&args[0]==='--baseline'
 assert.ok(before||args.length===0||args.length===3,'Expected Reader executable, input JSON and output JSON')
 const supplied=args.length===3
 const program=resolve((supplied&&args[0])||process.env.RMX_READER_PROGRAM||join(process.env.RMX_READER_OUTPUT||'build/portable',
   process.platform==='win32'?'reader-host.exe':'reader-host'))
-const home=mkdtempSync(join(tmpdir(),'Reader рецензия '))
+const home=standalone?mkdtempSync(join(tmpdir(),'Reader рецензия ')):null
 function fixtures(){
   const sha=data=>createHash('sha256').update(data).digest('hex')
   const files=['А','Б'].map((name,i)=>{
@@ -97,20 +98,20 @@ async function roundTrip(page){
   await page.click('#evidence-saved')
   await page.click('#evidence-close')
 }
-async function run(){
-  const env={HOME:home,USERPROFILE:home,APPDATA:home,LOCALAPPDATA:home,XDG_CONFIG_HOME:home}
+async function run({sharedBrowser,profile=home,exercise}={}){
+  const env={HOME:profile,USERPROFILE:profile,APPDATA:profile,LOCALAPPDATA:profile,XDG_CONFIG_HOME:profile}
   for(const key of ['SystemRoot','WINDIR','TMP','TEMP','TMPDIR','LANG'])if(process.env[key])env[key]=process.env[key]
-  const child=spawn(program,['--headless'],{cwd:home,windowsHide:true,env,stdio:['ignore','pipe','inherit']})
+  const child=spawn(program,['--headless'],{cwd:profile,windowsHide:true,env,stdio:['ignore','pipe','inherit']})
   const rl=createInterface({input:child.stdout})
   const timer=setTimeout(()=>child.kill(),15000)
-  let browser
+  let browser,page
   try{
     const [url]=await Promise.race([once(rl,'line'),once(child,'exit')])
     clearTimeout(timer)
     rl.close()
     assert.ok(/^http:\/\/127\.0\.0\.1:\d+\/[a-f0-9]{48}\/$/.test(url),'No local Reader session')
-    browser=await chromium.launch({headless:true,executablePath:process.env.RMX_BROWSER})
-    const page=await freshPage(browser,{viewport:{width:1024,height:680},acceptDownloads:true,serviceWorkers:'block'})
+    browser=sharedBrowser||await chromium.launch({headless:true,executablePath:process.env.RMX_BROWSER})
+    page=await freshPage(browser,{viewport:{width:1024,height:680},acceptDownloads:true,serviceWorkers:'block'})
     page.setDefaultTimeout(6000)
     const errors=[]
     page.on('pageerror',e=>errors.push(e.name))
@@ -122,6 +123,12 @@ async function run(){
     })
     await page.goto(url)
     await page.waitForSelector('body[data-ready=true]')
+    if(exercise){
+      await exercise(page)
+      await closeSession(page,child)
+      assert.deepEqual(errors,[])
+      return
+    }
     if(supplied){
       await roundTrip(page)
       await closeSession(page,child)
@@ -162,9 +169,11 @@ async function run(){
     }
     const [first,...warm]=samples
     warm.sort((a,b)=>a-b)
-    const percentile=p=>warm[Math.ceil(warm.length*p)-1]
+    const middle=Math.floor(warm.length/2)
+    const median=warm.length%2?warm[middle]:(warm[middle-1]+warm[middle])/2
     console.log(JSON.stringify({outcome:before?'unsupported':'review',bytes:Buffer.byteLength(json),
-      firstMs:first,warmRuns:warm.length,medianMs:percentile(.5),p95Ms:percentile(.95)}))
+      firstMs:first,warmRuns:warm.length,samplesMs:samples,medianMs:warm.length>=3?median:null,
+      p95Ms:warm.length>=20?warm[Math.ceil(warm.length*.95)-1]:null}))
     if(before){
       assert.equal(await page.inputValue('#title'),'Временный проект')
       await closeSession(page,child)
@@ -178,16 +187,21 @@ async function run(){
     assert.equal(await page.locator('#evidence-dialog img').count(),0)
     assert.ok(await page.isDisabled('#evidence-download'))
     for(const id of ['a','b'])await wait('status-'+id,'No local file')
+    await wait('checks','0 / 2')
     await page.setInputFiles('#evidence-file-a',files[1].path)
     await wait('status-a','mismatch')
+    await wait('status-a','matches B')
     for(const [index,id] of ['a','b'].entries()){
       await page.setInputFiles('#evidence-file-'+id,files[index].path)
       await wait('status-'+id,'SHA-256 matched')
+      await wait('checks',(index+1)+' / 2')
     }
     await page.setInputFiles('#evidence-file-a',files[1].path)
     await wait('status-a','mismatch')
+    await wait('checks','1 / 2')
     await page.click('#evidence-unlink-b')
     await wait('status-b','No local file')
+    await wait('checks','0 / 2')
     await page.click('#evidence-reply')
     assert.equal(await page.evaluate(()=>document.activeElement.id),'evidence-decision')
     await page.selectOption('#evidence-decision','disputed')
@@ -210,6 +224,57 @@ async function run(){
     assert.equal(await page.inputValue('#title'),'Временный проект')
     assert.equal(await page.getAttribute('#save','data-unsaved'),'true')
     assert.equal(JSON.parse(await download(page,'#legacy')).project.annotations[2][0].comment,'Старый текст')
+    const citations=asFile({...review,refs:[
+      {...review.refs[0],excerpt:'Source · L2\n  return x + 35;'},
+      {...review.refs[1],excerpt:'ASM · 0xffffffffffffffff\nadd 36'}]})
+    await page.setInputFiles('#file',citations)
+    await page.waitForSelector('#evidence-dialog[open]')
+    for(const [side,locator,line] of [['a','Source · L2','  return x + 35;'],['b','ASM · 0xffffffffffffffff','add 36']]){
+      const excerpt=page.locator('#evidence-excerpt-'+side)
+      assert.equal(await excerpt.locator('pre').textContent(),line)
+      assert.equal(await excerpt.locator('pre').evaluate(el=>getComputedStyle(el).fontVariantLigatures),'none')
+      assert.ok(await excerpt.locator('pre').isVisible())
+      assert.ok((await excerpt.locator('summary').textContent()).includes(locator))
+    }
+    await capture(page,'reader-citations')
+    await page.fill('#evidence-text','Confirm the location')
+    for(const side of ['a','b']){
+      await page.click('#evidence-cite-'+side)
+      assert.ok(await page.isDisabled('#evidence-cite-'+side))
+    }
+    const cited=JSON.parse(await read('preview'))
+    assert.equal(cited.text,'Confirm the location\nA · RVA 0x10 · Source · L2\nB · RVA 0x10 · ASM · 0xffffffffffffffff')
+    assert.equal(cited.decision,'unresolved')
+    assert.doesNotMatch(JSON.stringify(cited),/return x|add 36/)
+    await page.fill('#evidence-text','x'.repeat(3998))
+    assert.ok(await page.isDisabled('#evidence-cite-a'))
+    await page.fill('#evidence-text','')
+    await page.keyboard.press('Escape')
+    const context=['L8   if (n == 0) {','L9     return 0;','L10   }','L11   else {',
+      'L12     return (n - 1) / 11 + 1;','L13   }']
+    const fragment='Source · L12 · L8–L13\n'+context.join('\n')
+    await page.setInputFiles('#file',asFile({...review,refs:[
+      {...review.refs[0],excerpt:'Source · L5\n  return n / 11 + (n % 11 != 0);'},
+      {...review.refs[1],excerpt:fragment}]}))
+    await page.waitForSelector('#evidence-dialog[open]')
+    const scope=page.locator('#evidence-excerpt-b')
+    assert.equal(await scope.locator('pre').textContent(),context.join('\n'))
+    assert.equal(await scope.locator('mark').textContent(),context[4])
+    assert.ok((await scope.locator('summary').textContent()).endsWith('Source · L12'))
+    assert.ok((await scope.innerText()).includes('L8–L13'))
+    await page.locator('.evidence-pair').evaluate(node=>node.scrollIntoView({block:'center'}))
+    await capture(page,'reader-context')
+    await page.click('#evidence-cite-b')
+    const answer=JSON.parse(await read('preview'))
+    assert.equal(answer.text,'B · RVA 0x10 · Source · L12')
+    assert.doesNotMatch(JSON.stringify(answer),/return|n == 0|L8–L13/)
+    await page.fill('#evidence-text','')
+    await page.keyboard.press('Escape')
+    await page.setInputFiles('#file',asFile({...review,
+      refs:[{...review.refs[0],rva:null,excerpt:'Source · L2\n  return 2;'},review.refs[1]]}))
+    await wait('dialog','omits part of its reference')
+    assert.ok(!await page.locator('#evidence-excerpt-a pre').isVisible())
+    await page.keyboard.press('Escape')
     await russian(page)
     await page.setInputFiles('#file',asFile({...review,unexpected:'field'}))
     await page.waitForSelector('#notice.error')
@@ -228,9 +293,12 @@ async function run(){
   }finally{
     clearTimeout(timer)
     rl.close()
-    await browser?.close()
+    if(sharedBrowser)await page?.close()
+    else await browser?.close()
     if(child.exitCode===null&&child.signalCode===null)child.kill()
   }
 }
-run().catch(error=>{console.error(error.message);process.exitCode=1})
-  .finally(()=>rmSync(home,{recursive:true,force:true}))
+if(standalone){
+  run().catch(error=>{console.error(error.message);process.exitCode=1})
+    .finally(()=>{if(process.env.RMX_READER_KEEP_PROFILE!=='1')rmSync(home,{recursive:true,force:true})})
+}else module.exports={withReader:run,russian,download}

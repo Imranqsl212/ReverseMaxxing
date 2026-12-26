@@ -1,14 +1,18 @@
 # SPDX-License-Identifier: MIT
 """Project-local review notebook. Never included in a legacy project export."""
-from hashlib import file_digest
+from hashlib import file_digest, sha256
+from functools import lru_cache
 import json
 import os
+import platform
 from pathlib import Path
 import re
+import stat
+import sys
 from typing import Annotated, Literal
 
 from fastapi import HTTPException
-from pydantic import Field, model_validator
+from pydantic import Field, StrictBool, model_serializer, model_validator
 
 from .models import Model
 
@@ -18,6 +22,44 @@ Decision = Literal["confirmed", "disputed", "unresolved"]
 Positive = Annotated[int, Field(strict=True, ge=1, le=2**53-1)]
 Coord = Annotated[int, Field(ge=0, le=2**31-1)]
 Short = Annotated[str, Field(max_length=500)]
+Line = Annotated[int, Field(strict=True, ge=0, le=100_000)]
+
+
+def _helper_state(path):
+    try:
+        row = path.lstat()
+    except FileNotFoundError:
+        return None
+    if not (stat.S_ISREG(row.st_mode) and 0 < row.st_size <= 4 << 20 and row.st_mode & 0o111):
+        return "invalid"
+    return row.st_dev, row.st_ino, row.st_size, row.st_ctime_ns, row.st_mtime_ns
+
+
+@lru_cache(maxsize=8)
+def _helper_identity(paths, states):
+    digest = sha256()
+    for path, state in zip(paths, states):
+        if state in (None, "invalid"):
+            digest.update(str(state).encode("ascii"))
+            continue
+        with os.fdopen(os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)), "rb") as stream:
+            digest.update(file_digest(stream, "sha256").digest())
+        if state != _helper_state(path):
+            raise OSError("Engine helper changed during identification.")
+    return digest.hexdigest()[:20]
+
+
+def _mac_gnu_profile(root):
+    """Keep the base 12.2 identity for projects created without either helper."""
+    if sys.platform != "darwin" or platform.machine() != "arm64":
+        return ""
+    folder = Path(root) / "GPL/DemanglerGnu/os/mac_arm_64"
+    paths = tuple(folder / ("demangler_gnu_v" + version) for version in ("2_41", "2_24"))
+    states = tuple(map(_helper_state, paths))
+    if not any(states):
+        return ""
+    pair = "incomplete" if any(s in (None, "invalid") for s in states) else "2.41,2.24"
+    return " + GNU " + pair + " @" + _helper_identity(paths, states)
 
 
 def engine_id():
@@ -27,7 +69,9 @@ def engine_id():
     try:
         props = (Path(root) / "Ghidra/application.properties").read_text(encoding="utf-8")
         match = re.search(r"(?m)^application.version=([\w.-]{1,64})$", props)
-        return "Ghidra " + match[1] if match else ""
+        if not match:
+            return ""
+        return "Ghidra " + match[1] + (_mac_gnu_profile(root) if match[1] == "12.2" else "")
     except (OSError, UnicodeError):
         return ""
 
@@ -92,6 +136,22 @@ class Feedback(Model):
     text: str = Field(min_length=1, max_length=4000)
 
 
+class Anchor(Model):
+    """Exact citation within one local engine view. No source text is stored."""
+    pane: Literal["Source", "ASM"]
+    line: int = Field(strict=True, ge=1, le=100_000)
+    instruction: str | None = Field(pattern=r"^0x[0-9a-fA-F]{1,16}$")
+    view: Digest
+
+    @model_validator(mode="after")
+    def location(self):
+        if (self.pane == "ASM") != (self.instruction is not None):
+            raise ValueError("A listing citation needs an instruction address")
+        if self.pane == "ASM" and self.line > 4096:
+            raise ValueError("Instruction outside the listing")
+        return self
+
+
 class Card(Model):
     review: Review
     files: tuple[str, str]
@@ -100,6 +160,18 @@ class Card(Model):
     scroll: tuple[Coord, Coord]
     feedback: list[Feedback] = Field(max_length=128)
     addresses: tuple[str, str] = ("", "")
+    lines: tuple[Line, Line] = (0, 0)
+    manual: tuple[StrictBool, StrictBool] = (False, False)
+    anchors: tuple[Anchor | None, Anchor | None] = (None, None)
+
+    @model_serializer(mode="wrap")
+    def compact(self, handler):
+        # Preserve the old representation until a new feature is used.
+        result = handler(self)
+        for key in ("lines", "manual", "anchors"):
+            if not any(getattr(self, key)):
+                result.pop(key, None)
+        return result
 
     @model_validator(mode="after")
     def scope(self):
@@ -107,6 +179,11 @@ class Card(Model):
             raise ValueError("Expected two distinct files")
         if any(x and not re.fullmatch(r"0x[0-9a-fA-F]{1,16}", x) for x in self.addresses):
             raise ValueError("Invalid location")
+        for i, ref in enumerate(self.review.refs):
+            if self.anchors[i] or self.manual[i] or self.lines[i]:
+                if (self.review.group != "functions" or ref.state != "indexed"
+                        or not ref.engine.strip() or not ref.rva):
+                    raise ValueError("Expected an indexed function for this location")
         if len({f.model_dump_json() for f in self.feedback}) != len(self.feedback):
             raise ValueError("Duplicate feedback")
         hashes = tuple(ref.sha256 for ref in self.review.refs)
@@ -143,6 +220,12 @@ def read(store, pid):
         revision=0, cards=[], tabs=[], pins=[], active=None)
 
 
+def _same_evidence(previous, current):
+    return previous.get("manual") == current.get("manual") and all(
+        previous["review"][key] == current["review"][key]
+        for key in ("item", "segment", "group", "refs"))
+
+
 def save(store, pid, book):
     saved = book.model_copy(update={"revision": book.revision + 1})
     payload = saved.model_dump_json()
@@ -160,20 +243,30 @@ def save(store, pid, book):
         old = {c["review"]["id"]: c for c in previous["cards"]}
         for card in book.cards:
             prior = old.pop(card.review.id, None)
+            current = card.model_dump(mode="json")
             for i, (bid, ref) in enumerate(zip(card.files, card.review.refs)):
-                # Let an existing note survive a missing record. A new link must
-                # belong to this project and have the same content identity.
-                if files.get(bid) != ref.sha256 and not (prior and prior["files"][i] == bid
-                        and prior["review"]["refs"][i]["sha256"] == ref.sha256):
-                    raise ValueError("File does not belong to this review")
+                if files.get(bid) == ref.sha256:
+                    continue
+                if prior and prior["files"][i] == bid and prior["review"]["refs"][i]["sha256"] == ref.sha256:
+                    continue
+                # Keep both explanations after a conflict even if the record
+                # disappeared. Only an unresolved copy of an already stored
+                # pair in this project can inherit the missing reference.
+                if (not prior and bid not in files and not card.feedback
+                        and card.review.decision == "unresolved" and any(
+                            source["files"] == current["files"] and _same_evidence(source, current)
+                            for source in previous["cards"])):
+                    continue
+                raise ValueError("File does not belong to this review")
             if prior:
                 original = prior["review"]
-                updated = card.review.model_dump(mode="json")
-                if any(original[k] != updated[k] for k in ("item","segment","group","refs")):
+                updated = current["review"]
+                if not _same_evidence(prior, current):
                     raise ValueError("Create a new review to change evidence")
-                if original != updated and original["revision"] >= card.review.revision:
+                changed = original != updated or prior.get("anchors") != current.get("anchors")
+                if changed and original["revision"] >= card.review.revision:
                     raise ValueError("Review revision must advance")
-                if any(x not in [v.model_dump(mode="json") for v in card.feedback] for x in prior["feedback"]):
+                if any(x not in current["feedback"] for x in prior["feedback"]):
                     raise ValueError("Existing feedback must be retained")
         if old:
             raise ValueError("Existing reviews must be retained")

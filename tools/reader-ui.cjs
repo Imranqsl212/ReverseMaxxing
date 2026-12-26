@@ -1761,7 +1761,7 @@ async function run(){
   }finally{
     if(browser)await browser.close()
     if(server)await server.stop()
-    rmSync(home,{recursive:true,force:true})
+    if(process.env.RMX_READER_KEEP_PROFILE!=='1')rmSync(home,{recursive:true,force:true})
   }
 }
 run().catch(error=>{console.error(String(error.stack||error).replace(/http:\/\/127\.0\.0\.1:\d+\/[0-9a-f]+/gi,'[private local URL]'));process.exitCode=1})

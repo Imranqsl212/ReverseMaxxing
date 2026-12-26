@@ -200,6 +200,14 @@ class Library15:
             row = db.execute("SELECT sha256 FROM binaries WHERE id=?", (binary_id,)).fetchone()
             return _digest(_required(row, "Binary")["sha256"])
 
+    def analysis_identity(self, binary_id):
+        """Read the content hash and engine in the same snapshot, without loading all symbols."""
+        with self.db() as db:
+            row = db.execute("""SELECT sha256,json_extract(metadata, '$.analysis_engine') AS engine
+                                FROM binaries WHERE id=?""", (binary_id,)).fetchone()
+            _required(row, "Binary")
+            return _digest(row["sha256"]), row["engine"]
+
     def update_binary(self, binary_id, status, metadata=None, error=None):
         value = None if metadata is None else _encode(metadata)
         with self.db() as db:

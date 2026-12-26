@@ -56,17 +56,25 @@ def examples(dest):
     shutil.copyfile(ROOT / "build/receipt.exe", dest / "receipt.exe")
 
 
-def web(dest):
+def web(dest, *, build=None):
     import subprocess
     import sys
     sys.path.insert(0, str(PORT))
     from form import draw
-    modules = ROOT / "build/node_modules"
+    if build is None:
+        build = ROOT / "build"
+    modules = build / "node_modules"
     ui = dest / "web"
     ui.mkdir(exist_ok=True)
-    for name in ("boot.js", "app.js", "app.css", "index.html", "studio.js", "studio.css",
-                 "flow.js", "extensions.js", "extensions.css", "release-diff.js", "desktop.js",
+    for name in ("boot.js", "app.js", "analysis-recovery.js", "app.css", "index.html", "studio.js", "studio.css",
+                 "flow.js", "type-hints.js", "extensions.js", "extensions.css", "release-diff.js", "desktop.js",
                  "review-panel.js", "review-model.js",
+                 "deep.js", "deep-model.js", "deep-inspector.js", "deep-questions.js", "deep-labels.js", "deep-classes.js", "deep.css",
+                 "deep-call-context.js", "deep-call-checks.js",
+                 "deep-action-words.js", "deep-action-search.js", "deep-action-picker.js",
+                 "deep-export-layout.js",
+                 "deep-operations.js", "deep-arguments.js", "deep-place.js", "deep-declarations.js", "deep-frame-route.js",
+                 "deep-references.js", "deep-calculations.js", "deep-switches.js", "deep-fragment.js",
                  "playground-lab.js", "playground-lab.css", "review.js", "reading.js",
                  "editor.js", "editor.css", "worksheet.js", "playground.js", "playground.css", "pipeline.js", "pipeline.css", "arithmetic.js",
                  "arithmetic.css", "debug.js", "debug.css", "findbytes.js", "runtime-worker.js", "runtime.js", "lessons.js"):
@@ -82,7 +90,7 @@ def web(dest):
     subprocess.run([modules / ".bin/esbuild", "--bundle", "--platform=browser", "--format=esm",
                     "--minify", "--legal-comments=inline",
                     '--define:process.env.NODE_ENV="production"', "--outfile=" + str(ui / "react.js")],
-                   cwd=ROOT / "build", input=(HERE / "web/react.js").read_bytes(), check=True)
+                   cwd=build, input=(HERE / "web/react.js").read_bytes(), check=True)
     for lib in ("react", "react-dom", "scheduler"):
         folder = dest / "licenses" / lib
         folder.mkdir(parents=True, exist_ok=True)
@@ -104,7 +112,16 @@ def stage():
         shutil.copytree(runtime / "lib", dest / "python/lib", ignore=shutil.ignore_patterns(
             "__pycache__", "*.pyc", ".DS_Store", "site-packages", "ensurepip",
             "idlelib", "tkinter", "_tkinter*", "turtledemo", "test"))
-        shutil.copytree(build / "packages", dest / "packages", ignore=shutil.ignore_patterns(*EXCLUDED))
+        newer = build / "engine122/packages"
+        if newer.is_dir():
+            # Never merge two PyGhidra releases. Other packages still come from
+            # the complete verified base snapshot, including the JPype wheel.
+            shutil.copytree(build / "packages", dest / "packages",
+                            ignore=shutil.ignore_patterns(*EXCLUDED, "pyghidra", "pyghidra-3.1.0.dist-info"))
+            for part in ("pyghidra", "pyghidra-3.2.0.dist-info"):
+                shutil.copytree(newer / part, dest / "packages" / part)
+        else:
+            shutil.copytree(build / "packages", dest / "packages", ignore=shutil.ignore_patterns(*EXCLUDED))
     service(dest)
     shutil.copyfile(PORT / "bridge.js", dest / "bridge.js")
     for name in ("LICENSE", "NOTICE.md", "PRIVACY.md"):

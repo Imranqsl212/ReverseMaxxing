@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {createFeedback,parseReview,parseFeedback,reviewByteLimit} from './web/build-review.js'
+import {createFeedback,parseReview,parseFeedback,reportedReference,reviewByteLimit} from './web/build-review.js'
 import {digest} from './web/project.js'
 
 const review=()=>({
@@ -41,6 +41,47 @@ test('incomplete reports stay incomplete, excerpts remain optional and engine na
       assert.deepEqual(read(doc),doc)
       assert.ok(!('excerpt' in read(doc).refs[0]))
     }
+  }
+})
+
+test('Reader labels author-provided locations without inferring a verified match',()=>{
+  const ref=review().refs[0]
+  for(const [location,line] of [['Source · L17','  return 6;'],['ASM · 0xffffffffffffffff','add 6']] ){
+    const item={...ref,excerpt:location+'\n'+line}
+    assert.deepEqual(reportedReference('functions',item),{state:'indexed',location,line})
+    assert.deepEqual(reportedReference('functions',{...item,state:'stale'}),{state:'stale',location,line})
+    assert.equal(reportedReference('sections',item).location,null)
+    assert.equal(reportedReference('functions',{...item,rva:null}).state,'partial')
+    assert.equal(reportedReference('functions',{...item,engine:' '}).state,'partial')
+    assert.deepEqual(reportedReference('functions',{...ref,excerpt:location+' · …'}),{state:'indexed',location,line:null})
+  }
+  assert.equal(reportedReference('sections',ref).state,'partial')
+  assert.equal(reportedReference('sections',{...ref,digest:'8'.repeat(64)}).state,'indexed')
+  for(const excerpt of ['Source · L0\nfoo','ASM · 0x10000000000000000\nfoo','Source · L1\nfoo\nbar','plain text']){
+    assert.equal(reportedReference('functions',{...ref,excerpt}).location,null)
+  }
+})
+
+test('Reader preserves the v1 excerpt and only labels complete consecutive Source ranges',()=>{
+  const doc=review(),ref=doc.refs[0]
+  const rows=['L8 if (n == 0) {','L9   return 0;','L10 }','L11 ','L12 return n - 1;']
+  const excerpt=['Source · L12 · L8–L12',...rows].join('\r\n')
+  ref.excerpt=excerpt
+  assert.deepEqual(read(doc),doc)
+  const reported=reportedReference('functions',ref)
+  assert.deepEqual(reported,{state:'indexed',location:'Source · L12',line:'return n - 1;',
+    context:{cited:12,first:8,last:12,rows}})
+  assert.equal(reportedReference('functions',{...ref,rva:null}).state,'partial')
+  assert.equal(reportedReference('functions',{...ref,state:'stale'}).state,'stale')
+  assert.equal(reportedReference('imports',ref).location,null)
+  for(const value of [excerpt.replace('L8 if','L9 if'),excerpt.replace('L11 ','L12 '),
+    excerpt.replace('L12 ·','L7 ·'),excerpt.replace('L12 ·','L13 ·'),
+    excerpt.replace('L8–L12','L9–L12'),excerpt.replace('return n - 1;',''),
+    excerpt.replace('Source','ASM'),excerpt+'\nL13 x',excerpt+'\n',excerpt.replace('if','x\ry'),
+    'Source · L1 · L1–L1\nL1 x','Source · L1 · L1–L6\nL1 x\nL2 y\nL3 z\nL4 a\nL5 b\nL6 c']){
+    const record=reportedReference('functions',{...ref,excerpt:value})
+    assert.equal(record.location,null)
+    assert.equal(record.context,undefined)
   }
 })
 

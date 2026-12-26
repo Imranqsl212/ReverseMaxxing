@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 import {parseReview,parseFeedback,reviewByteLimit} from './build-review.js'
-import {firstDifference,makeCard,sameLocation,bindSide,openCard,addFeedback,mergeBooks,packageReview,offlineReport} from './review-model.js'
-import {buildFlow} from './flow.js'
+import {firstDifference,makeCard,sameLocation,bindSide,readPair,openCard,addFeedback,mergeBooks,packageReview,
+  offlineReport,addressKey,withDetail,targetAt,anchorAt,checkAnchor,setAnchors,pairedLines,alignedScroll,sourceContext} from './review-model.js'
+import {buildFlow,declarationLine,showTypes,signaturePair,sourceLinks,typeOrigin} from './flow.js'
+import {inspectionUI} from './studio.js'
 
 const tr=(en,ru)=>document.documentElement.lang==='ru'?ru:en
 const names={
@@ -16,6 +18,7 @@ const label=k=>tr(...names[k])
 const decisions=['unresolved','confirmed','disputed']
 const getCard=(b,id=b.active)=>b.cards.find(c=>c.review.id===id)
 const pairKey=pair=>pair?.map(f=>f.id).join(':')
+const replace=(pair,i,value)=>i?[pair[0],value]:[value,pair[1]]
 const empty=()=>({cards:[],revision:0,active:null,tabs:[],pins:[]})
 const sessions=new Map()
 export const pendingReviews=()=>[...sessions.values()].filter(s=>s.dirty).length
@@ -24,7 +27,7 @@ export const pendingReviews=()=>[...sessions.values()].filter(s=>s.dirty).length
 // a draft. A failed write remains in memory and participates in the close guard.
 function session(project,api){
   const path='/projects/'+project+'/reviews', listeners=new Set()
-  let snapshot={book:empty(),status:'loading'},base,timer,saving=false
+  let snapshot={book:empty(),status:'loading'},base,timer,saving=false,merging=false
   const publish=(book,status)=>{
     snapshot={book,status}
     for(const cb of listeners)cb()
@@ -65,6 +68,8 @@ function session(project,api){
       }
     },
     async merge(){
+      if(merging||snapshot.status!=='conflict')return
+      merging=true
       try{
         const remote=await api(path)
         const merged=mergeBooks(remote,snapshot.book,base)
@@ -72,6 +77,7 @@ function session(project,api){
         publish(merged,'pending')
         await result.flush()
       }catch(e){publish(snapshot.book,e.message==='limit'?'capacity':'conflict')}
+      finally{merging=false}
     },
     read
   }
@@ -97,6 +103,7 @@ export function createReviews(React,{api,download,notify,openFile}){
     const book=snapshot?.book||empty(),card=getCard(book)
     const [history,move]=useState({back:[],forward:[]})
     const [jump,focus]=useState(0)
+    const [branches,offer]=useState(null)
     useEffect(()=>()=>{
       if(!project)return
       if(store.dirty)store.flush()
@@ -105,6 +112,7 @@ export function createReviews(React,{api,download,notify,openFile}){
     useEffect(()=>{if(card)setChoice(card.files)},[book.active])
     function open(next,second=false,dir){
       if(!next)return
+      offer(null)
       if(next.review.id!==book.active){
         const add=list=>book.active?[...list.slice(-49),book.active]:list
         move(dir==='back'?{back:history.back.slice(0,-1),forward:add(history.forward)}:
@@ -115,130 +123,294 @@ export function createReviews(React,{api,download,notify,openFile}){
       store.change(b=>openCard(b,next,second))
       focus(n=>n+1)
     }
-    function start(pair,group,row,second){
+    function start(pair,group,row,second,choices){
       if(!['saved','pending','failed'].includes(snapshot?.status))return notify(tr('Wait for your reviews or retry loading them.','Дождитесь загрузки разборов или повторите попытку.'))
       try{
-        const next=makeCard(pair,group,row)
-        const prior=book.cards.find(c=>sameLocation(next,c))
-        if(!prior&&book.cards.length>=128)return notify(tr('Project limit of 128 reviews reached.','В проекте уже 128 разборов.'))
-        open(prior||next,second)
-      }catch{notify(tr('A stable name and two file digests are required.','Нужны устойчивое имя и два хеша файлов.'))}
+        const next=makeCard(pair,group,row,choices)
+        const prior=book.cards.filter(c=>sameLocation(next,c))
+        if(prior.length>1){
+          const from=document.activeElement?.closest('details')?.querySelector('summary')||document.activeElement
+          return offer({pair,next,second,from})
+        }
+        if(!prior.length&&book.cards.length>=128)return notify(tr('Project limit of 128 reviews reached.','В проекте уже 128 разборов.'))
+        open(prior[0]||next,second)
+      }catch(e){notify(e.message==='candidate'?
+        tr('Select a unique address for each repeated function name.','Выберите уникальный адрес для каждого повторяющегося имени.'):
+        tr('A stable name and two file digests are required.','Нужны устойчивое имя и два хеша файлов.'))}
     }
     function change(fn){
       const id=card.review.id
       store.change(b=>({...b,cards:b.cards.map(c=>c.review.id===id?fn(c):c)}))
     }
-    return {project,book,store,card,change,open,start,jump,status:snapshot?.status,
+    return {project,book,store,card,change,open,start,jump,branches,cancel:()=>offer(null),status:snapshot?.status,
       back:history.back.length?()=>open(getCard(book,history.back.at(-1)),false,'back'):null,
       forward:history.forward.length?()=>open(getCard(book,history.forward.at(-1)),false,'forward'):null}
   }
 
-  function Source({side,pane,address,go,diff}){
+  function Types({detail,inspectors,index}){
+    const host=useRef(null)
+    useLayoutEffect(()=>{
+      const node=host.current
+      const open=showTypes(node,detail,inspectionUI)
+      inspectors.current[index]={detail,open}
+      return ()=>{
+        inspectors.current[index]=null
+        node.replaceChildren()
+      }
+    },[detail,inspectors,index])
+    return h('div',{className:'rms-studio rx-types',ref:host})
+  }
+
+  const Signatures=React.memo(function Signatures({a,b,inspectors}){
+    const pair=signaturePair(a,b)
+    if(pair.issue)return h('p',{className:'rx-warning',...tagged('type-issue')},
+      pair.issue==='arity'?
+        tr('Parameter counts differ. Compare the two lists separately.','Число параметров различается. Сверьте списки отдельно.')+
+          ' A · '+pair.counts[0]+' / B · '+pair.counts[1]:
+        tr('Incomplete signature. Positions could be ambiguous.','Неполная сигнатура. Сопоставление по позициям неоднозначно.'))
+    const width=tr('Size','Размер'),sign=tr('Sign','Знак')
+    const caption=pos=>pos?'#'+pos:tr('Return','Результат')
+    function cell(value,i,row){
+      const side='AB'[i]
+      const title=side+' · '+caption(row.pos)+' · '+value.type
+      const open=()=>{
+        const current=inspectors.current[i]
+        if(current?.detail===(i?b:a))current.open?.(value.ref)
+      }
+      const size=value.bytes===null?'—':value.bytes+tr(' B',' Б')
+      const kind=value.signed===null?null:value.signed?tr('signed','со знаком'):tr('unsigned','без знака')
+      return h('div',{className:'rx-signature-side',key:i,'data-type-side':side,'data-origin':value.source},
+        h('div',null,h('b',null,side),button(value.type,open,{className:'rx-type-open','aria-label':title}),
+          value.name&&h('code',null,value.name)),
+        h('div',null,h('span',{className:row.width?'rx-warning':'','data-bytes':value.bytes??''},size),
+          kind&&h('span',{className:row.sign?'rx-warning':'','data-signed':String(value.signed)},kind),
+          h('small',{'data-type-status':value.status},[typeOrigin(value.source,value.status,tr),value.debug].filter(Boolean).join(' · '))),
+        value.marks.length>0&&h('small',null,'DWARF · '+value.marks.join(' · ')))
+    }
+    const count=key=>pair.rows.filter(r=>r[key]).length
+    return h('section',{className:'rx-signatures',...tagged('signatures')},
+      h('header',null,h('h3',null,tr('Signature positions','Позиции в сигнатуре')),
+        h('small',null,tr('Differences','Различия')+' · '+width+' '+count('width')+' · '+sign+' '+count('sign'))),
+      h('p',null,tr(
+        'Rows align by position. An estimate may be wrong. A size alone cannot establish a type or sign. Open a type to inspect it in that build.',
+        'Строки сопоставлены по позиции. Предположения могут быть ошибочны. По одному размеру нельзя установить тип и знак. Нажмите на тип, чтобы открыть его в своей сборке.')),
+      h('div',{className:'rx-signature-list'},...pair.rows.map(row=>h('div',{key:row.pos,className:'rx-signature-row',
+        'data-position':row.pos,'data-width-change':String(row.width),'data-sign-change':String(row.sign)},
+        h('div',null,h('strong',null,caption(row.pos)),
+          (row.width||row.sign)&&h('small',{className:'rx-warning'},[row.width&&width,row.sign&&sign].filter(Boolean).join(' · '))),
+        ...row.sides.map((value,i)=>cell(value,i,row))))))
+  })
+
+  // The notebook changes on scroll and typing. Keep the two code panes
+  // independent of those updates and read the latest actions on interaction.
+  function highlight(text,mark,n){
+    if(!text||mark?.line!==n)return text||' '
+    const parts=[]
+    let offset=0
+    for(const {start,end} of mark.ranges){
+      parts.push(text.slice(offset,start),h('mark',{key:start},text.slice(start,end)))
+      offset=end
+    }
+    parts.push(text.slice(offset))
+    return parts
+  }
+  const Source=React.memo(function Source({side,pane,address,line,links,actions,diff,citation,mark,inspectors,indexOfSide}){
     const {detail:d}=side
     if(!d)return h('p',null,tr('The selected entry has no linked function view.','У записи нет связанного представления функции.'))
     const none=h('p',null,tr('Not available in this analysis.','В этом анализе данных нет.'))
-    const lines=d.line_map||[],instructions=d.instructions||[]
+    const {byLine,byAddress,index}=links
+    const go=(...args)=>actions.current.go(...args)
+    const instructions=d.instructions||[]
     if(pane==='Map'){
       const model=buildFlow(d)
       if(!model.nodes.length)return none
-      return h('div',{className:'rx-map'},model.partial&&h('p',null,label('partial')),
+      return h('div',{className:'rx-map'},
+        (model.partial||model.nodes.some(n=>!index.get(n.address)))&&h('p',null,label('partial')),
         ...model.nodes.map(n=>button(n.address+' → '+(n.out.map(l=>model.nodes[l.to]?.address).join(', ')||'∎'),
-          ()=>go('ASM',n.address),{key:n.id,'aria-pressed':n.address===address})))
+          ()=>go('ASM',n.address),{key:n.id,'aria-pressed':n.address===address,disabled:!index.get(n.address)})))
     }
-    if(pane==='Notes')return h('pre',null,d.annotation?.comment||tr('No saved note for this function.','У этой функции нет заметки.'))
-    if(pane==='Info')return d.type_info?.types?.length?h('pre',null,d.type_info.types.map(t=>[t.kind,t.name,t.size].join(' ')).join('\n')):none
+    if(pane==='Notes')return h('pre',null,[d.annotation?.bookmark?'★':'',d.annotation?.name,d.annotation?.comment]
+      .filter(Boolean).join('\n')||tr('No saved note for this function.','У этой функции нет заметки.'))
+    if(pane==='Info')return h(Types,{detail:d,inspectors,index:indexOfSide})
     const asm=pane==='ASM'
-    if(asm?!instructions.length:!d.pseudocode)return none
-    const rows=asm?instructions:d.pseudocode.split('\n')
-    const from=new Map(),to=new Map()
-    for(const mark of lines){
-      if(!from.has(mark.address))from.set(mark.address,mark.line)
-      if(!to.has(mark.line))to.set(mark.line,mark.address)
-    }
-    const target=from.get(address)
-    const limit=Math.max(600,(asm?rows.findIndex(x=>x.address===address):target||0)+1)
-    return h('div',null,...rows.slice(0,limit).map((row,i)=>{
-      const at=asm?row.address:to.get(i+1)
-      const link=asm?from.has(at):!!at
-      return h('div',{key:i,'data-difference':diff===i||undefined,'data-current':asm?address===at:i+1===target},
-        link?button(asm?at:i+1,()=>go(asm?'Source':'ASM',at),{title:asm?label('Source'):label('ASM')}):
-          h('span',null,asm?at:i+1),h('code',null,asm?row.text:row||' '))
-    }),rows.length>limit&&h('p',null,tr('Preview clipped. Open in Studio for the full view.','Показана часть. Полная версия доступна в Studio.')))
-  }
+    if(asm?!instructions.length:!d.pseudocode||d.missing)return none
+    const rows=asm?instructions:d.pseudocode.split(/\r?\n/)
+    const target=asm?index.get(address):line
+    const first=target>600?Math.max(0,target-300):0
+    const partial=(asm?d.listing_clipped:d.clipped)||rows.length>600
+    const visible=rows.slice(first,first+600).map((row,k)=>{
+      const n=first+k+1,at=asm?addressKey(row.address):null
+      const choices=asm?(index.get(at)===n?byAddress.get(at)||[]:[]):(byLine.get(n)||[]).filter(a=>index.get(a))
+      return {row,n,at,choices,marker:asm?row.address:n}
+    })
+    // One gutter per pane keeps indentation intact when just one source
+    // line maps to several addresses and needs a selector.
+    const columns=Math.max(3,...visible.map(({marker,choices})=>String(marker).length+
+      (choices.length>1?6+String(choices.length).length:0)))
+    let tabStop=true
+    return h('div',{className:'rx-code',style:{'--rx-columns':columns+'ch'}},
+      partial&&h('p',{className:'rx-warning'},label('partial')+' · '+(first+1)+'–'+Math.min(rows.length,first+600)),
+      links.missing>0&&h('p',{className:'rx-warning'},tr('Unresolved links','Недоступные связи')+' · '+links.missing),
+      ...visible.map(({row,n,at,choices,marker})=>{
+      const jump=value=>asm?go('Source',at,Number(value)):go('ASM',value,n)
+      const other=asm?label('Source'):label('ASM')
+      const caption=marker+' → '+other
+      const linked=choices.length>1?h('select',{className:'rx-link-choices',value:'',title:caption,
+        'aria-label':caption+' · '+tr('Choose a match','Выберите соответствие'),onChange:e=>{if(e.target.value)jump(e.target.value)}},
+        h('option',{value:'',disabled:true},marker+' × '+choices.length),
+        ...choices.map(value=>h('option',{key:value,value},asm?'L'+value:value))):
+        choices.length===1?button(marker,()=>jump(choices[0]),{title:caption+' '+choices[0],'aria-label':caption+' '+choices[0]}):
+          h('span',null,marker)
+      const text=asm?row.text:row
+      const canCite=side.stamps?.[pane]&&text?.trim()&&(asm?index.get(at)===n:!d.clipped||n<rows.length)
+      const cited=citation?.pane===pane&&citation.line===n
+      const title=(cited?tr('Remove citation','Убрать ссылку'):tr('Cite this line','Сослаться на строку'))+' · '+marker
+      const cite=canCite&&button(cited?'✓':'+',()=>actions.current.cite(cited?null:anchorAt(side,pane,n)),
+        {title,'aria-label':title,'aria-pressed':cited,className:'rx-cite','data-line':n,tabIndex:tabStop?0:-1,
+          onKeyDown:e=>{
+            if(e.altKey||e.ctrlKey||e.metaKey||!['ArrowUp','ArrowDown'].includes(e.key))return
+            e.preventDefault()
+            const step=e.key==='ArrowUp'?'previousElementSibling':'nextElementSibling'
+            let row=e.currentTarget.parentElement[step]
+            while(row&&!row.querySelector('.rx-cite'))row=row[step]
+            row?.querySelector('.rx-cite')?.focus()
+          }})
+      if(canCite)tabStop=false
+      return h('div',{key:n,'data-difference':diff===n-1||undefined,'data-current':n===target,'data-cited':cited||undefined},
+        linked,h('code',null,highlight(text,mark,n)),cite)
+    }),partial&&h('p',null,tr('Open in Studio for the available view.','Откройте доступное представление в Studio.')))
+  })
 
-  function Side({side,card,i,change,project,diff}){
-    const box=useRef(null),r=card.review,ref=r.refs[i],at=card.addresses[i]
+  function Side({side,card,i,change,diff,cite,switchPane,open,mark,inspectors}){
+    const box=useRef(null),actions=useRef(null),r=card.review,ref=r.refs[i],at=addressKey(card.addresses[i])
+    const citation=card.anchors?.[i]
+    const [reveal,show]=useState(0)
+    const links=useMemo(()=>{
+      const d=side?.detail
+      const index=new Map(),links=sourceLinks(d)
+      for(const [i,row] of (d?.instructions||[]).entries()){
+        const key=addressKey(row.address)
+        if(!key)continue
+        if(index.has(key))links.missing++
+        index.set(key,index.has(key)?null:i+1)
+      }
+      return {...links,index}
+    },[side?.detail])
+    const related=links.index.get(at)?links.byAddress.get(at)||[]:[]
+    const prior=card.lines?.[i]||0
+    const line=prior?(!at||related.includes(prior)?prior:0):related.length===1?related[0]:0
     const {pane,zoom}=card
     useLayoutEffect(()=>{
       const node=box.current
       if(!node||!side)return
       node.scrollTop=card.scroll[i]
-      if(at&&!card.scroll[i])node.querySelector('[data-current=true]')?.scrollIntoView({block:'nearest'})
-    },[pane,side,at])
-    const go=(next,value)=>change(c=>({...c,pane:next,addresses:i?[c.addresses[0],value]:[value,c.addresses[1]],scroll:[0,0]}))
+      if((at||line)&&!card.scroll[i])node.querySelector('[data-current=true]')?.scrollIntoView({block:'nearest'})
+    },[pane,side,at,line,reveal])
+    const go=(next,value,sourceLine=0)=>{
+      switchPane(next,i,value,sourceLine)
+      show(v=>v+1)
+    }
+    actions.current={go,cite:anchor=>cite(i,anchor)}
     const state=side?.state||'checking'
+    const target=pane==='Source'?line:links.index.get(at)
     return h('section',{className:'rx-side',...tagged('side-'+i,{'data-state':state})},
-      h('header',null,h('strong',null,'AB'[i]+' · '+ref.sha256.slice(0,12)),h('span',{className:state==='indexed'?'':'rx-warning'},label(state))),
-      h('small',null,[r.item,ref.engine||'—','RVA '+(ref.rva??'—'),ref.size!=null?ref.size+' B':''].filter(Boolean).join(' · ')),
+      h('header',null,h('strong',{title:ref.sha256+' · '+card.files[i]},'AB'[i]+' · '+ref.sha256.slice(0,12)+' · '+card.files[i].slice(0,8)),
+        h('span',{className:state==='indexed'?'':'rx-warning'},side?.reason==='view'?
+          tr('Cited view changed','Представление по ссылке изменилось'):label(state))),
+      h('small',null,[r.item,ref.engine||'—','RVA '+(ref.rva??'—'),ref.size!=null?ref.size+' B':'',
+        card.manual?.[i]&&tr('Selected by author','Выбор автора')].filter(Boolean).join(' · ')),
       ref.digest&&h('code',null,ref.digest),
-      side?.address&&button(tr('Open in Studio','Открыть в Studio')+' ↗',()=>openFile(card.files[i],side.address,
-        ({Map:'Graph',ASM:'ASM'})[pane]||'Source'),{className:'rx-open'}),
+      h('div',{className:'rx-actions'},
+        side?.address&&button(tr('Open in Studio','Открыть в Studio')+' ↗',()=>open(i,
+          ({Map:'Graph',ASM:'ASM',Info:'Info'})[pane]||'Source',
+          targetAt(pane,side.detail,target)||(citation?.pane===pane?side.target:null)),{className:'rx-open'}),
+        citation&&button(label(citation.pane)+' · '+(citation.instruction||'L'+citation.line),()=>
+          go(citation.pane,citation.instruction||'',citation.instruction?0:citation.line),
+          tagged('citation-'+i,{disabled:!side?.target,className:'rx-open'})),
+        citation&&button(tr('Remove citation','Убрать ссылку'),()=>cite(i,null),tagged('remove-'+i,{className:'rx-open'}))),
       r.group==='functions'&&h('div',{className:'rx-lines',style:{fontSize:zoom+'px'},ref:box,tabIndex:0,
         'aria-label':'AB'[i]+' · '+label(pane),onScroll:e=>{
           const y=Math.max(0,Math.round(e.currentTarget.scrollTop))
           if(side?.detail&&y!==card.scroll[i])change(c=>({...c,scroll:i?[c.scroll[0],y]:[y,c.scroll[1]]}))
-        }},side?h(Source,{side,pane,address:at,go,diff}):label('checking')))
+        }},side?h(Source,{side,pane,address:at,line,links,actions,diff,citation,mark,inspectors,indexOfSide:i}):label('checking')))
   }
 
   function Editor({ctx,pair,row,retry,files,catalog}){
     const {project,card,book,change,store,status,back,forward,jump}=ctx
     const r=card.review,id=r.id
     const [snapshot,setSnapshot]=useState(null),[preview,show]=useState(null)
-    const generation=useRef(0)
-    function cancelPreview(){generation.current++;show(null);setBusy(false)}
+    const generation=useRef(0),checking=useRef(null),position=useRef(new Map())
+    function cancelPreview(){generation.current++;checking.current?.abort();show(null);setBusy(false)}
     const [message,say]=useState(''),[undo,setUndo]=useState(null),[relink,propose]=useState(null)
     const [tick,recheck]=useState(0),[busy,setBusy]=useState(false)
     const anchor=useRef(null),input=useRef(null),alive=useRef(true)
+    const inspectors=useRef([null,null])
     const linked=pairKey(pair)===card.files.join(':')
     const identity=card.files.join(':')
-    const sides=snapshot?.pair===pair&&snapshot?.identity===identity&&snapshot?.tick===tick?snapshot.sides:null
+    const raw=snapshot?.pair===pair&&snapshot?.identity===identity&&snapshot?.tick===tick?snapshot.sides:null
+    const sides=useMemo(()=>raw?.map((side,i)=>checkAnchor(side,card.anchors?.[i])),[raw,card.anchors])
     const diff=useMemo(()=>firstDifference(card.pane,sides?.[0].detail,sides?.[1].detail),[card.pane,sides])
-    function revealDifference(){
-      for(const box of anchor.current.querySelectorAll('.rx-lines')){
-        const line=box.querySelector('[data-difference]')
-        box.scrollTop=line?box.scrollTop+line.getBoundingClientRect().top-box.getBoundingClientRect().top-box.clientHeight/3:box.scrollHeight
-      }
+    const compared=useMemo(()=>pairedLines(card.pane,sides,card.anchors,diff),[card.pane,sides,card.anchors,diff])
+    const pendingAlignment=useRef(null)
+    function align(cited){
+      const boxes=[...anchor.current.querySelectorAll('.rx-lines')]
+      const panes=boxes.map(box=>box.getBoundingClientRect())
+      const lines=boxes.map(box=>box.querySelector(cited?'[data-cited]':'[data-difference]')?.getBoundingClientRect())
+      const parallel=panes.length===2&&panes[0].right<=panes[1].left
+      const start=Math.min(...panes.map(r=>r.top))
+      const positions=alignedScroll(boxes.map((box,i)=>({
+        top:lines[i]?box.scrollTop+lines[i].top-panes[i].top:box.scrollHeight,
+        height:lines[i]?.height||0,total:box.scrollHeight,viewport:box.clientHeight,
+        inset:parallel?panes[i].top-start:0
+      })))
+      boxes.forEach((box,i)=>{box.scrollTop=positions[i]})
+    }
+    useLayoutEffect(()=>{
+      if(pendingAlignment.current===null)return
+      align(pendingAlignment.current)
+      pendingAlignment.current=null
+    },[card])
+    function reveal(cited=false){
+      const targets=cited?card.anchors:sides?.map(s=>targetAt(card.pane,s.detail,diff+1))
+      if(!targets?.every(Boolean))return align(cited)
+      pendingAlignment.current=cited
+      change(c=>({...c,addresses:targets.map(t=>t.instruction||''),lines:targets.map(t=>t.instruction?0:t.line)}))
     }
     const active=()=>alive.current&&store.get().book.active===id
-    useEffect(()=>{alive.current=true;return ()=>{alive.current=false}},[])
+    useEffect(()=>{alive.current=true;return ()=>{alive.current=false;checking.current?.abort()}},[])
     useEffect(()=>{
       if(jump){
         anchor.current?.focus({preventScroll:true})
         anchor.current?.scrollIntoView({block:'start'})
       }
     },[jump])
-    async function check(signal){
-      return Promise.all(card.files.map(async (bid,i)=>{
-        try{
-          const live=await api('/projects/'+project+'/evidence/'+bid,{signal})
-          const side=bindSide(project,card,i,linked?pair[i]:null,live,row)
-          if(side.address){
-            try{
-              const d=await api('/binaries/'+bid+'/functions/'+side.address,{signal})
-              if(!d.address||BigInt(d.address)!==BigInt(side.address))return {state:'stale'}
-              side.detail=d
-            }catch{return {state:'partial'}}
-          }
-          return side
-        }catch{return {state:'missing'}}
-      }))
+    async function inspect(i,signal){
+      const bid=card.files[i]
+      if(!linked)return {side:{state:'missing'}}
+      if(pair[i].unavailable)return {side:{state:pair[i].unavailable}}
+      try{
+        const live=await api('/projects/'+project+'/evidence/'+bid,{signal})
+        const side=bindSide(project,card,i,pair[i],live,row)
+        return {side,loaded:live.loaded===true}
+      }catch(e){return {side:{state:e.status===404?'missing':e.status===409?'stale':'partial'}}}
+    }
+    async function resolveSide(i,side,signal){
+      if(!side.address||signal.aborted)return side
+      try{
+        const d=await api('/binaries/'+card.files[i]+'/functions/'+side.address,{signal})
+        return await withDetail(card,i,side,d)
+      }catch(e){return {state:e.status===409||e.status===404?'stale':'partial'}}
+    }
+    async function check(signal,previous){
+      const locations=await Promise.all([inspect(0,signal),inspect(1,signal)])
+      return readPair(locations,(i,side)=>resolveSide(i,side,signal),signal,previous)
     }
     useEffect(()=>{
       cancelPreview();propose(null)
       if(!linked){setSnapshot({pair,identity,tick,sides:[{state:'missing'},{state:'missing'}]});return}
       const controller=new AbortController()
       check(controller.signal).then(value=>{
-        if(!controller.signal.aborted)setSnapshot({pair,identity,tick,sides:value})
+        if(!controller.signal.aborted)setSnapshot({pair,identity,tick,sides:value,project,refs:r.refs})
       })
       return ()=>controller.abort()
     },[pair,tick,identity])
@@ -247,29 +419,93 @@ export function createReviews(React,{api,download,notify,openFile}){
       document.addEventListener('visibilitychange',refresh)
       return ()=>document.removeEventListener('visibilitychange',refresh)
     },[])
-    const update=fields=>{
+    const update=(fields,restore)=>{
       cancelPreview()
-      if(undo&&Object.keys(fields).some(k=>k in undo))setUndo(null)
+      if(restore)setUndo(restore)
+      else if(undo&&(undo.anchors||Object.keys(fields).some(k=>k in undo)))setUndo(null)
       change(c=>({...c,review:{...c.review,...fields,revision:c.review.revision+1}}))
     }
     const alter=fields=>change(c=>({...c,...fields}))
+    function switchPane(pane,i,address,line){
+      if(pane===card.pane&&i==null)return
+      position.current.set(card.pane,card.scroll)
+      const scroll=position.current.get(pane)||[0,0]
+      if(i==null)return alter({pane,scroll})
+      change(c=>({...c,pane,scroll:replace(scroll,i,0),addresses:replace(c.addresses,i,address),
+        lines:replace(c.lines||[0,0],i,line)}))
+    }
+    function applyCitations(next,pane=card.pane){
+      const previous=card.anchors||[null,null]
+      cancelPreview()
+      const move=pane!==card.pane
+      if(move)position.current.set(card.pane,card.scroll)
+      setUndo({anchors:previous,decision:r.decision,addresses:card.addresses,lines:card.lines,
+        ...(move&&{view:{pane:card.pane,scroll:card.scroll}})})
+      const both=next.every(a=>a?.pane===pane)
+      if(both)pendingAlignment.current=true
+      change(c=>{
+        const selected=(a,i)=>a&&(both||a!==previous[i])
+        return {...setAnchors(c,next),...(move&&{pane,scroll:[0,0]}),
+          addresses:next.map((a,i)=>selected(a,i)?a.instruction||'':c.addresses[i]),
+          lines:next.map((a,i)=>selected(a,i)?a.instruction?0:a.line:c.lines?.[i]||0)}
+      })
+      say(tr('Citation changed. Review the decision again.','Ссылка изменена. Сверьте решение заново.'))
+    }
+    function cite(i,anchor){
+      if(anchor||card.anchors?.[i])applyCitations(replace(card.anchors||[null,null],i,anchor))
+    }
+    async function open(i,tab,target){
+      cancelPreview()
+      const controller=checking.current=new AbortController()
+      const {side:location}=await inspect(i,controller.signal)
+      const next=await resolveSide(i,location,controller.signal)
+      if(controller.signal.aborted||!active())return
+      setSnapshot({pair,identity,tick,sides:replace(raw,i,next)})
+      const side=checkAnchor(next,card.anchors?.[i])
+      if(!side?.address)return say(tr('Cannot open this location. Check the evidence.','Не удалось открыть позицию. Проверьте ссылки.'))
+      if(target){
+        const n=target.line??side.detail.instructions?.findIndex(row=>addressKey(row.address)===target.instruction)+1
+        const now=targetAt(tab,side.detail,n)
+        if(!now||now.text!==target.text||now.instruction!==target.instruction)
+          return say(tr('The selected line changed. Choose it again.','Выбранная строка изменилась. Выберите её заново.'))
+      }
+      openFile(card.files[i],side.address,tab,target)
+    }
     const prompt=(key,title,limit)=>h('label',null,title,h('textarea',{value:r[key],maxLength:limit,rows:key==='observation'?2:3,
       ...tagged(key),onChange:e=>update({[key]:e.target.value})}))
     const checkAll=sides?.every(s=>s.state==='indexed')&&linked
+    const declarations=useMemo(()=>{
+      if(!checkAll||card.pane!=='Info'||card.anchors||r.group!=='functions')return null
+      const refs=sides.map(s=>anchorAt(s,'Source',declarationLine(s.detail)?.line))
+      return refs.every(Boolean)?refs:null
+    },[checkAll,card.pane,card.anchors,r.group,sides])
     const pinned=book.pins.includes(id)
     const selectable=card.files.map((_,i)=>files.filter(f=>f.sha256===r.refs[i].sha256))
-    async function prepare(mode,excerpts){
+    async function prepare(mode,excerpts,context=[false,false]){
+      checking.current?.abort()
+      const controller=checking.current=new AbortController()
       const ticket=++generation.current
       setBusy(true)
       show(null)
       try{
-        const current=await check()
-        if(!active()||ticket!==generation.current||getCard(store.get().book).review.revision!==r.revision||
+        // 'sides' is scoped to the current ordered build objects, file IDs,
+        // refresh generation and valid citations. Also require the original
+        // project and the exact reference pair before overlapping reads.
+        const previous=snapshot?.project===project&&snapshot?.refs===r.refs?sides:null
+        const current=await check(controller.signal,previous)
+        if(!active()||controller.signal.aborted||ticket!==generation.current||getCard(store.get().book).review!==r||
           store.get().status!=='saved')return
-        setSnapshot({pair,identity,tick,sides:current})
-        const doc=parseReview(JSON.stringify(packageReview(card,current,excerpts)))
+        setSnapshot({pair,identity,tick,sides:current,project,refs:r.refs})
+        const doc=parseReview(JSON.stringify(packageReview(card,current,excerpts,context)))
         const content=mode==='html'?offlineReport(doc,document.documentElement.lang==='ru'):JSON.stringify(doc,null,2)
-        show({mode,content,excerpts})
+        const windows=doc.refs.map((ref,i)=>{
+          const scope=ref.excerpt&&sourceContext(current[i],card.anchors?.[i])
+          if(!scope)return null
+          const bytes=new TextEncoder().encode(scope.excerpt).length
+          return {range:'L'+scope.first+'–L'+scope.last,bytes,text:ref.excerpt===scope.excerpt?ref.excerpt:null}
+        })
+        show({mode,content,review:r,excerpts:Array.isArray(excerpts)?excerpts:[excerpts,excerpts],
+          windows,context:windows.map(window=>!!window?.text)})
       }catch{notify(tr('Cannot prepare this review. Check field lengths and characters.','Не удалось подготовить разбор. Проверьте длину полей и символы.'))}
       finally{if(ticket===generation.current)setBusy(false)}
     }
@@ -279,9 +515,13 @@ export function createReviews(React,{api,download,notify,openFile}){
       if(!file)return
       try{
         if(file.size>reviewByteLimit)throw Error()
-        const note=parseFeedback(await file.text())
+        const note=parseFeedback(new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()))
         if(!active())return
-        const result=addFeedback(getCard(store.get().book),note)
+        const snapshot=store.get(),current=getCard(snapshot.book)
+        if(snapshot.status!=='saved'||current.review!==r)return say(tr(
+          'This review changed. Save it and import the reply again.',
+          'Разбор изменился. Сохраните его и загрузите отзыв заново.'))
+        const result=addFeedback(current,note)
         if(result.status!=='duplicate'){change(()=>result.card);store.flush()}
         say(result.status==='duplicate'?tr('Already imported.','Уже импортировано.'):
           result.status==='conflict'?tr('Both versions retained. Check the response and your decision.','Обе версии сохранены. Сверьте отзыв со своим решением.'):
@@ -314,12 +554,31 @@ export function createReviews(React,{api,download,notify,openFile}){
     !linked&&h('p',{className:'rx-warning'},tr('Different builds selected. Restore this review or start another from a row.','Выбраны другие сборки. Верните исходную пару или начните разбор другой строки.'),' ',
       button(tr('Restore A/B','Вернуть A/B'),()=>ctx.open(card))),
     r.group==='functions'&&h('div',{className:'rx-actions'},...['Source','ASM','Map','Notes','Info'].map(p=>
-      button(label(p),()=>alter({pane:p,scroll:[0,0]}),{key:p,'aria-pressed':card.pane===p,...tagged(p)})),
+      button(label(p),()=>switchPane(p),{key:p,'aria-pressed':card.pane===p,...tagged(p)})),
       diff===-1?h('small',null,tr('Displayed text matches.','Текст в этом виде совпадает.')):
-        diff!==null&&button(tr('First text difference','Первое отличие в тексте')+' · '+(diff+1),revealDifference,tagged('difference')),
+        diff!==null&&button(tr('First text difference','Первое отличие в тексте')+' · '+(diff+1),()=>reveal(),tagged('difference')),
+      compared&&!card.anchors&&sides.every(s=>s.stamps?.[card.pane])&&button(
+        tr('Cite both differing lines','Сослаться на обе строки'),()=>{
+          const next=sides.map((s,i)=>anchorAt(s,card.pane,compared.lines[i]))
+          if(next.every(Boolean))applyCitations(next)
+        },tagged('cite-pair')),
+      compared?.cited&&button(tr('Show cited lines','Показать обе строки'),()=>reveal(true),tagged('show-pair')),
+      declarations&&button(tr('Cite both pseudocode declarations','Сослаться на оба объявления в псевдокоде'),
+        ()=>applyCitations(declarations,'Source'),tagged('cite-declarations')),
       ...[-1,1].map(d=>button(d<0?'−':'+',()=>alter({zoom:card.zoom+d}),{key:d,disabled:card.zoom+d<10||card.zoom+d>26,
         'aria-label':d<0?tr('Zoom out','Уменьшить'):tr('Zoom in','Увеличить')}))),
-    h('div',{className:'rx-side-grid'},...[0,1].map(i=>h(Side,{key:i,i,card,change,project,diff,side:sides?.[i]}))),
+    r.group==='functions'&&['Source','ASM'].includes(card.pane)&&h('small',null,
+      tr('Use + beside a line to cite it. An × count offers multiple links. Excerpts require your permission.',
+        'Нажмите + у строки, чтобы сослаться на неё. Значок × с числом открывает выбор перехода. Для передачи фрагментов нужно ваше согласие.')),
+    r.group==='functions'&&card.pane==='Info'&&checkAll&&h(Signatures,{a:sides[0].detail,b:sides[1].detail,inspectors}),
+    h('div',{className:'rx-side-grid'},...[0,1].map(i=>h(Side,{key:i,i,card,change,diff,cite,switchPane,open,inspectors,
+      side:sides?.[i],mark:compared?.marks?.[i]}))),
+    compared?.marks&&h('small',tagged('mark-scope'),compared.cited?
+      tr('Highlighted text compares the two cited lines.','Подсветка показывает различия между строками по ссылкам.'):
+      tr('Highlighted text compares the first differing lines.','Подсветка показывает различия в первой несовпадающей паре строк.')),
+    linked&&row?.fields?.includes('body')&&h('p',{className:'rx-warning',...tagged('body-change')},
+      tr('The indexed function bytes differ. Address relocation can also change these bytes.',
+        'Байты функции в индексе различаются. Это возможно и при перемещении адресов.')),
     h('p',{className:checkAll?'':'rx-warning'},!sides?label('checking'):checkAll?
       tr('File hashes and locations match the local index. Byte differences alone do not establish a behavior change.',
         'Хеши файлов и позиции совпали с локальным индексом. Различие байтов само по себе не доказывает изменение поведения.'):
@@ -330,12 +589,19 @@ export function createReviews(React,{api,download,notify,openFile}){
     h('div',{className:'rx-actions'},
       h('label',null,tr('My decision','Моё решение'),select(r.decision,decisions,decision=>update({decision}),'decision')),
       h('label',{className:'rx-check'},h('input',{type:'checkbox',checked:!!r.example,...tagged('example'),onChange:e=>{
-        if(!e.target.checked)setUndo({example:r.example})
-        update({example:e.target.checked?{origin:'user',input:'',a:'',b:''}:null})
+        update({example:e.target.checked?{origin:'user',input:'',a:'',b:''}:null},e.target.checked?null:{example:r.example})
       }}),tr('Example','Пример')),
       button(tr('Save','Сохранить'),store.flush,tagged('save',{className:'primary',disabled:status==='conflict'})),
       undo&&button(tr('Undo','Отменить изменение'),()=>{
-        if(undo.files){alter(undo);ctx.open({...card,...undo})}else update(undo)
+        if(undo.files){alter(undo);ctx.open({...card,...undo})}
+        else if(undo.anchors){
+          cancelPreview()
+          change(c=>{
+            const restored=setAnchors(c,undo.anchors)
+            return {...restored,...undo.view,addresses:undo.addresses,lines:undo.lines,review:{...restored.review,decision:undo.decision}}
+          })
+          say('')
+        }else update(undo)
         setUndo(null)
       },tagged('undo'))),
     r.example&&h('div',{className:'rx-actions'},
@@ -351,14 +617,28 @@ export function createReviews(React,{api,download,notify,openFile}){
         button(report.title+' · '+report.exporter.output.toUpperCase()+'…',()=>prepare(report.exporter.output,false),
           tagged('sdk',{key:report.id,disabled:busy||!sides||status!=='saved'}))),
       h('input',{hidden:true,type:'file',accept:'.json',ref:input,onChange:receive,...tagged('feedback-file')}),
-      button(tr('Import feedback','Загрузить отзыв'),()=>input.current.click())),
-    preview&&status==='saved'&&h('section',{className:'rx-preview'},
+      button(tr('Import feedback','Загрузить отзыв'),()=>input.current.click(),tagged('import-feedback',{
+        disabled:status!=='saved',title:status!=='saved'?tr('Save the review first.','Сначала сохраните разбор.'):undefined}))),
+    preview?.review===r&&status==='saved'&&h('section',{className:'rx-preview'},
       h('h3',null,tr('Exactly what will be shared','Содержимое файла')+' · '+new TextEncoder().encode(preview.content).length+' B'),
       h('p',null,tr('Check names and your text for private data. Files, project IDs, notes and chat history are excluded.',
         'Проверьте имена и свой текст на личные данные. Файлы, ID проекта, заметки и история чата не включены.')),
-      r.group==='functions'&&h('label',{className:'rx-check'},h('input',{type:'checkbox',checked:preview.excerpts,disabled:busy,...tagged('excerpt'),
-        onChange:e=>prepare(preview.mode,e.target.checked)}),
-        tr('Include up to 1,500 characters of pseudocode per side','Включить до 1 500 символов псевдокода с каждой стороны')),
+      r.group==='functions'&&h('div',{className:'rx-actions'},
+        h('label',{className:'rx-check'},h('input',{type:'checkbox',checked:preview.excerpts.every(Boolean),disabled:busy,...tagged('excerpt'),
+          onChange:e=>prepare(preview.mode,e.target.checked)}),
+          tr('Share both excerpts','Включить оба фрагмента')),
+        ...[0,1].map(i=>h('label',{key:i,className:'rx-check'},h('input',{type:'checkbox',checked:preview.excerpts[i],disabled:busy,
+          ...tagged('excerpt-'+i),onChange:e=>prepare(preview.mode,replace(preview.excerpts,i,e.target.checked),
+            replace(preview.context,i,false))}),
+          'AB'[i]+' · '+(card.anchors?.[i]?tr('Cited line','Строка по ссылке'):tr('Pseudocode','Псевдокод')))),
+        h('small',null,tr('Up to 1,500 characters per side. Changed or unavailable evidence is omitted.',
+          'До 1 500 символов с каждой стороны. Изменившиеся и недоступные фрагменты не включаются.'))),
+      preview.windows.some(Boolean)&&h('div',{className:'rx-context'},
+        ...preview.windows.map((window,i)=>window&&h('div',{key:i},
+          h('label',{className:'rx-check'},h('input',{type:'checkbox',checked:preview.context[i],disabled:busy,
+            ...tagged('context-'+i),onChange:e=>prepare(preview.mode,preview.excerpts,replace(preview.context,i,e.target.checked))}),
+            'AB'[i]+' · '+tr('Include surrounding lines','Передать соседние строки')+' · '+window.range+' · '+window.bytes+' B'),
+          window.text&&h('pre',tagged('context-text-'+i,{dir:'ltr'}),window.text)))),
       h('pre',tagged('payload'),preview.content),
       h('div',{className:'rx-actions'},button(tr('Save file','Сохранить файл'),()=>download('review-'+id+'.'+preview.mode,preview.content).catch(notify),
         tagged('download',{className:'primary',disabled:busy})),button(tr('Cancel','Отмена'),cancelPreview))),
@@ -368,9 +648,35 @@ export function createReviews(React,{api,download,notify,openFile}){
         (f.revision!==r.revision?tr(' · Earlier revision',' · К предыдущей редакции'):'')),
       h('pre',null,f.text),
       button(tr('Append to my reasoning','Добавить к объяснению'),()=>{
-        setUndo({interpretation:r.interpretation})
-        update({interpretation:[r.interpretation,'Reader · '+f.text].filter(Boolean).join('\n')})
+        update({interpretation:[r.interpretation,'Reader · '+f.text].filter(Boolean).join('\n')},{interpretation:r.interpretation})
       },{disabled:r.interpretation.length+f.text.length+10>6000}))))
+  }
+
+  function Branches({ctx}){
+    const {branches,book}=ctx,box=useRef(null)
+    const items=book.cards.filter(c=>sameLocation(branches.next,c))
+    useEffect(()=>{
+      box.current.querySelector('button')?.focus({preventScroll:true})
+      box.current.scrollIntoView({block:'nearest'})
+    },[branches])
+    function cancel(){
+      ctx.cancel()
+      if(branches.from?.isConnected)branches.from.focus()
+    }
+    return h('section',{ref:box,className:'rx-branches',...tagged('branches'),onKeyDown:e=>{
+      if(e.key==='Escape'){e.preventDefault();e.stopPropagation();cancel()}
+    }},
+    h('h3',null,tr('Choose a saved review','Выберите сохранённый разбор')+' · '+branches.next.review.item),
+    h('div',null,...items.map(c=>{
+      const r=c.review
+      const words=Array.from((r.interpretation||r.observation).trim())
+      const detail=words.slice(0,110).join('')+(words.length>110?'…':'')
+      const locations=(c.anchors||[]).map((a,i)=>a&&'AB'[i]+' · '+(a.pane==='Source'?'L'+a.line:a.instruction)).filter(Boolean)
+      return button(h(React.Fragment,null,h('strong',null,r.id.slice(0,8)+' / '+r.revision+' · '+label(r.decision)),
+        locations.length>0&&h('small',null,locations.join(' / ')),detail&&h('span',{dir:'auto'},detail)),
+      ()=>ctx.open(c,branches.second),tagged('branch',{key:r.id}))
+    })),
+    button(tr('Cancel','Отмена'),cancel))
   }
 
   function Desk({book:ctx,pair,comparison,retry,files,catalog}){
@@ -387,7 +693,7 @@ export function createReviews(React,{api,download,notify,openFile}){
           ...book.cards.map(c=>h('option',{key:c.review.id,value:c.review.id},name(c)))),
         ...[...new Set([...book.tabs,...book.pins])].map(key=>button((book.pins.includes(key)?'◆ ':'')+name(getCard(book,key)),
           ()=>ctx.open(getCard(book,key)),{key,'aria-pressed':key===book.active,...tagged('tab')})),
-        card&&button(tr('To list','К списку'),()=>store.change(b=>({...b,active:null})))),
+        card&&button(tr('To list','К списку'),()=>{ctx.cancel();store.change(b=>({...b,active:null}))})),
         h('small',{role:'status',...tagged('status',{'data-save':status})},status==='saved'?tr('Saved locally','Сохранено локально'):
           status==='pending'?tr('Saving…','Сохранение…'):status==='conflict'?tr('Concurrent changes','Параллельные изменения'):tr('Not saved','Не сохранено'))),
       status==='conflict'&&h('p',{role:'alert'},tr('Both texts will be kept in separate reviews.','Оба текста останутся в отдельных разборах.'),' ',
@@ -398,6 +704,7 @@ export function createReviews(React,{api,download,notify,openFile}){
         ()=>download('private-draft.json',JSON.stringify(book,null,2)).catch(notify)),
       status==='failed'&&h('p',{role:'alert'},tr('Check disk space and size limits. Your draft is still here.','Проверьте место на диске и размер данных. Черновик остался в окне.'),' ',
         button(tr('Retry','Повторить'),store.flush)),
+      ctx.branches&&ctx.branches.pair===pair&&h(Branches,{ctx}),
       card&&h(Editor,{key:book.active,ctx,pair,row,retry,files,catalog}))
   }
   return {Desk,useBook}

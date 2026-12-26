@@ -966,6 +966,150 @@ class Workspace(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(reopened.cached(self.digest, self.guide.MAP_KEY), self.index)
         self.assertEqual(reopened.annotations(self.bid)[0]["comment"], "Сумма покупки")
 
+    async def test_parallel_detail_misses_share_one_engine_read_but_not_notes(self):
+        other = self.store.import_binary(self.project, "copy.exe", FILE_BYTES)["id"]
+        reads = []
+
+        class Session:
+            async def request(self, action, address):
+                reads.append((action, address))
+                await asyncio.sleep(.02)
+                return {"address": address, "pseudocode": "return 7;"}
+
+        with patch.object(self.api.pool, "session", return_value=Session()):
+            address = "0x0044"
+            self.store.annotate(other, self.api.Annotation(address=address, comment="Only here"))
+            a, b = await asyncio.gather(self.api.function_detail(self.bid, "0x44"),
+                                        self.api.function_detail(other, address))
+        self.assertEqual(reads, [("detail", "0x44")])
+        self.assertIsNone(a["annotation"])
+        self.assertEqual(b["annotation"]["comment"], "Only here")
+        self.assertEqual(a["pseudocode"], b["pseudocode"])
+
+    async def test_detail_reads_one_note_and_rechecks_after_slow_work(self):
+        store, bid = self.store, self.bid
+        key = "0x0000000000000aBC"
+        note = self.api.Annotation(address=key, name="small", comment="one")
+        store.annotate(bid, note)
+        class Session:
+            async def request(self, action, address):
+                store.annotate(bid, note.model_copy(update={"comment": "updated\r\nλ"}))
+                return {"address": address, "pseudocode": "return 0;"}
+        with patch.object(self.api.pool, "session", return_value=Session()), \
+                patch.object(store, "annotations", side_effect=AssertionError("loaded every note")):
+            for address in ("0xabc", "0x0ABC"):
+                result = await self.api.function_detail(bid, address)
+                self.assertEqual(result["annotation"]["address"], key)
+                self.assertEqual(result["annotation"]["comment"], "updated\r\nλ")
+                self.assertNotIn("binary_id", result["annotation"])
+            with store.db() as db:
+                db.execute("INSERT INTO annotations VALUES(?,?,?,?,?)", (bid,"0xabc","other","second",1))
+            self.assertIsNone((await self.api.function_detail(bid, key))["annotation"])
+        self.assertEqual(len(store.annotations(bid)), 3)
+
+    async def test_cached_views_reject_missing_or_replaced_artifact_and_keep_notes(self):
+        base = f"/api/binaries/{self.bid}"
+        path = self.store.path(self.bid)
+        self.store.cache(self.digest, "functions", {"functions": [{"address": ADDRESS, "name": "total"}]})
+        self.store.cache(self.digest, "callgraph:" + self.api.ANALYSIS_ENGINE, {"nodes": [], "edges": []})
+        endpoints = ["/functions", "/callgraph", "/functions/" + ADDRESS, "/functions/" + ADDRESS + "?legacy=true"]
+        for suffix in endpoints:
+            self.assertEqual((await self.client.get(base + suffix)).status_code, 200, suffix)
+        initial = path.stat()
+        path.write_bytes(FILE_BYTES[:-1] + b"!")
+        os.utime(path, ns=(initial.st_atime_ns, initial.st_mtime_ns))
+        for operation in ("same size and mtime", "missing"):
+            if operation == "missing":
+                path.unlink()
+            for suffix in endpoints:
+                with self.subTest(operation=operation, path=suffix):
+                    response = await self.client.get(base + suffix)
+                    self.assertEqual(response.status_code, 409)
+                    self.assertEqual(response.headers.get("X-RMX-Problem"), "artifact_changed")
+                    self.assertNotIn(str(path), response.text)
+                    self.assertNotIn("return price", response.text)
+            before = self.store.annotations(self.bid)
+            request = {"note": {"address": ADDRESS, "name": "wrong"}, "expected": before[0]}
+            rejected = await self.client.put(base + "/annotations", json=request)
+            self.assertEqual(rejected.status_code, 409)
+            self.assertEqual(rejected.headers.get("X-RMX-Problem"), "artifact_changed")
+            self.assertEqual(self.store.annotations(self.bid), before)
+        path.write_bytes(FILE_BYTES)
+        detail = (await self.client.get(base + "/functions/" + ADDRESS)).json()
+        self.assertEqual(detail["pseudocode"], "return price + tax;")
+        self.assertEqual(detail["annotation"]["comment"], "Сумма покупки")
+
+    async def test_bytes_replaced_during_live_read_do_not_enter_cache(self):
+        path = self.store.path(self.bid)
+        class Session:
+            async def request(self, action, address):
+                path.write_bytes(FILE_BYTES[:-1] + b"!")
+                return {"address": address, "pseudocode": "initial file only"}
+
+        with patch.object(self.api.pool, "session", return_value=Session()):
+            response = await self.client.get(f"/api/binaries/{self.bid}/functions/0x35")
+            self.assertEqual(response.status_code, 409)
+        self.assertIsNone(self.store.cached(self.digest, f"function:{self.api.FUNCTION_SCHEMA_VERSION}:0x35"))
+        self.assertEqual(self.store.annotations(self.bid)[0]["comment"], "Сумма покупки")
+
+    async def test_callgraph_rechecks_the_saved_copy_after_a_long_read(self):
+        path = self.store.path(self.bid)
+
+        async def browse(*_):
+            path.write_bytes(FILE_BYTES[:-1] + b"!")
+            return {"nodes": [], "edges": []}
+
+        with patch.object(self.api.engine, "browse", side_effect=browse):
+            response = await self.client.get(f"/api/binaries/{self.bid}/callgraph")
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.headers.get("X-RMX-Problem"), "artifact_changed")
+        self.assertIsNone(self.store.cached(self.digest, "callgraph:" + self.api.ANALYSIS_ENGINE))
+
+    async def test_stale_live_detail_never_fills_a_different_file(self):
+        store, bid = self.store, self.bid
+        other = store.import_binary(self.project, "other.exe", b"other example")
+        class Session:
+            async def request(self, action, address):
+                with store.db() as db:
+                    db.execute("UPDATE binaries SET sha256=? WHERE id=?", (other["sha256"],bid))
+                return {"address": address, "pseudocode": "first build only"}
+        with patch.object(self.api.pool, "session", return_value=Session()):
+            response = await self.client.get(f"/api/binaries/{bid}/functions/0x35")
+            self.assertEqual(response.status_code, 409)
+        for digest in (other["sha256"], self.digest):
+            self.assertIsNone(store.cached(digest, f"function:{self.api.FUNCTION_SCHEMA_VERSION}:0x35"))
+
+    async def test_wrong_address_and_obsolete_type_cache_cannot_supply_detail(self):
+        current = self.api.FUNCTION_SCHEMA_VERSION
+        old = f"rmx-studio-v10:{self.api.health()['engine']}"
+        self.store.cache(self.digest, f"function:{old}:0x53", {"address":"0x53","pseudocode":"old"})
+        self.store.cache(self.digest, f"function:{current}:0x54", {"address":"0x55","pseudocode":"other"})
+
+        class Session:
+            async def request(self, action, address):
+                return {"address": address, "pseudocode": "current"}
+
+        with patch.object(self.api.pool, "session", return_value=Session()):
+            texts = [(await self.api.function_detail(self.bid, key))["pseudocode"]
+                     for key in ("0x53", "0x54")]
+        self.assertEqual(texts, ["current", "current"])
+        self.assertEqual(self.store.cached(self.digest, f"function:{old}:0x53")["pseudocode"], "old")
+
+    async def test_current_index_is_marked_partial_and_old_engine_does_not_mix_views(self):
+        path = f"/api/binaries/{self.bid}"
+        active = self.api.health()["engine"]
+        self.store.update_binary(self.bid, "ready", {"analysis_engine":active})
+        for flag in (True, False):
+            self.store.cache(self.digest, "functions", {"functions": [], "clipped":flag, "analysis_engine":active})
+            current = (await self.client.get(path)).json()
+            self.assertIs(current.get("clipped"), flag)
+            self.assertNotIn("clipped", self.store.binary(self.bid))
+        self.store.update_binary(self.bid, "ready", {"analysis_engine":"Ghidra previous"})
+        self.assertIs((await self.client.get(path)).json().get("analysis_outdated"), True)
+        for suffix in ("/functions", "/callgraph", "/functions/"+ADDRESS):
+            self.assertEqual((await self.client.get(path+suffix)).status_code, 409, suffix)
+        self.assertEqual(self.store.annotations(self.bid)[0]["comment"], "Сумма покупки")
+
     async def test_previous_cache_is_read_without_overwrite(self):
         folder = self.store.root / "cache" / self.digest
         legacy = folder / "8365d2f50399c62ca5358cbd3e19643f11077cf42596de3e7f4dbdb0b5b847ec.json"
@@ -975,6 +1119,42 @@ class Workspace(unittest.IsolatedAsyncioTestCase):
         self.store.cache(self.digest, "functions", {"functions": [{"address": ADDRESS}]})
         self.assertEqual(legacy.read_bytes(), previous)
         self.assertEqual(self.store.cached(self.digest, "functions")["functions"][0]["address"], ADDRESS)
+
+    async def test_missing_index_cannot_report_an_empty_complete_build(self):
+        path = f"/api/binaries/{self.bid}"
+        alternate = [{"address": "0x88", "name": "file_symbol"}]
+        for invalid in ([], {"functions": None}, {"functions": [None]}, {"clipped": False}):
+            self.store.cache(self.digest, "functions", invalid)
+            self.store.update_binary(self.bid, "ready", {"analysis_engine": self.api.health()["engine"],
+                                                        "functions": alternate})
+            state = (await self.client.get(path)).json()
+            self.assertIs(state.get("clipped"), True)
+            self.assertIs(state.get("analysis_missing"), True)
+            self.assertEqual((await self.client.get(path + "/functions")).json(), [])
+        self.store.update_binary(self.bid, "ready", {"functions": alternate})
+        self.assertEqual((await self.client.get(path + "/functions")).json(), alternate)
+        self.assertIs((await self.client.get(path)).json()["clipped"], True)
+        self.assertNotIn("analysis_missing", (await self.client.get(path)).json())
+        self.store.cache(self.digest, "functions", {"functions": [], "clipped": False})
+        self.assertNotIn("analysis_missing", (await self.client.get(path)).json())
+        self.assertEqual(self.store.annotations(self.bid)[0]["comment"], "Сумма покупки")
+
+    async def test_missing_metadata_still_marks_foreign_or_partial_index(self):
+        path = f"/api/binaries/{self.bid}"
+        self.store.update_binary(self.bid, "ready", {})
+        self.store.cache(self.digest, "functions", {"functions": [], "analysis_engine": "older engine"})
+        state = (await self.client.get(path)).json()
+        self.assertIs(state.get("analysis_outdated"), True)
+        self.assertNotIn("analysis_missing", state)
+        self.assertEqual((await self.client.get(path + "/functions")).status_code, 409)
+        self.store.cache(self.digest, "functions", {"functions": [], "analysis_engine": self.api.health()["engine"]})
+        state = (await self.client.get(path)).json()
+        self.assertIs(state.get("clipped"), True)
+        self.assertNotIn("analysis_outdated", state)
+        self.assertNotIn("analysis_missing", state)
+        self.store.cache(self.digest, "functions", ["damaged"])
+        state = (await self.client.get(path)).json()
+        self.assertIs(state.get("analysis_missing"), True)
 
 
 if __name__ == "__main__":

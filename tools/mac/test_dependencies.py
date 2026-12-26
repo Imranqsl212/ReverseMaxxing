@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import struct
 import subprocess
+import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -62,6 +63,60 @@ def font_names(font):
 
 
 class Dependencies(unittest.TestCase):
+    def test_optional_demanglers_are_an_exact_pair_separate_from_the_unmodified_kit(self):
+        import engine122, gnu
+        item = dict(sha256="d"*64, kind="file", size=16)
+        base = {"packages/pyghidra-3.2.0.dist-info/METADATA": item,
+                "jre/release": item, "engines/ghidra/Ghidra/application.properties": item}
+        with patch.object(engine122, "TREE", engine122.tree(base)):
+            for extra in ({}, gnu.RAW, gnu.SIGNED):
+                self.assertTrue(engine122.check({**base, **extra}))
+            for extra in ({gnu.HELPERS[0]: gnu.SIGNED[gnu.HELPERS[0]]},
+                          {**gnu.SIGNED, gnu.HELPERS[0]: item},
+                          {**gnu.SIGNED, gnu.PREFIX+"other": item},
+                          {**gnu.SIGNED, "jre/release": dict(item, size=2)}):
+                with self.assertRaises(ValueError):
+                    engine122.check({**base, **extra})
+
+    def test_updated_runtime_is_a_complete_second_lock(self):
+        import engine122
+        req = build.ROOT / "port/requirements.txt"
+        self.assertEqual(build.pins(req)["pyghidra"], "3.1.0")
+        self.assertEqual(build.pins(req, modern=True)["pyghidra"], "3.2.0")
+        self.assertNotIn("engine122.tree", build.locks())
+        self.assertEqual(build.locks(modern=True)["engine122.tree"], engine122.TREE)
+        self.assertFalse(engine122.check({}))
+        item = dict(sha256="f"*64, kind="file", size=1)
+        small = {"packages/pyghidra-3.2.0.dist-info/METADATA": item, "jre/release": item,
+                 "engines/ghidra/Ghidra/application.properties": item}
+        with self.assertRaises(ValueError):
+            engine122.check(small)
+        with patch.object(engine122, "TREE", engine122.tree(small)):
+            self.assertTrue(engine122.check(small))
+            with self.assertRaises(ValueError):
+                engine122.check({**small, "packages/pyghidra-3.1.0.dist-info/METADATA": item})
+            with self.assertRaises(ValueError):
+                engine122.check({**small, "jre/release": dict(item, size=2)})
+            with self.assertRaises(ValueError):
+                engine122.check({key: row for key, row in small.items() if key != "jre/release"})
+
+    def test_modern_inputs_have_no_foreign_helpers_or_external_paths(self):
+        import engine122
+        for name in ("../a", "/root", "//root", "foo/../bar", "./foo", "a\\b", "a//b"):
+            with self.assertRaises(ValueError):
+                engine122.relative(name)
+        for name in ("Ghidra/Features/Decompiler/os/mac_arm_64/decompile", "Ghidra/x/wrong.dll",
+                     "Ghidra/Features/GhidraServer/data/yajsw-stable-13.18/jar", "other/asset"):
+            self.assertIsNone(engine122.projection(name))
+        self.assertEqual(engine122.projection(engine122.CPP + "program.cc"), "cpp/program.cc")
+        self.assertEqual(engine122.projection("LICENSE"), "engines/ghidra/LICENSE")
+        target = self.base / "kit"
+        file = self.base / "unexpected"
+        file.write_bytes(b"example")
+        with self.assertRaises(ValueError):
+            engine122.prepare(file, file, target)
+        self.assertFalse(target.exists())
+
     def setUp(self):
         self.base = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.resources = self.base/"Example.app/Contents/Resources"
@@ -80,6 +135,28 @@ class Dependencies(unittest.TestCase):
         directory = f"packages/{name}-{version}.dist-info"
         self.write(directory+"/METADATA",f"Name: {name}\nVersion: {version}\nLicense: {license}\n")
         return directory
+
+    def test_decoder_is_optional_but_an_incomplete_install_is_rejected(self):
+        self.assertFalse(build.decoder.check({"web/index.html": {}}))
+        with self.assertRaisesRegex(ValueError, "wheel"):
+            build.decoder.check({build.decoder.LIBRARY: dict(kind="file", size=1, sha256="0"*64)})
+        with self.assertRaisesRegex(ValueError, "item type"):
+            build.decoder.check({build.decoder.LIBRARY: dict(kind="link")})
+        wheel = self.base / build.decoder.WHEEL
+        wheel.write_bytes(b"not the pinned file")
+        with self.assertRaisesRegex(ValueError, "SHA-256"):
+            build.decoder.install(wheel, self.base / "Example.app")
+        self.assertFalse((self.resources / "decoder").exists())
+
+    def test_decoder_never_overwrites_an_existing_component(self):
+        wheel = self.base / build.decoder.WHEEL
+        with zipfile.ZipFile(wheel, "w") as z:
+            z.writestr("capstone/__init__.py", b"")
+        existing = self.write("decoder/local", "keep this")
+        with patch.object(build.decoder, "SHA256", sha256(wheel)):
+            with self.assertRaisesRegex(ValueError, "fresh"):
+                build.decoder.install(wheel, self.base / "Example.app")
+        self.assertEqual(existing.read_text(), "keep this")
 
     def test_python_pins_are_exact_and_wheel_is_part_of_inventory(self):
         path = self.base/"requirements.txt"
@@ -162,16 +239,65 @@ class Dependencies(unittest.TestCase):
             build.verify_snapshot(snapshot,catalog)
 
     def test_extra_staged_editor_files_are_rejected(self):
-        def restage(_, dest):
-            self._write(dest/"web/languages/demo.fs")
-            self._write(dest/"licenses/editor/LICENSE")
-        restage(None,self.resources)
+        self.write("web/languages/demo.fs")
+        self.write("licenses/editor/LICENSE")
+        expected = build.components.scan(self.resources)
         self.write("web/app.js")
-        with patch.object(build.editor_inputs,"stage",side_effect=restage):
+        with patch.object(build.editor_inputs,"inventory",return_value=expected):
             build.check_editor(None,build.components.scan(self.resources))
             self.write("web/languages/other.wasm")
             with self.assertRaisesRegex(ValueError,"Editor outputs"):
                 build.check_editor(None,build.components.scan(self.resources))
+
+    def test_editor_catalog_does_not_materialize_a_second_payload_tree(self):
+        editor = build.editor_inputs
+        raw = self.base / "inputs"
+        raw.mkdir()
+        def pack(name, members):
+            with tarfile.open(raw / name, "w:gz") as bundle:
+                for filename, payload in members.items():
+                    member = tarfile.TarInfo(filename)
+                    member.size = len(payload)
+                    bundle.addfile(member, io.BytesIO(payload))
+
+        for name, version, archive, path, notice in [
+            ("@runno/wasi", "0.10.3", "wasi.tgz", "dist/main.js", "LICENSE"),
+            ("@antonz/lua-wasi", "5.4.6", "lua.tgz", "dist/lua.wasm", "README.md")
+        ]:
+            meta = dict(name=name, version=version, license="MIT")
+            pack(archive, {"package/package.json": json.dumps(meta).encode(),
+                           "package/" + path: b"payload", "package/" + notice: b"notice"})
+        for name in ("python-3.11.3.tar.gz", "clang-fs.tar.gz"):
+            pack(name, {"dir/a": b"\xff", "empty": b"", "tail": b"\x01\x02"})
+        for name in ("lua-license", "demo.wasm", "some-LICENSE"):
+            (raw / name).write_bytes(name.encode())
+        assets = {p.name: dict(sha256=sha256(p)) for p in raw.iterdir()}
+        with patch.object(editor, "ASSETS", assets), patch.object(editor, "DERIVED", {}):
+            editor.stage(raw, self.resources)
+            data = (self.resources / "web/languages/python.fs").read_bytes()
+            header = b'[["/dir/a",1],["/empty",0],["/tail",2]]'
+            self.assertEqual(data, struct.pack("<I", len(header)) + header + b"\xff\x01\x02")
+            files = build.components.scan(self.resources)
+            with patch.object(tempfile, "TemporaryDirectory", side_effect=AssertionError("restaged assets")):
+                build.check_editor(raw, files)
+                for key in files:
+                    with self.subTest(key=key):
+                        with self.assertRaisesRegex(ValueError, "Editor outputs"):
+                            build.check_editor(raw, {**files, key: dict(files[key], sha256="0"*64)})
+                with self.assertRaisesRegex(ValueError, "Editor outputs"):
+                    build.check_editor(raw, {**files, "web/languages/extra.fs": {}})
+                key = "web/languages/demo.wasm"
+                for wrong in (dict(kind="executable"), dict(kind="link"), dict(size=0)):
+                    with self.subTest(wrong=wrong), self.assertRaisesRegex(ValueError, "Editor outputs"):
+                        build.check_editor(raw, {**files, key: {**files[key], **wrong}})
+                with self.assertRaisesRegex(ValueError, "Editor outputs"):
+                    build.check_editor(raw, {k:v for k,v in files.items() if k != key})
+                with patch.object(editor, "DERIVED", {"web/languages/python.fs": ("python-3.11.3.tar.gz", "0"*64)}):
+                    with self.assertRaisesRegex(ValueError, "changed editor output"):
+                        build.check_editor(raw, files)
+                (raw / "demo.wasm").write_bytes(b"changed")
+                with self.assertRaisesRegex(ValueError, "changed editor input"):
+                    build.check_editor(raw, files)
 
     @unittest.skipUnless(shutil.which("node"), "Node.js required to run the actual map generator")
     def test_map_bytes_match_the_project_generator_and_reject_changed_templates(self):

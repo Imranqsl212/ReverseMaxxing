@@ -105,27 +105,37 @@ def check(store, bid, spec, function_schema):
         if key not in cards:
             cards[key] = store.cached(digest, f"function:{function_schema}:{key}") or {}
         card = cards[key]
-        if card and card.get("address") != key:
+        # A selected-function quote belongs to this version of the card. An
+        # independent program excerpt can have the same text after it expires.
+        if spec.origin and spec.origin.owner and not card:
+            return False
+        if not isinstance(card, dict) or (card and card.get("address") != key):
             return False
         if item.kind == "function":
             return bool(card and item.name and _label(card.get("name")) == item.name)
         if item.kind == "asm":
-            listing = _listing(card.get("instructions", []))
+            if not isinstance(card.get("instructions"), list):
+                return False
+            listing = _listing(card["instructions"])
             if not (_short_row(item.text) and listing.get(item.instruction) == item.text):
                 return False
             if not item.source_line:
                 return True
-            lines = card.get("pseudocode","").replace("\r\n","\n").split("\n")
+            if not isinstance(card.get("pseudocode"), str) or not isinstance(card.get("line_map"), list):
+                return False
+            lines = card["pseudocode"].replace("\r\n","\n").split("\n")
             return item.instruction in _mapped_tokens(card,lines,listing).get(item.source_line,{}).values()
         if not card:
             if key not in excerpts:
                 excerpts[key] = store.cached(digest, SRC_KEY + key) or {}
             source = excerpts[key]
-            if source.get("address") != key:
+            if not isinstance(source, dict) or source.get("address") != key:
                 return False
             code = source.get("code","")
         else:
             code = card.get("pseudocode","")
+        if not isinstance(code, str):
+            return False
         if item.kind == "excerpt":
             if item.offset is None or not item.length or not item.excerpt_sha256:
                 return False

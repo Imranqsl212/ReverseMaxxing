@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Read-only search and file positions adapted from ReverseMaxxing 1.5.
 
-Only search_listing runs in the Ghidra process. File offsets and virtual
+Listing searches and source mapping run in the Ghidra process. File offsets and virtual
 addresses stay separate, including for older projects whose offsets are hex.
 """
 from collections import Counter
@@ -315,7 +315,120 @@ def file_position(metadata, address, total):
 
 
 
-def code_tokens(function, markup, pseudocode):
+MAX_TOKEN_DETAILS = 4096
+
+
+def _slice_symbol(token, node, text, big_endian):
+    """Recover the whole input of a SUBPIECE rendered as a field access.
+
+    The token can point at the *result* byte, whose symbol is a different
+    local or absent. Use only this operation, with a full named input and
+    an explicit in-bounds constant slice. SUBPIECE counts discarded bytes
+    from the least significant end, regardless of the storage byte order.
+    """
+    if node is None or big_endian is None:
+        return None
+    op = token.getPcodeOp()
+    if (op is None or str(op.getMnemonic()) != "SUBPIECE" or op.getNumInputs() != 2
+            or op.getOutput() != node or node.getDef() != op):
+        return None
+    whole, skip = op.getInput(0), op.getInput(1)
+    if whole is None or skip is None or not skip.isConstant():
+        return None
+    high = whole.getHigh()
+    symbol = high.getSymbol() if high is not None else None
+    if symbol is None or str(symbol.getName()) != text or int(high.getOffset()) not in (-1, 0):
+        return None
+    dtype = symbol.getDataType()
+    total, length, low = int(whole.getSize()), int(node.getSize()), int(skip.getOffset())
+    if (dtype is None or int(dtype.getLength()) != total or not 0 < length < total
+            or not 0 <= low <= total - length):
+        return None
+    return symbol, total - length - low if big_endian else low
+
+
+def _token_evidence(token, kind, item, type_ref, address, big_endian=None):
+    """Add evidence from this exact token only, never from a nearby instruction.
+
+    getScalar().isSigned() defaults to true for some non-integer data types.
+    Keep the bit pattern separate from the type graph and the printed literal.
+    """
+    if kind == "ClangFuncNameToken":
+        op = token.getPcodeOp()
+        if op is not None and str(op.getMnemonic()) == "CALL" and op.getNumInputs():
+            dest = op.getInput(0).getAddress()
+            if dest is not None and dest.isMemoryAddress():
+                item["callee"] = address(dest)
+        return
+    dtype = None
+    if kind == "ClangFieldToken":
+        item["kind"] = "field"
+        offset = int(token.getOffset())
+        if offset >= 0:
+            item["field_offset"] = offset
+        # A field's data type is the containing record, not the field type.
+        op = token.getPcodeOp()
+        if item["address"] is None and op is not None:
+            location = op.getSeqnum().getTarget()
+            if location is not None and location.isMemoryAddress():
+                item["address"] = address(location)
+                item["location_source"] = "pcode"
+        dtype = token.getDataType()
+    elif kind == "ClangTypeToken":
+        item["kind"] = "type"
+        dtype = token.getDataType()
+    elif kind == "ClangVariableToken":
+        if item["kind"] == "literal":
+            scalar = token.getScalar()
+            if scalar is not None:
+                bits = int(scalar.bitLength())
+                if 1 <= bits <= 64:
+                    # JPype exposes Java's unsigned 64-bit value as a signed long.
+                    raw = int(scalar.getUnsignedValue()) & ((1 << bits) - 1)
+                    item["scalar"] = {"bits": bits, "raw": hex(raw)}
+        varnode = token.getVarnode()
+        high = varnode.getHigh() if varnode is not None else None
+        if high is not None:
+            dtype = high.getDataType()
+    if type_ref is not None and dtype is not None:
+        ref = type_ref(dtype)
+        if ref is not None:
+            item["parent_ref" if kind == "ClangFieldToken" else "type_ref"] = ref
+    if kind == "ClangVariableToken" and item["kind"] == "variable" and type_ref is not None:
+        # In color.blue the varnode on "color" can describe just one byte.
+        # Keep the enclosing symbol's type as separate evidence. Passing null
+        # permits direct links (including declarations), never address lookup.
+        symbol = token.getHighSymbol(None)
+        # For the RHS of "tmp = color.blue", a COPY may point at the
+        # destination symbol tmp. That is not the declaration of color.
+        piece = None
+        if symbol is None or str(symbol.getName()) != item["text"]:
+            piece = _slice_symbol(token, varnode, item["text"], big_endian)
+            if piece is None:
+                return
+            symbol = piece[0]
+        symbol_type = symbol.getDataType()
+        symbol_ref = type_ref(symbol_type) if symbol_type is not None else None
+        if symbol_ref is None:
+            return
+        item["symbol_ref"] = symbol_ref
+        if piece is not None:
+            item["symbol_offset"] = piece[1]
+            item["symbol_source"] = "SUBPIECE"
+        elif high is not None:
+            offset = int(high.getOffset())
+            if offset >= 0 and 0 < int(varnode.getSize()) <= int(symbol_type.getLength()) - offset:
+                item["symbol_offset"] = offset
+        # Store the engine identity as a decimal string. It can be wider
+        # than a JS number. A type or a matching name alone cannot bind uses.
+        if symbol.isParameter():
+            ordinal = int(symbol.getCategoryIndex())
+            if 0 <= ordinal < 512:
+                item["parameter_symbol"] = str(symbol.getId())
+                item["parameter"] = ordinal
+
+
+def code_tokens(function, markup, pseudocode, *, type_ref=None):
     """Match the same pretty-printer and name normalization as DecompileResults.
 
     Columns are one-based UTF-16 offsets, end exclusive, like Monaco. A token
@@ -327,8 +440,11 @@ def code_tokens(function, markup, pseudocode):
 
     transform = IllegalCharCppTransformer()
     lines = PrettyPrinter(function, markup, transform).getLines()
+    big_endian = bool(function.getProgram().getLanguage().isBigEndian())
     raw = pseudocode.replace("\r\n", "\n").split("\n")
     tokens, skipped = [], 0
+    remaining = MAX_TOKEN_DETAILS
+    partial = False
     for number, line in enumerate(lines, 1):
         pieces = [str(line.getIndentString())]
         column = 1 + len(pieces[0])
@@ -336,6 +452,7 @@ def code_tokens(function, markup, pseudocode):
         for token in line.getAllTokens():
             kind = str(token.getClass().getSimpleName())
             text = str(token.getText())
+            syntax = None
             if (
                 kind
                 in {
@@ -345,14 +462,17 @@ def code_tokens(function, markup, pseudocode):
                     "ClangFieldToken",
                     "ClangLabelToken",
                 }
-                and token.getSyntaxType() != ClangToken.CONST_COLOR
             ):
-                text = str(transform.simplify(text))
+                syntax = token.getSyntaxType()
+                if syntax != ClangToken.CONST_COLOR:
+                    text = str(transform.simplify(text))
             pieces.append(text)
             start = column
-            column += len(text.encode("utf-16-le")) // 2
+            column += len(text) if text.isascii() else len(text.encode("utf-16-le")) // 2
             if not text.strip():
                 continue
+            if syntax is None:
+                syntax = token.getSyntaxType()
             low = token.getMinAddress()
             item = {
                 "line": number,
@@ -361,18 +481,28 @@ def code_tokens(function, markup, pseudocode):
                 "text": text,
                 "address": address(low) if low is not None else None,
                 "kind": {0: "keyword", 1: "comment", 2: "type", 3: "function", 5: "literal"}.get(
-                    token.getSyntaxType(), "syntax"
+                    syntax, "syntax"
                 ),
             }
             if isinstance(token, ClangVariableToken):
-                item["kind"] = "literal" if token.getSyntaxType() == ClangToken.CONST_COLOR else "variable"
+                item["kind"] = "literal" if syntax == ClangToken.CONST_COLOR else "variable"
+            if kind in ("ClangVariableToken", "ClangTypeToken", "ClangFieldToken", "ClangFuncNameToken"):
+                if remaining:
+                    remaining -= 1
+                    try:
+                        _token_evidence(token, kind, item, type_ref, address, big_endian)
+                    except Exception:
+                        # Optional engine metadata must not erase a valid mapping.
+                        partial = True
+                else:
+                    partial = True
             if low is not None or item["kind"] != "syntax":
                 row.append(item)
         if number <= len(raw) and raw[number - 1] == "".join(pieces):
             tokens.extend(row)
         else:
             skipped += 1
-    return tokens, skipped
+    return tokens, skipped, partial
 
 
 def file_text(path, metadata):

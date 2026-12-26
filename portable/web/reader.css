@@ -92,7 +92,8 @@ body>header #home{color:inherit;text-decoration:none;font-size:1.2rem;letter-spa
 #evidence-dialog dd{margin:0;white-space:pre-wrap}
 #evidence-dialog details{margin:.6rem 0}
 #evidence-dialog summary{cursor:pointer;font-weight:550;color:var(--lime)}
-#evidence-dialog pre{font:.91rem/1.6 var(--mono);white-space:pre-wrap}
+#evidence-dialog pre{font:.91rem/1.6 var(--mono);font-variant-ligatures:none;white-space:pre-wrap}
+#evidence-dialog pre mark{font:inherit;white-space:inherit;color:var(--bg);background:var(--lime);border-radius:2px}
 #evidence-dialog .evidence-pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,21rem),1fr));gap:12px}
 #evidence-dialog section{background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:12px;min-width:0}
 #evidence-dialog section h3{margin:0;font:1rem var(--mono)}

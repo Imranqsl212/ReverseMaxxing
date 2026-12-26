@@ -10,14 +10,16 @@ from fastapi import HTTPException
 from pydantic import Field, StrictBool
 
 from . import copilot, mac_ai
+from .evidence import engine_id
 from .message_review import ReviewBook, ReviewChoice, reduced
 from .models import Model
 
-MAP_KEY = "guide:1:graph"
+_ENGINE = engine_id()
+MAP_KEY = "guide:2:" + _ENGINE + ":graph"
 MAP_IMPORT_LIMIT = 5000
 MAP_EXTRA_BYTES = 16 * 1024 * 1024
 LEGACY_IMPORT_LIMIT = 80
-SRC_KEY = "guide:1:source:"
+SRC_KEY = "guide:2:" + _ENGINE + ":source:"
 QUESTION = "Объясни назначение программы, основные этапы её работы и как связаны функции. С чего начать чтение кода?"
 DEEP = "Составь общий разбор программы с учётом всех просмотренных функций. Укажи, какие выводы пока не подтверждены."
 # A normal overview or follow-up always makes one request. A complete reading is resumable.
@@ -253,13 +255,17 @@ class ProgramGuide:
                 "coverage":json.loads(r["coverage"] or "{}")} for r in reversed(rows[:60])]}
 
     async def index(self, bid, digest):
+        binary = await asyncio.to_thread(self.store.binary,bid)
+        meta = binary["metadata"] or {}
+        if meta.get("analysis_engine", _ENGINE) != _ENGINE:
+            raise HTTPException(409, "Analysis engine changed. Run analysis again.")
         graph = await asyncio.to_thread(self.store.cached,digest,MAP_KEY)
         if graph is None:
             summary = await asyncio.to_thread(self.store.cached,digest,"functions")
             if not summary or not summary["functions"]:
                 raise ValueError("Ghidra не обнаружила функций. Проверьте результат импорта в Code.")
-            binary = await asyncio.to_thread(self.store.binary,bid)
-            meta = binary["metadata"] or {}
+            if summary.get("analysis_engine", _ENGINE) != _ENGINE:
+                raise HTTPException(409, "Function index changed. Run analysis again.")
             base = int(summary["imagebase"],16)
             entry = None
             if copilot.address_of(meta.get("entrypoint")):

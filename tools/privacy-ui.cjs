@@ -814,7 +814,7 @@ async function main(){
     })
     console.log('No live models, CLI, keychain access or external requests.')
   }finally{
-    rmSync(home,{recursive:true,force:true})
+    if(process.env.RMX_UI_KEEP_PROFILE!=='1')rmSync(home,{recursive:true,force:true})
   }
 }
 main().catch(error=>{console.error(error.stack);process.exitCode=1})

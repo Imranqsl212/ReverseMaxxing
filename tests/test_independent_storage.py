@@ -1,12 +1,14 @@
 """Compatibility of the independent storage package, using only temporary test data."""
 import asyncio
 import base64
+from copy import deepcopy
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import importlib
 import json
 import os
 from pathlib import Path
+import runpy
 import sqlite3
 import sys
 import tempfile
@@ -62,6 +64,248 @@ class Library(unittest.TestCase):
 
     def add(self, name="example.bin", data=SAMPLE):
         return self.store.import_binary(self.pid, name, data)["id"]
+
+    def test_type_hints_are_local_to_record_and_address_after_restart_and_undo(self):
+        first, second = self.add(), self.add()
+        other = self.store.project_from_file("Other", "example.bin", SAMPLE)
+        original = self.store.annotate(first, self.models.Annotation(
+            address=ADDRESS, name="subtotal", comment="Note\r\n第二行", bookmark=True))
+        blank = {"text": "", "revision": 0}
+        text = "unsigned coût(const struct Panier *p)"
+        self.assertEqual(self.store.type_hint(self.pid, first, ADDRESS), blank)
+        saved = self.store.save_type_hint(self.pid, first, ADDRESS, text, 0)
+        self.assertEqual(saved, {"text": text, "revision": 1})
+        reopened = self.storage.Store(self.directory)
+        self.assertEqual(reopened.type_hint(self.pid, first, "0x10"), saved)
+        self.assertEqual(reopened.type_hint(self.pid, first, "0x11"), blank)
+        self.assertEqual(reopened.type_hint(self.pid, second, ADDRESS), blank)
+        self.assertEqual(reopened.type_hint(other["project_id"], other["id"], ADDRESS), blank)
+        with self.assertRaises(KeyError):
+            reopened.type_hint(other["project_id"], first, ADDRESS)
+        with self.assertRaises(self.storage.AmbiguousNote):
+            reopened.save_type_hint(self.pid, first, ADDRESS, "wrong build", 1, sha256="0"*64)
+        self.assertIsNone(reopened.save_type_hint(self.pid, first, ADDRESS, "stale", 0))
+        cleared = reopened.save_type_hint(self.pid, first, ADDRESS, "", 1)
+        self.assertEqual(cleared, {"text": "", "revision": 2})
+        self.assertIsNone(self.store.save_type_hint(self.pid, first, ADDRESS, "stale", 0))
+        self.assertEqual(self.store.save_type_hint(self.pid, first, ADDRESS, text, 2),
+                         {"text": text, "revision": 3})
+        self.assertEqual(self.store.annotations(first), [dict(binary_id=first, **original)])
+        self.assertNotIn(text, json.dumps(self.io.manifest(self.store, self.pid), ensure_ascii=False))
+
+    def test_type_hints_round_trip_without_local_ids_or_changes_to_legacy_notes(self):
+        first = self.add("Панель.bin")
+        second = self.add("Панель.bin")
+        empty = self.add("Панель.bin")
+        self.store.annotate(second, self.models.Annotation(address=ADDRESS, comment="Original", bookmark=True))
+        layout = {"tab": "Source", "future": {"version": 5, "opaque": ["δ"]}}
+        self.store.save_layout(self.pid, layout)
+        original = self.io.export_project(self.store, self.pid)
+        for bid, text in [(first, "int первая(void)"), (second, "unsigned second(void)")]:
+            self.store.save_type_hint(self.pid, bid, ADDRESS, text, 0)
+        # Existing 1.5 clients can still save a pane layout or update a note.
+        self.store.save_layout(self.pid, layout)
+        self.store.annotate(first, self.models.Annotation(address=ADDRESS, name="first"))
+        for legacy in (False, True):
+            portable = self.io.export_project(self.store, self.pid, for_15=legacy)
+            self.assertEqual(set(portable), set(original))
+            self.assertEqual(portable["binaries"][1], original["binaries"][1])
+            self.assertNotIn(first, json.dumps(portable))
+            self.assertNotIn(second, json.dumps(portable))
+            copy = self.io.import_project(self.store, portable)
+            self.assertEqual(copy["layout"], layout)
+            self.assertEqual(self.io.export_project(self.store, copy["id"], for_15=legacy), portable)
+            for source, target in zip((first, second, empty), copy["binaries"], strict=True):
+                self.assertNotEqual(source, target["id"])
+                self.assertEqual(self.store.type_hint(copy["id"], target["id"], ADDRESS),
+                                 self.store.type_hint(self.pid, source, ADDRESS))
+            self.store.save_type_hint(copy["id"], copy["binaries"][0]["id"], ADDRESS, "new", 1)
+            self.assertEqual(self.store.type_hint(self.pid, first, ADDRESS)["text"], "int первая(void)")
+
+    def test_type_hint_revisions_survive_closed_library_backup_and_15_reopen(self):
+        first, second = self.add(), self.add()
+        self.store.annotate(first, self.models.Annotation(address=ADDRESS, comment="book", bookmark=True))
+        for bid, text in ((first, "int count(void)"), (second, "")):
+            self.store.save_type_hint(self.pid, bid, ADDRESS, "int", 0)
+            self.store.save_type_hint(self.pid, bid, ADDRESS, text, 1)
+        parent = Path(self.enterContext(tempfile.TemporaryDirectory(dir=self.home)))
+        destination = parent / "saved"
+        copy_library = runpy.run_path(str(self.home / "migrate.py"))["copy_library"]
+        self.assertEqual(copy_library(self.directory, destination), 1)
+        previous = self.storage.Library15(destination)
+        self.assertEqual(previous.annotations(first), self.store.annotations(first))
+        self.assertNotIn("count", json.dumps(previous.project(self.pid)))
+        reopened = self.storage.Store(destination)
+        for bid in (first, second):
+            self.assertEqual(reopened.type_hint(self.pid, bid, ADDRESS), self.store.type_hint(self.pid, bid, ADDRESS))
+            self.assertIsNone(reopened.save_type_hint(self.pid, bid, ADDRESS, "stale", 0))
+            self.assertEqual(reopened.save_type_hint(self.pid, bid, ADDRESS, "copy", 2)["revision"], 3)
+            self.assertEqual(self.store.type_hint(self.pid, bid, ADDRESS)["revision"], 2)
+
+    def test_type_hint_transfer_validates_owners_and_preserves_unknown_sections(self):
+        first = self.add()
+        self.store.save_type_hint(self.pid, first, ADDRESS, "unsigned", 0)
+        original = self.io.export_project(self.store, self.pid)
+        key = "rmxTypeHintsV1"
+        for changes in ({"index": 1}, {"index": False}, {"sha256": "0"*64}, {"name": "other.bin"},
+                        {"hints": [{"address": "0x1", "text": "one"}, {"address": "0x01", "text": "two"}]},
+                        {"hints": [{"address": "0x1", "text": "a\nb"}]}, {"extra": "unknown"}):
+            document = deepcopy(original)
+            document["layout"][key]["files"][0].update(changes)
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                self.io.import_project(self.store, document)
+        self.assertEqual(len(self.store.projects()), 1)
+        untouched = deepcopy(original)
+        untouched["layout"][key] = {"format": "future/9", "opaque": True}
+        copy = self.io.import_project(self.store, untouched)
+        self.store.save_layout(copy["id"], {})
+        self.assertEqual(self.io.export_project(self.store, copy["id"]), untouched)
+        self.assertEqual(self.store.type_hint(copy["id"], copy["binaries"][0]["id"], ADDRESS)["text"], "")
+        with self.assertRaises(ValueError):
+            self.store.save_layout(self.pid, original["layout"])
+        bid = copy["binaries"][0]["id"]
+        self.assertTrue(self.store.type_hint(copy["id"], bid, ADDRESS)["read_only"])
+        with self.assertRaisesRegex(ValueError, "Unsupported type-hint"):
+            self.store.save_type_hint(copy["id"], bid, ADDRESS, "new", 0)
+        self.assertEqual(self.io.export_project(self.store, copy["id"]), untouched)
+
+    def legacy_hints(self):
+        records = [self.add() for _ in range(3)]
+        for i, bid in enumerate(records):
+            self.store.save_type_hint(self.pid, bid, ADDRESS, "Сигнатура " + str(i), 0)
+        data = self.io.export_project(self.store, self.pid)
+        data["layout"]["zoom"] = 3
+        # A client without type-hint support preserves the extension as layout.
+        old = self.store.restore_project("Старая", data["layout"],
+            [("example.bin", SAMPLE, []) for _ in records], None)
+        return old["id"], [r["id"] for r in old["binaries"]], data["layout"]
+
+    def test_legacy_hints_are_visible_and_migrate_only_on_confirmed_edit(self):
+        pid, ids, layout = self.legacy_hints()
+        for i, bid in enumerate(ids):
+            self.assertEqual(self.store.type_hint_addresses(pid,bid), {"addresses":["0x10"],"partial":False})
+            self.assertEqual(self.store.type_hint(pid,bid,ADDRESS), {"text":"Сигнатура " + str(i),"revision":1})
+        self.assertIsNone(self.store.save_type_hint(pid,ids[1],ADDRESS,"stale",0))
+        self.assertEqual(self.store.project(pid)["layout"], layout)
+        self.assertEqual(self.io.export_project(self.store,pid)["layout"], layout)
+        self.assertEqual(self.store.project_snapshot(pid)[0]["layout"], {"zoom":3})
+        self.assertEqual(self.store.save_type_hint(pid,ids[1],ADDRESS,"другая",1),
+                         {"text":"другая","revision":2})
+        reopened = self.storage.Store(self.directory)
+        self.assertEqual(reopened.project(pid)["layout"], {"zoom":3})
+        for i, bid in enumerate(ids):
+            expected = "другая" if i == 1 else "Сигнатура " + str(i)
+            self.assertEqual(reopened.type_hint(pid,bid,"0x10")["text"], expected)
+        roundtrip = self.io.import_project(reopened,self.io.export_project(reopened,pid))
+        for old, moved in zip(ids,roundtrip["binaries"]):
+            self.assertEqual(reopened.type_hint(pid,old,ADDRESS)["text"],
+                             reopened.type_hint(roundtrip["id"],moved["id"],ADDRESS)["text"])
+
+    def test_legacy_hints_migration_rolls_back_late_failures(self):
+        pid,ids,layout = self.legacy_hints()
+        original = self.storage._write_hint
+        def fail(*args):
+            if args[-1] == 2:
+                raise ValueError("interrupted")
+            return original(*args)
+        with patch.object(self.storage,"_write_hint",fail), self.assertRaisesRegex(ValueError,"interrupted"):
+            self.store.save_type_hint(pid,ids[0],ADDRESS,"не записано",1)
+        self.assertEqual(self.store.project(pid)["layout"],layout)
+        with self.store.db() as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM type_hints WHERE project_id=?", (pid,)).fetchone()[0],0)
+        self.assertEqual(self.store.type_hint(pid,ids[0],ADDRESS),{"text":"Сигнатура 0","revision":1})
+        self.assertEqual(self.store.save_type_hint(pid,ids[1],"0x11","новая",0), {"text":"новая","revision":1})
+        self.assertEqual(self.store.type_hint(pid,ids[1],ADDRESS)["text"],"Сигнатура 1")
+
+    def test_legacy_hints_with_any_wrong_owner_never_move(self):
+        pid, ids, layout = self.legacy_hints()
+        with self.store.db() as db:
+            db.execute("UPDATE binaries SET name='different' WHERE id=?", (ids[2],))
+        with self.assertRaisesRegex(ValueError, "do not match"):
+            self.store.type_hint_addresses(pid,ids[1])
+        with self.assertRaisesRegex(ValueError, "do not match"):
+            self.store.save_type_hint(pid,ids[0],ADDRESS,"тест",1)
+        self.assertEqual(self.store.project(pid)["layout"],layout)
+
+    def test_legacy_hints_do_not_resurrect_after_a_conflicting_clear(self):
+        pid, ids, layout = self.legacy_hints()
+        with self.store.db() as db:
+            self.storage._write_hint(db,pid,ids[1],FILE_HASH,ADDRESS,"",2)
+        for action in (lambda:self.store.type_hint_addresses(pid,ids[1]),
+                       lambda:self.store.type_hint(pid,ids[1],ADDRESS),
+                       lambda:self.io.export_project(self.store,pid)):
+            with self.assertRaisesRegex(ValueError,"Conflicting type-hint"):
+                action()
+        self.assertEqual(self.store.project(pid)["layout"],layout)
+        self.assertNotIn("rmxTypeHintsV1", self.store.project_snapshot(pid)[0]["layout"])
+
+    def test_type_hint_transfer_limits_never_truncate_stored_data(self):
+        bid = self.add()
+        for invalid in ("x"*513, "\ud800", "name\nnext"):
+            with self.assertRaises(ValueError):
+                self.store.save_type_hint(self.pid, bid, ADDRESS, invalid, 0)
+            self.assertEqual(self.store.type_hint(self.pid, bid, ADDRESS)["revision"], 0)
+        text = "я" * 512
+        self.store.save_type_hint(self.pid, bid, ADDRESS, text, 0)
+        self.store.save_layout(self.pid, {"pane": "x" * 198000})
+        with self.assertRaisesRegex(ValueError, "1.5 limit"):
+            self.io.export_project(self.store, self.pid, for_15=True)
+        self.assertIn(text, json.dumps(self.io.export_project(self.store, self.pid), ensure_ascii=False))
+        self.store.save_layout(self.pid, {"pane": "x" * 199900})
+        with self.assertRaisesRegex(ValueError, "layout is too large"):
+            self.io.export_project(self.store, self.pid)
+        self.assertEqual(self.store.type_hint(self.pid, bid, ADDRESS), {"text": text, "revision": 1})
+        self.assertEqual(self.store.project(self.pid)["layout"], {"pane": "x" * 199900})
+
+    def test_old_client_embedded_layout_stays_out_of_manifests_and_checks_owners(self):
+        first = self.add()
+        self.store.save_type_hint(self.pid, first, ADDRESS, "int count(void)", 0)
+        layout = self.io.export_project(self.store, self.pid)["layout"]
+        layout["opaque"] = {"pane": 3}
+        # An older client may have stored a complete transfer layout as-is.
+        prior = self.store.project_from_file("Prior", "example.bin", SAMPLE)["project_id"]
+        with self.store.db() as db:
+            db.execute("UPDATE projects SET layout=? WHERE id=?", (json.dumps(layout), prior))
+        project, _, _ = self.store.project_snapshot(prior, compact=False)
+        self.assertEqual(project["layout"], {"opaque": {"pane": 3}})
+        self.assertEqual(self.io.export_project(self.store, prior)["layout"], layout)
+        with self.store.db() as db:
+            db.execute("UPDATE binaries SET name='different.bin' WHERE project_id=?", (prior,))
+        with self.assertRaisesRegex(ValueError, "match the project file"):
+            self.io.export_project(self.store, prior)
+        self.assertEqual(self.store.project(prior)["layout"], layout)
+
+    def test_type_hint_same_size_replacement_cannot_be_read_or_overwritten(self):
+        bid = self.add()
+        self.store.save_type_hint(self.pid, bid, ADDRESS, "signed", 0)
+        self.store.path(bid).write_bytes(b"!" * len(SAMPLE))
+        with self.assertRaises(self.storage.AmbiguousNote):
+            self.store.type_hint_addresses(self.pid, bid)
+        with self.assertRaises(self.storage.AmbiguousNote):
+            self.store.type_hint(self.pid, bid, ADDRESS)
+        with self.assertRaises(self.storage.AmbiguousNote):
+            self.store.save_type_hint(self.pid, bid, ADDRESS, "unsigned", 1)
+        self.store.path(bid).write_bytes(SAMPLE)
+        self.assertEqual(self.store.type_hint(self.pid, bid, ADDRESS), {"text": "signed", "revision": 1})
+
+    def test_type_hint_index_caps_live_rows_and_isolates_identical_files(self):
+        bid, second = self.add(), self.add()
+        with self.store.db() as db:
+            db.executemany("""INSERT INTO type_hints(project_id,binary_id,sha256,address,text,revision)
+                              VALUES (?,?,?,?,?,1)""", ((self.pid, bid, FILE_HASH, hex(i), "int" if i else "")
+                                                        for i in range(4098)))
+        empty = {"addresses": [], "partial": False}
+        self.assertEqual(self.store.type_hint_addresses(self.pid, second), empty)
+        expected = sorted(hex(i) for i in range(1, 4098))
+        self.assertEqual(self.store.type_hint_addresses(self.pid, bid, sha256=FILE_HASH),
+                         {"addresses": expected[:4096], "partial": True})
+        self.store.save_type_hint(self.pid, bid, "0x01", "", 1)
+        self.assertEqual(self.store.type_hint_addresses(self.pid, bid),
+                         {"addresses": expected[1:], "partial": False})
+        with self.store.db() as db:
+            db.execute("UPDATE type_hints SET sha256=? WHERE binary_id=? AND address='0x2'", ("0" * 64, bid))
+        with self.assertRaises(self.storage.AmbiguousNote):
+            self.store.type_hint_addresses(self.pid, bid)
 
     def test_cancel_analysis_keeps_the_file_and_allows_retry(self):
         app = importlib.import_module("reversemaxxing.app")

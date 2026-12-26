@@ -14,7 +14,9 @@ import {worksheetLanguages,createWorksheet,checkWorksheet} from './worksheet.js'
 import {mountLearningLab} from './playground-lab.js'
 import {ReviewNotes,SearchNotes} from './review.js'
 import {readingList} from './reading.js'
+import {analysisPending,analysisReadable,followAnalysis,importBuildPair} from './analysis-recovery.js'
 import {createExtensions} from './extensions.js'
+import {createDeep,pendingDeep} from './deep.js'
 import {createReviews,pendingReviews} from './review-panel.js'
 import * as studio from './studio.js'
 const {mountStudio}=studio
@@ -34,7 +36,8 @@ async function api(path, options={}, exportText=false) {
   // export as JavaScript numbers would round them before the save dialog.
   if(exportText && result.ok)return result.text()
   const value=await result.json().catch(()=>null)
-  if(!result.ok)throw Object.assign(Error(value?.detail||uiText("Service error (",'Ошибка службы (')+result.status+')'),{status:result.status})
+  if(!result.ok)throw Object.assign(Error(value?.detail||uiText("Service error (",'Ошибка службы (')+result.status+')'),
+    {status:result.status,problem:result.headers?.get?.('X-RMX-Problem')})
   return value
 }
 const runProgram=connectEditor(token)
@@ -54,7 +57,7 @@ const saved=key=>{try{return JSON.parse(localStorage.getItem(key))||{}}catch{ret
 const uiText=(en,ru)=>document.documentElement.lang==='en'?en:ru
 const locale=document.documentElement.lang==='ru'?'ru':'en'
 let prefs={intro:false,motion:true,navigation:locale,codeSize:13,...saved('rmx-display-v1'),locale}
-const sessionViews=new Set(['playground','notes','bytes','translate','emulate','extensions'])
+const sessionViews=new Set(['playground','notes','bytes','translate','emulate','extensions','deep'])
 const titles=new Map(),titleCounts=new Map(),lastFiles=new Map()
 let indexedProjects
 function indexProjects(projects){
@@ -96,8 +99,8 @@ let currentStudio, noticeTimer, navigation=0
 let state={view:'home',projectId:null,binaryId:null,functionAddress:null,guideOpen:false,guideMode:'file',
   modal:null,revision:0,set,selectBinary,navigate(address,target){
     const open=currentStudio
-    set({functionAddress:address,view:'workspace',initial:!open&&target?{target}:null})
-    open?.navigate(address,target)
+    if(open)open.navigate(address,target)
+    else set({functionAddress:address,view:'workspace',initial:target?{target}:null})
   }}
 function set(changes) {
   if(['view','projectId','binaryId','modal'].some(k=>k in changes&&changes[k]!==state[k]))navigation++
@@ -118,30 +121,38 @@ store.getState=get
 const notify=e=>set({notice:e?.message||String(e)})
 const reading=readingList({getItem:k=>localStorage.getItem(k),setItem:(k,v)=>localStorage.setItem(k,v)},notify)
 const refresh=()=>set({revision:state.revision+1})
+let analysisWatch,pairSignal
 // The native service accepts the desktop session in the first frame only.
 function watchJobs() {
   let socket,timer,closed=false,delay=500
   function connect(){
     if(closed||location.hostname!=='127.0.0.1'||!location.port)return
-    socket=new WebSocket('ws://'+location.host+'/api/events')
-    socket.onopen=()=>socket.send(JSON.stringify({token}))
-    socket.onmessage=event=>{
+    const current=socket=new WebSocket('ws://'+location.host+'/api/events')
+    current.onopen=()=>{if(!closed&&current===socket)current.send(JSON.stringify({token}))}
+    current.onmessage=event=>{
+      if(closed||current!==socket)return
       let item
       try { item=JSON.parse(event.data) } catch { return }
+      if(!item||typeof item!=='object')return
+      pairSignal?.(item)
       if(item.type==='connected'){
         delay=500
         document.documentElement.dataset.eventStream='connected'
+        analysisWatch?.signal(item)
         set({libraryVersion:Date.now()})
       }else if(item.type==='debug'&&(item.kind==='stopped'||item.kind==='exited')){
         window.dispatchEvent(new CustomEvent('rmx-debug-update',{detail:item.session_id}))
-      }else if(item.type==='job'&&item.binary_id===state.binaryId){
+      }else if(item.type==='job'&&item.binary_id&&item.binary_id===state.binaryId&&item.id){
+        analysisWatch?.signal(item)
         set({job:item})
-      }else if(item.type==='binary'){
+      }else if(item.type==='binary'&&item.binary_id){
         if(item.binary_id===state.binaryId)refresh()
         else set({libraryVersion:Date.now()})
       }else if(item.type==='shutdown')closed=true
     }
-    socket.onclose=event=>{
+    current.onclose=event=>{
+      if(current!==socket)return
+      socket=null
       delete document.documentElement.dataset.eventStream
       if(!closed&&event.code!==1008){
         timer=setTimeout(connect,delay)
@@ -149,7 +160,7 @@ function watchJobs() {
       }
     }
   }
-  window.addEventListener('pagehide',()=>{closed=true;clearTimeout(timer);socket?.close()},{once:true})
+  window.addEventListener('pagehide',()=>{closed=true;clearTimeout(timer);analysisWatch?.close();socket?.close()},{once:true})
   connect()
 }
 watchJobs()
@@ -161,10 +172,15 @@ function selectBinary(id){
 const queries={invalidateQueries({queryKey}){if(queryKey[0]==='projects')refresh()}}
 function Mark(props){return h(ui.Mark,props)}
 const guide=createProgramGuide(React,store,api,queries,Mark,Mark,download)
-const reviews=createReviews(React,{api,download,notify,openFile:(id,address,tab)=>{
-  set({binaryId:id,functionAddress:address,view:'workspace',initial:{resumeTab:tab},guideOpen:false})
+const reviews=createReviews(React,{api,download,notify,openFile:(id,address,tab,target)=>{
+  if(currentStudio&&state.view==='workspace'&&state.binaryId===id){
+    state.navigate(address,target)
+    return
+  }
+  set({binaryId:id,functionAddress:address,view:'workspace',initial:{resumeTab:tab,target},guideOpen:false})
 }})
 const Extensions=createExtensions(React,{api,download,notify,reviews})
+const Deep=createDeep(React,{api,download,notify,uiText})
 const canMove=()=>prefs.motion&&!matchMedia('(prefers-reduced-motion: reduce)').matches
 const ui=createInterface(React,store,{getState:()=>prefs},invoke,api,canMove,guide)
 const show=modal=>set({modal,palette:false,noteQuery:''})
@@ -237,27 +253,44 @@ async function exportProject(kind){
   return download(filename,json)
 }
 
-// Cancel obsolete reads on selection changes. Only active analyses need polling.
-function useRead(path,revision=0,poll=false) {
+// Keep status recovery scoped to the selected file. Other views read once.
+function useRead(path,revision=0,trackAnalysis=false) {
   const [snapshot,save]=useState({})
+  const projectId=trackAnalysis?state.projectId:null,id=trackAnalysis?state.binaryId:null
   useEffect(()=>{
     if(!path)return
-    const abort=new AbortController()
-    let timer
-    const update=async()=>{
-      try{
-        const data=await api(path,{signal:abort.signal})
-        if(abort.signal.aborted)return
-        save({path,data})
-        if(poll&&['importing','analyzing','queued'].includes(data.status))timer=setTimeout(update,550)
-        else if(poll)set({libraryVersion:Date.now()})
-      }catch(error){if(!abort.signal.aborted)save({path,error})}
+    if(trackAnalysis){
+      // Keep the editor mounted during a transient refresh failure, but
+      // never reuse that view after a different server state or selection.
+      let prior=snapshot.path===path&&snapshot.projectId===projectId&&snapshot.data?.id===id&&
+        analysisReadable(snapshot.data)?snapshot.data:null
+      const watch=analysisWatch=followAnalysis({
+        id,projectId,read:signal=>api(path,{signal}),
+        problem:kind=>Error(kind==='timeout'
+          ?uiText('The file status request timed out.','Истекло время ожидания статуса файла.')
+          :kind==='status'?uiText('Unknown file status.','Неизвестный статус файла.')
+          :uiText('The service returned an unexpected file.','Служба вернула данные другого файла.')),
+        update:result=>{
+          if(state.binaryId!==id||state.projectId!==projectId)return
+          if(result.recoverable&&prior){
+            save({path,projectId,data:prior,statusError:result.error})
+            return
+          }
+          prior=null
+          save({path,projectId,...result})
+          if(result.data&&!analysisPending(result.data.status))set({libraryVersion:Date.now()})
+        }
+      })
+      return ()=>{if(analysisWatch===watch)analysisWatch=null;watch.close()}
     }
-    update()
-    return ()=>{abort.abort();clearTimeout(timer)}
-  },[path,revision,poll])
+    const abort=new AbortController()
+    api(path,{signal:abort.signal}).then(data=>{
+      if(!abort.signal.aborted)save({path,data})
+    },error=>{if(!abort.signal.aborted)save({path,error})})
+    return ()=>abort.abort()
+  },[path,revision,trackAnalysis,projectId,id])
   if(!path)return {}
-  if(snapshot.path!==path)return {isPending:true}
+  if(snapshot.path!==path||(trackAnalysis&&snapshot.projectId!==projectId))return {isPending:true}
   return {...snapshot,isError:!!snapshot.error,refetch:refresh}
 }
 function ReadError({error,retry}){
@@ -317,6 +350,13 @@ function Studio({binary}) {
       notify,download,mountFindBytes,edit:(name,source)=>set({view:'notes',initial:{name,source}}),
       target:state.initial?.target,origin:state.initial?.origin,pipeline:(hex,origin)=>set({view:'bytes',initial:{hex,origin}}),byteMap:panel=>byteMap(panel,binary),
       arithmetic:(view,source,architecture)=>set({view,initial:{source,architecture}}),
+      compare:selection=>{
+        if(projectId!==state.projectId||projectId!==binary.project_id||state.binaryId!==binary.id||
+           state.view!=='workspace'||state.functionAddress!==selection.address)return
+        const comparison={...selection,projectId,file:binary.id,sha256:binary.sha256,
+          engine:binary.metadata?.analysis_engine}
+        set({view:'extensions',initial:{comparison},guideOpen:false})
+      },
       select:address=>set({functionAddress:address}),map:()=>guide.showMap(false),
       ask:()=>set({view:'copilot',guideMode:'function',guideOpen:false})})
     currentStudio=editor
@@ -329,19 +369,45 @@ function Workspace({document}) {
   if(document.error)return h(ReadError,{error:document.error,retry:refresh})
   const item=document.data
   if(!item)return h('div',{className:'rm-center'},uiText("Opening file…",'Открываю файл…'))
-  const pending=['queued','analyzing','importing'].includes(item.status)
+  const selected=()=>state.binaryId===item.id&&state.projectId===item.project_id
+  const retry=async()=>{
+    if(!selected())return
+    try{
+      await send('/binaries/'+item.id+'/analyze',{})
+      if(selected())refresh()
+    }catch(error){if(selected())notify(error)}
+  }
+  if(item.status==='ready'&&(item.analysis_outdated||item.analysis_missing))
+    return h('div',{className:'rm-center'},h('h2',null,item.name),
+      h('p',null,item.analysis_outdated
+        ?uiText('The analysis engine changed. Refresh the index to use the current views. Your notes will be kept.',
+          'Изменилась версия движка. Обновите анализ для просмотра файла. Заметки сохранятся.')
+        :uiText('The function index is missing. Run analysis again to rebuild it. Your notes will be kept.',
+          'Индекс функций недоступен. Запустите анализ повторно, чтобы восстановить его. Заметки сохранятся.')),
+      btn(uiText('Refresh analysis','Обновить анализ'),retry),
+      btn(uiText('Search notes','Поиск заметок'),()=>{if(selected())show('findNotes')}))
+  const pending=analysisPending(item.status)
   return h(guide.Workspace,null,item.status==='ready'?h(Studio,{binary:item,key:item.id}):
-    h('div',{className:'rm-center'},h(Mark,{state:pending?'working':'idle',size:48}),
-      h('h2',null,item.name),h('p',null,pending?uiText("Ghidra is reading the file on this computer…",'Ghidra изучает файл на этом компьютере…'):item.error||uiText("Analysis stopped",'Анализ остановлен')),
+    h('div',{className:'rm-center'},h(Mark,{state:pending&&!document.paused?'working':'idle',size:48}),
+      h('h2',null,item.name),h('p',null,document.paused
+        ?uiText('Automatic status checks paused. Analysis may still be running.',
+          'Автоматическая проверка приостановлена. Анализ может ещё выполняться.')
+        :pending?uiText("Ghidra is reading the file on this computer…",'Ghidra изучает файл на этом компьютере…'):item.error||uiText("Analysis stopped",'Анализ остановлен')),
+      document.paused&&btn(uiText('Check status','Проверить статус'),refresh),
       pending&&state.job?.binary_id===item.id&&state.job.status==='running'&&
         h('progress',{max:100,value:state.job.progress,'aria-label':uiText("Analysis progress",'Ход анализа')}),
       pending&&btn(uiText("Stop analysis",'Остановить анализ'),async()=>{
+        if(!selected())return
         try{
           const job=(await api('/jobs?active_for='+encodeURIComponent(item.id)+'&limit=1'))[0]
-          if(job)await send('/jobs/'+job.id+'/cancel',{})
-        }finally{refresh()}
+          if(!selected()||!job)return
+          if(job.binary_id!==item.id||!job.id||!['queued','running'].includes(job.status))
+            throw Error(uiText('Could not confirm the active job.','Не удалось подтвердить текущую задачу.'))
+          await send('/jobs/'+encodeURIComponent(job.id)+'/cancel',{})
+        }catch(error){if(selected())notify(error)}
+        finally{if(selected())refresh()}
       }),
-      !pending&&btn(uiText("Retry",'Повторить'),async()=>{await send('/binaries/'+item.id+'/analyze',{});refresh()})))
+      !pending&&btn(uiText("Retry",'Повторить'),retry)))
 }
 
 function Dialog({kind,children,className='',locked=false}) {
@@ -356,6 +422,79 @@ function Dialog({kind,children,className='',locked=false}) {
   return h('dialog',{ref:box,className:'sheet '+className,'aria-label':kind,
     onCancel:e=>{if(locked)e.preventDefault();else close()}},
     h('header',null,h('h2',null,kind),btn('×',close,{disabled:locked,'aria-label':uiText("Close",'Закрыть'),className:'rm-modal-close'})),children)
+}
+function PairIntake(){
+  const [files,choose]=useState([])
+  const [step,progress]=useState(null)
+  const [error,fail]=useState('')
+  const running=useRef(null)
+  const alive=useRef(true)
+  const busy=!!step
+  useEffect(()=>{alive.current=true;return()=>{alive.current=false;running.current?.abort()}},[])
+  function problem(kind){
+    const reason={
+      count:['Select two files.','Выберите два файла.'],
+      size:['Each file must be nonempty and at most 128 MiB.','Выберите два непустых файла до 128 МиБ каждый.'],
+      format:['Choose PE, ELF or single-architecture Mach-O files.','Выберите PE, ELF или Mach-O с одной архитектурой.'],
+      mismatch:['The project or file no longer matches the selection.','Файл или проект не совпадает с выбранным.'],
+      paused:['Status checks paused. Check the project in Library.','Проверка статуса приостановлена. Откройте проект в библиотеке.'],
+      stopped:['Comparison stopped.','Сравнение остановлено.'],
+      cancel:['Could not confirm cancellation. Check the project in Library.','Не удалось подтвердить отмену. Проверьте проект в библиотеке.'],
+      timeout:['Status request timed out.','Истекло время ожидания статуса.']
+    }[kind]||['Analysis did not produce a usable index.','Не удалось получить готовый индекс.']
+    return Error(uiText(...reason))
+  }
+  async function start(){
+    if(running.current||files.length!==2)return
+    const controller=running.current=new AbortController()
+    fail('');progress({index:0,phase:'upload'})
+    try{
+      const [a,b]=await importBuildPair({
+        files,signal:controller.signal,upload,problem,
+        read:(id,signal)=>api('/binaries/'+id,{signal}),
+        cancel:id=>send('/jobs/'+id+'/cancel',{}),
+        listen:fn=>{pairSignal=fn},
+        update:(index,phase)=>{if(alive.current)progress({index,phase})}
+      })
+      if(!alive.current||controller.signal.aborted||state.modal!=='pair')return
+      // A new project has no notebook. Bind its two explicit IDs even if
+      // a third file appears before the library refresh completes.
+      set({projectId:a.project_id,binaryId:b.id,view:'extensions',modal:null,
+        initial:{pair:[a.id,b.id]},revision:state.revision+1,guideOpen:false,guideMode:'file'})
+    }catch(e){
+      if(alive.current){fail(e.message);refresh()}
+    }finally{
+      running.current=null
+      if(alive.current)progress(null)
+    }
+  }
+  const status=step&&({
+    upload:uiText('Adding file…','Добавляю файл…'),reading:uiText('Reading locally…','Идёт локальный анализ…'),
+    ready:uiText('Ready','Готово'),stopping:uiText('Stopping…','Останавливаю…')
+  })[step.phase]
+  return h(Dialog,{kind:uiText('Compare two builds','Сравнить две сборки'),className:'rm-pair-intake',locked:busy},
+    h('p',null,uiText('A new local project will keep each imported file, even if you stop.',
+      'Создам новый локальный проект. При остановке уже добавленные файлы останутся в библиотеке.')),
+    h('label',null,uiText('Select two files · PE, ELF or Mach-O','Выберите два файла · PE, ELF или Mach-O'),
+      h('input',{type:'file',multiple:true,disabled:busy,'data-pair':'files',onChange:e=>{
+        const items=Array.from(e.target.files)
+        if(items.length!==2)e.target.value=''
+        choose(items.length===2?items:[])
+        fail(items.length&&items.length!==2?problem('count').message:'')
+      }})),
+    files.length===2&&h('div',{className:'rm-pair-files'},
+      ...files.map((file,index)=>h('div',{key:index,'data-pair':'AB'[index]},
+        h('strong',null,'AB'[index]),h('span',null,file.name),h('small',null,bytes(file.size)))),
+      btn(uiText('Swap A and B','Поменять A и B'),()=>choose([files[1],files[0]]),{disabled:busy,'data-pair':'swap'})),
+    h('p',{role:'status','aria-live':'polite','data-pair':'progress'},busy?'AB'[step.index]+' · '+status:''),
+    error&&h('p',{role:'alert'},error),
+    h('div',{className:'rm-pair-actions'},busy?
+      btn(uiText('Stop','Остановить'),()=>{
+        progress({...step,phase:'stopping'})
+        running.current?.abort()
+      },{'data-pair':'stop',disabled:step.phase==='stopping'}):
+      btn(uiText('Cancel','Отмена'),close),
+      btn(uiText('Compare','Сравнить'),start,{className:'primary',disabled:busy||files.length!==2,'data-pair':'start'})))
 }
 function NoteExchange(){
   const [project]=useState(()=>({pid:state.projectId,name:titles.get(state.projectId)}))
@@ -488,6 +627,7 @@ function Search(){
   }
   for(const command of [
     ['Start',actions.home],['New project',create],['Import file',actions.import],
+    ['Deep Analysis',()=>set({view:'deep'})],
     ['Library',()=>set({view:'projects'})],['Pixel Lab',()=>set({view:'pixel'})],
     ['Playground',actions.playground],['Architecture map',()=>guide.showMap(false)],
     ['Receipt demo',()=>guide.showMap(true)],['Provider settings',()=>show('provider')],
@@ -689,16 +829,30 @@ function FunctionChat(){
   const [review,setReview]=useState(null),[ticket,track]=useState(null)
   const active=useRef(null)
   const stillHere=()=>state.projectId===projectId&&state.binaryId===binaryId&&state.functionAddress===functionAddress
-  const session=useRef(0)
-  useEffect(()=>{
+  const revoke=key=>send('/copilot/cancel',{approval_id:key})
+  useLayoutEffect(()=>{
     addNotes(false);addListing(false);addStructure(false);setReview(null)
+    track(null);sending(false)
     if(policy.ready&&policy.local_only)functionReplies.clear()
-    return ()=>{session.current++}
+    return ()=>{
+      // Revoke only unsent previews. An approved request stays in the
+      // original file's history unless explicitly stopped or relocked.
+      const key=active.current?.review?.approval_id
+      active.current=null
+      if(key)revoke(key).catch(()=>{})
+    }
   },[id,context?.origin?.key,target?.provider,target?.endpoint,target?.model,policy.revision])
   const submit=async(approval=null)=>{
-    if(!context?.origin||!target||busy||!stillHere()||!policy.ready||policy.saving||(!offline&&policy.local_only))return
-    const turn=session.current
-    const relevant=()=>session.current===turn&&stillHere()&&(!approval||approval.approval_id===active.current)
+    if(!context?.origin?.key||context.origin.owner!==functionAddress||!target||busy||!stillHere()||
+      !policy.ready||policy.saving||(!offline&&policy.local_only))return
+    // Only the currently displayed preview can start a send. Give each step
+    // its own identity so late completions cannot clear a newer request.
+    if(approval){
+      if(offline||approval!==active.current?.review)return
+    }else if(active.current)return
+    const turn={ticket:approval?.approval_id??null}
+    active.current=turn
+    const relevant=()=>active.current===turn&&stillHere()
     const body={binary_id:binaryId,address:functionAddress,locale:uiText('en','ru'),selection:context.origin.key,
       message:offline?helpTopics[topic]:message,mode:offline?'MENTOR':mode,recipient:target,
       privacy_revision:policy.revision,include_notes:withNotes,include_listing:withListing,include_structure:withStructure}
@@ -706,13 +860,15 @@ function FunctionChat(){
     try {
       if(!offline&&!approval){
         const next=await send('/copilot/preview',{...body,consent:false})
-        if(relevant())setReview(next)
-        else await send('/copilot/cancel',{approval_id:next.approval_id})
+        if(relevant()){
+          turn.review=next;turn.ticket=next.approval_id
+          setReview(next)
+        }else await revoke(next.approval_id)
         return
       }
       if(!offline){
-        body.approval_id=approval.approval_id
-        setReview(null);track(body.approval_id);active.current=body.approval_id
+        body.approval_id=turn.ticket
+        setReview(null);track(turn.ticket)
       }
       const response=await send('/copilot/chat',{...body,consent:true})
       if(!relevant())return
@@ -728,11 +884,18 @@ function FunctionChat(){
       page(0);reply(result)
       addNotes(false);addListing(false);addStructure(false)
     }catch(e){if(relevant())notify(e)}
-    finally{active.current=null;track(null);sending(false)}
+    finally{
+      if(active.current===turn){
+        if(!turn.review)active.current=null
+        track(null);sending(false)
+      }
+    }
   }
   const cancel=async key=>{
-    setReview(null);active.current=null
-    try{await send('/copilot/cancel',{approval_id:key})}catch(e){notify(e)}
+    if(active.current?.ticket!==key)return
+    active.current=null
+    setReview(null);track(null);sending(false)
+    try{if(key)await revoke(key)}catch(e){if(stillHere())notify(e)}
   }
   return h('section',{className:'paper vg-function-chat'},
     h('h2',null,context?.name||uiText("Select a function in Studio",'Выберите функцию в Studio')),
@@ -770,7 +933,7 @@ function FunctionChat(){
       h('p',null,uiText("Review the question and pseudocode for ",'Перед отправкой проверьте вопрос и псевдокод для ')+target.model+' · '+target.endpoint+
         uiText(". History stays in the library.",'. История остаётся в библиотеке.')),
       btn(busy?uiText("Please wait…",'Подождите…'):uiText("Review request",'Проверить запрос'),()=>submit(),{'data-copilot':'model-ask',className:'primary',disabled:busy||!target||!message.trim()}),
-      ticket&&btn(uiText("Stop waiting",'Остановить ожидание'),()=>cancel(ticket),{'data-copilot':'model-stop'}),
+      busy&&btn(uiText("Stop waiting",'Остановить ожидание'),()=>cancel(ticket),{'data-copilot':'model-stop'}),
       review&&!policy.local_only&&h(guide.RequestReview,{preview:review,onSend:submit,onCancel:()=>cancel(review.approval_id)})),
     context&&answer&&answer.proof.origin.key===context.origin.key&&answer.revision===policy.revision&&
     answer.provider===target?.provider&&answer.endpoint===target.endpoint&&answer.model===target.model&&h('div',{className:'vg-current-answer'},
@@ -1004,6 +1167,7 @@ function pendingChanges() {
   const counts=[
     [uiText("Notes",'Заметки'),studio.unsavedNotes?.(api)||0],
     [uiText("Build reviews",'Разборы сборок'),pendingReviews()],
+    [uiText("Deep Analysis",'Глубокий анализ'),pendingDeep()],
     [uiText("Draft questions",'Текстовые вопросы'),guide.unsavedQuestions()+functionDrafts.size],
     [uiText("Pipeline drafts",'Черновики конвейера'),unsavedPipelines().length],
     [uiText("Listings",'Листинги'),unsavedArithmetic().length]
@@ -1068,7 +1232,9 @@ window.rmBeforeClose=()=>{
 if(window.rmxDesktop)window.addEventListener('beforeunload',e=>{
   if(!window.rmxDesktop.closing()&&pendingChanges().length){e.preventDefault();e.returnValue=''}
 })
-function Footer({item,notice,displaying}){
+function Footer({item,notice,displaying,statusError,deep}){
+  // The classic document may still be open, but it is not this workspace.
+  if(deep){item=null;statusError=null}
   const policy=guide.usePrivacy()
   const status=policy.saving?uiText("Changing mode…",'Меняем режим…'):!policy.ready?policy.error?uiText("Mode unknown",'Режим неизвестен'):uiText("Checking privacy…",'Проверяем режим…'):
     policy.local_only?uiText("Local only",window.rmxDesktop?'Только локально':'Только на Mac'):uiText("Models allowed",'Модели разрешены')
@@ -1079,7 +1245,10 @@ function Footer({item,notice,displaying}){
     !displaying&&h(RetryPreferences),
     h('span',{role:'status','aria-live':'polite',className:'rm-notice'},notice&&btn(notice,
       ()=>set({notice:null}),{className:'notification',title:notice+uiText(" · Select to dismiss",' · Нажмите, чтобы скрыть')})),
-    h('span',{className:'rm-item-status',title:extra},extra),
+    statusError?h('span',{className:'rm-pref-error',role:'alert',title:statusError.message},
+      uiText('Status unavailable. Showing the last result. ','Статус недоступен. Показан прежний результат. '),
+      btn(uiText('Check status','Проверить статус'),refresh)):
+      h('span',{className:'rm-item-status',title:extra},extra),
     window.rmxDesktop&&btn(uiText('Quit Studio','Закрыть Studio'),()=>window.rmxDesktop.quit(),{'data-desktop':'quit'}))
 }
 
@@ -1087,6 +1256,7 @@ function App(){
   const s=store()
   const [term,filter]=useState('')
   const projects=useRead('/projects?compact=true',s.revision)
+  const recentDeep=useRead(s.view==='home'?'/deep/recent':null,s.revision)
   const selection=useRead(s.projectId&&'/projects/'+s.projectId+'?compact=true',s.revision+':'+s.libraryVersion)
   const document=useRead(s.binaryId&&'/binaries/'+s.binaryId,s.revision,true)
   indexProjects(projects.data)
@@ -1099,20 +1269,21 @@ function App(){
   useEffect(()=>{filter('')},[s.projectId])
   const all=selection.data?.binaries||[]
   const files=all.filter(item=>[item.name,item.sha256,item.metadata?.format].join(' ').toLowerCase().includes(term.toLowerCase()))
-  const pending=['importing','analyzing','queued'].includes(document.data?.status)
+  const pending=analysisPending(document.data?.status)
   const modal=s.palette?'search':s.modal
-  const popups={search:Search,display:Display,create:NewProject,provider:Provider,manifest:Manifest,progress:ProgressTransfer,review:NoteExchange,findNotes:NoteBrowser}
+  const popups={search:Search,display:Display,create:NewProject,provider:Provider,manifest:Manifest,progress:ProgressTransfer,review:NoteExchange,findNotes:NoteBrowser,pair:PairIntake}
   let page
   switch(s.view){
-    case 'home':page=h(ui.Home,{projects:projects.data,project:selection.data,onCreate:create,reading,returnToPixel:s.initial?.returnToPixel,
+    case 'home':page=h(ui.Home,{projects:projects.data,recentDeep:recentDeep.data?.active,project:selection.data,onCreate:create,onPair:()=>show('pair'),reading,returnToPixel:s.initial?.returnToPixel,
       error:projects.error,retry:refresh,restore:{isPending:s.restoring,mutate:restore}});break
     case 'pixel':page=h(PixelLab);break
     case 'projects':page=h(ui.Library,{projects,selection,files,total:all.length,query:term,filter:text=>{navigation++;filter(text)},onCreate:create,
       onImport:actions.import,review:()=>show('review'),findNotes:()=>show('findNotes'),restore:{isPending:s.restoring,mutate:restore},bytes,
       Status:({value})=>h('span',null,ui.label(value)),Loading:({children})=>h('div',{className:'rm-center'},children),Problem:ReadError});break
     case 'workspace':page=h(Workspace,{document});break
+    case 'deep':page=h(Deep);break
     case 'extensions':page=h(Extensions,{key:s.projectId||'none',files:all,projectId:s.projectId,binaryId:s.binaryId,
-      openLibrary:()=>set({view:'projects'}),addFile:actions.import});break
+      selection:s.initial?.comparison,initialPair:s.initial?.pair,openLibrary:()=>set({view:'projects'}),addFile:actions.import});break
     case 'copilot':page=h(guide.Copilot,null,h(FunctionChat,{key:s.binaryId+'-'+s.functionAddress}));break
     default:page=tools[s.view]?h(Tool,{view:s.view,key:[s.view,s.projectId,s.binaryId].join(':')}):h(Utility,{view:s.view,key:s.view})
   }
@@ -1133,7 +1304,7 @@ function App(){
       const file=e.target.files[0];e.target.value=''
       if(file)add(file,s.view==='home'?null:s.projectId).catch(notify)
     }}),h(guide.Intake),
-    h(Footer,{item:document.data,notice:s.notice,displaying:s.modal==='display'}),
+    h(Footer,{item:document.data,notice:s.notice,displaying:s.modal==='display',statusError:document.statusError,deep:s.view==='deep'}),
     modal&&h(popups[modal]))
 }
 ui.intro()
