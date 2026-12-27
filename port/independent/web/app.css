@@ -205,3 +205,83 @@ input[hidden]{display:none}
 .rm-ai-scope{display:flex;align-items:center;gap:8px;margin:6px 0}
 .statusbar [data-desktop=quit]{flex:none;font-size:11px;padding:3px 9px}
 .statusbar:has([data-desktop=quit]) .rm-item-status{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+
+/* The comparison sheet also lives inside the narrow Deep reader. */
+.rm-width-entry{padding-bottom:14px;border-bottom:1px solid var(--line);margin-bottom:14px}
+.rm-width-entry strong{font-size:16px}
+.rm-width-entry .rmw-line{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.rmw-projects .rmw-identity,.rmw-projects [role=status]{overflow-wrap:anywhere}
+.rmw-projects [data-match]{padding-block:10px;border-top:1px solid var(--line)}
+.rmw-projects [data-match]>strong{display:block;margin-bottom:6px;font-size:12px}
+.sheet.rm-width-dialog{width:min(880px,96vw);padding:clamp(12px,2.5vw,24px);max-height:94vh;overflow:auto}
+.sheet.rm-width-dialog>header{margin-bottom:14px}
+.rmw{container:width-panel/inline-size;line-height:1.42;font-variant-numeric:tabular-nums;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:8px;overflow-wrap:anywhere}
+.rmw *{min-width:0}
+.rmw :is(button,select,input){font:inherit;line-height:1.3;min-height:32px;padding:6px 10px;max-width:100%}
+.rmw :is(input,select,textarea){background:var(--ink);width:100%;color:var(--text)}
+.rmw button{font-weight:530}
+.rmw :focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.rmw :is(pre,code,output,.rmw-bookmark){font:12px/1.5 var(--mono);user-select:text;-webkit-user-select:text}
+.rmw code{display:block;overflow-wrap:anywhere}
+.rmw pre{padding:10px 12px;border:1px solid var(--border);background:var(--ink);border-radius:6px;overflow:auto;max-height:290px;margin:6px 0}
+.rmw p.rmw-warning,.rmw .rmw-warning,.rmw [data-match]:is([data-match=changed],[data-match=missing],[data-match=ambiguous],[data-match=skipped]){color:var(--warning);line-height:1.45}
+.rmw .rmw-hint{display:block;color:var(--muted);line-height:1.45;font-size:12px;font-family:var(--font-body)}
+.rmw .rmw-line{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.rmw .rmw-line>strong:first-child,.rmw .rmw-line>h3{margin-right:auto}
+.rmw .rmw-line input[type=text]{flex:1 1 140px}
+.rmw .rmw-line h3{font-size:14px}
+.rmw .rmw-comparison{display:grid;gap:11px;grid-template-columns:minmax(0,1fr)}
+.rmw .rmw-outputs{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) 22% minmax(0,1fr);padding:12px;gap:8px;background:var(--soft);border-block:1px solid var(--border)}
+.rmw .rmw-side>label:not(:has(input)){display:flex;flex-direction:row;align-items:center;gap:8px;margin:0}
+.rmw .rmw-side strong{font:600 16px var(--font-mono);flex:none}
+.rmw .rmw-side output{display:block;text-align:center;margin-top:6px;font:580 clamp(21px,4.5cqw,36px)/1.25 var(--font-body);letter-spacing:-.03em}
+.rmw .rmw-status{text-align:center}
+.rmw [data-kind=different] .rmw-status strong{color:var(--warning)}
+.rmw [data-kind=equal] .rmw-status strong{color:var(--sea)}
+.rmw .rmw-domain,.rmw .rmw-input{display:flex;align-items:center;gap:10px}
+.rmw .rmw-domain{flex-wrap:wrap;font-size:12px;color:var(--secondary)}
+.rmw .rmw-domain>label:not(:has(input[type=checkbox])),.rmw .rmw-input>label:not(:has(input[type=checkbox])){display:flex;flex-direction:row;align-items:center;gap:7px;margin:0;flex:none}
+.rmw .rmw-input input[type=range]{padding:0;width:auto;flex:1 1 20%;accent-color:var(--accent);cursor:pointer}
+.rmw .rmw-input label>input[type=text],.rmw .rmw-domain label>input[type=text]{max-width:9ch;width:min(10ch,100%);font:13px var(--mono);padding-inline:6px}
+.rmw .rmw-domain [data-width=summary]{margin-left:auto;text-align:right}
+.rmw table{border-collapse:collapse;width:100%;table-layout:fixed}
+.rmw td,.rmw th{padding:5px 9px;border-bottom:1px solid var(--line);text-align:left;font-size:12px}
+.rmw th{font-weight:510;color:var(--secondary)}
+.rmw tr[data-change=split] *{color:var(--warning)}
+.rmw tr[data-change=join] *{color:var(--sea)}
+.rmw tr[data-change]{background:var(--soft)}
+.rmw details{padding:0;border-top:1px solid var(--line)}
+.rmw details[open]{display:grid;gap:8px}
+.rmw details[open]>*+*{margin-block:6px}
+.rmw summary{cursor:pointer;color:var(--secondary);padding-top:9px;font-weight:520}
+.rmw summary:hover{color:var(--accent)}
+.rmw .rmw-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.rmw .rmw-identity>[data-match],.rmw .rmw-bookmark{border-top:1px solid var(--line);padding:7px 0}
+.rmw .rmw-identity code{font-size:11px}
+.rmw .rmw-pair select{width:100%}
+.rmw textarea{resize:vertical}
+.rmw .rmw-projects{display:grid;gap:10px;padding:12px;border:1px solid var(--border);border-radius:6px}
+@container width-panel (max-width:530px){
+  .rmw .rmw-pair{grid-template-columns:minmax(0,1fr)}
+  .rmw .rmw-outputs{grid-template-columns:repeat(2,minmax(0,1fr));padding:8px}
+  .rmw .rmw-status{grid-row:2;grid-column:1/-1}
+  .rmw .rmw-domain [data-width=summary]{text-align:left;margin:0;width:100%}
+  .rmw .rmw-domain label>input[type=text]{max-width:8ch}
+  .rmw .rmw-input{flex-wrap:wrap}
+  .rmw .rmw-input input[type=range]{min-width:80px}
+  .rmw .rmw-side>label:not(:has(input)){gap:4px}
+  .rmw .rmw-side select{padding-inline:2px}
+}
+.rmw .rmw-facts{display:flex;flex-wrap:wrap;gap:10px 20px}
+.rmw .rmw-facts dt{font-size:12px;color:var(--muted)}
+.rmw .rmw-facts dd{margin:0;font-weight:560}
+.rmw .rmw-steps button{min-height:26px;padding:2px 6px;font:12px var(--mono);background:var(--paper)}
+.rmw button[aria-pressed=true]{color:var(--accent);background:var(--selected)}
+.rmw pre[data-width^=listing]{position:relative}
+.rmw pre mark{background:var(--accent);color:var(--on-accent);border-radius:3px}
+.rmw [data-width=quote-picker] select{width:100%;font:12px var(--mono)}
+.rmw :is([data-width=quotation],[data-width=quote-review]){display:grid;gap:6px;grid-template-columns:minmax(0,1fr);padding-top:8px}
+.rmw [data-width=quote-check]{justify-self:start;text-align:left}
+.rmw :is([data-width=quotation],[data-width=quote-draft],[data-width=quote-picker]) pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.rmw [data-width=quote-review] strong{font-size:13px;color:var(--secondary)}
+.rmw [data-width=quote-review][data-state=exact] strong{color:var(--sea)}

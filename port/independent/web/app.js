@@ -16,7 +16,8 @@ import {ReviewNotes,SearchNotes} from './review.js'
 import {readingList} from './reading.js'
 import {analysisPending,analysisReadable,followAnalysis,importBuildPair} from './analysis-recovery.js'
 import {createExtensions} from './extensions.js'
-import {createDeep,pendingDeep} from './deep.js'
+import {createDeep,pendingDeep,deepLabel} from './deep.js'
+import {createWidthPanel} from './width-ui.js'
 import {createReviews,pendingReviews} from './review-panel.js'
 import * as studio from './studio.js'
 const {mountStudio}=studio
@@ -180,7 +181,8 @@ const reviews=createReviews(React,{api,download,notify,openFile:(id,address,tab,
   set({binaryId:id,functionAddress:address,view:'workspace',initial:{resumeTab:tab,target},guideOpen:false})
 }})
 const Extensions=createExtensions(React,{api,download,notify,reviews})
-const Deep=createDeep(React,{api,download,notify,uiText})
+const WidthPanel=createWidthPanel(React,{t:uiText,download,deepLabel})
+const Deep=createDeep(React,{api,download,notify,uiText,WidthPanel})
 const canMove=()=>prefs.motion&&!matchMedia('(prefers-reduced-motion: reduce)').matches
 const ui=createInterface(React,store,{getState:()=>prefs},invoke,api,canMove,guide)
 const show=modal=>set({modal,palette:false,noteQuery:''})
@@ -425,6 +427,7 @@ function Dialog({kind,children,className='',locked=false}) {
 }
 function PairIntake(){
   const [files,choose]=useState([])
+  const [outputs,showOutputs]=useState(false)
   const [step,progress]=useState(null)
   const [error,fail]=useState('')
   const running=useRef(null)
@@ -472,7 +475,17 @@ function PairIntake(){
     upload:uiText('Adding file…','Добавляю файл…'),reading:uiText('Reading locally…','Идёт локальный анализ…'),
     ready:uiText('Ready','Готово'),stopping:uiText('Stopping…','Останавливаю…')
   })[step.phase]
+  if(outputs)return h(Dialog,{key:'outputs',kind:uiText('Compare outputs','Сравнить результаты'),className:'rm-width-dialog'},
+    h(WidthPanel,{api,initialFolders:outputs==='folders',onReturn:()=>showOutputs(false)}))
   return h(Dialog,{kind:uiText('Compare two builds','Сравнить две сборки'),className:'rm-pair-intake',locked:busy},
+    !files.length&&h('div',{className:'rm-width-entry'},
+      h('strong',null,uiText('Which inputs change the result?','На каких входах меняется результат?')),
+      h('p',null,uiText('Choose two folders with their libraries, try the one-pixel example or compare saved results.',
+        'Выберите две папки с библиотеками, откройте пример с лишним пикселем или сравните сохранённые результаты.')),
+      h('div',{className:'rmw-line'},
+        btn(uiText('Compare two folders','Сравнить две папки'),()=>showOutputs('folders'),
+          {className:'primary','data-width':'folders','data-dialog-primary':true}),
+        btn(uiText('Compare outputs','Сравнить результаты'),()=>showOutputs(true),{'data-width':'open'}))),
     h('p',null,uiText('A new local project will keep each imported file, even if you stop.',
       'Создам новый локальный проект. При остановке уже добавленные файлы останутся в библиотеке.')),
     h('label',null,uiText('Select two files · PE, ELF or Mach-O','Выберите два файла · PE, ELF или Mach-O'),
@@ -1134,7 +1147,7 @@ function Utility({view}) {
         return code?code+'   '+(Object.hasOwn(instructions,code)?instructions[code]:uiText("No reference entry",'Нет в справочнике')):''
       }).join('\n')))
   }else{
-    content=h(Fragment,null,h('h1',null,uiText("Components",'Компоненты')),h('p',null,window.rmxDesktop?'ReverseMaxxing Studio Next · x86-64':'ReverseMaxxing Studio Next · Apple Silicon'),
+    content=h(Fragment,null,h('h1',null,uiText("Components",'Компоненты')),h('p',null,window.rmxDesktop?'ReverseMaxxing Studio 23 · Browser':'ReverseMaxxing Studio 23 · Apple Silicon'),
       h(ComponentDiagnostics),
       h('h3',null,uiText("Editor languages",'Языки редактора')),languages.error?h(ReadError,{error:languages.error,retry:languages.refetch}):
         h('div',null,...(languages.data?.runtimes||[]).map(r=>h('p',{key:r.language,
@@ -1238,7 +1251,7 @@ function Footer({item,notice,displaying,statusError,deep}){
   const policy=guide.usePrivacy()
   const status=policy.saving?uiText("Changing mode…",'Меняем режим…'):!policy.ready?policy.error?uiText("Mode unknown",'Режим неизвестен'):uiText("Checking privacy…",'Проверяем режим…'):
     policy.local_only?uiText("Local only",window.rmxDesktop?'Только локально':'Только на Mac'):uiText("Models allowed",'Модели разрешены')
-  const extra=item?[item.name,bytes(item.size),ui.label(item.status)].join('  ·  '):'ReverseMaxxing Studio Next'
+  const extra=item?[item.name,bytes(item.size),ui.label(item.status)].join('  ·  '):'ReverseMaxxing Studio 23'
   return h('footer',{className:'statusbar'},
     btn(status,()=>show('provider'),{className:'rm-top-policy','data-policy':!policy.ready||policy.saving?'unknown':
       policy.local_only?'offline':'allowed',title:uiText("Privacy and model settings",'Приватность и настройки моделей')}),

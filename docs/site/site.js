@@ -64,6 +64,7 @@
       const lab = link.dataset.lesson === 'lab'
       link.setAttribute('href', path + (lab ? ru ? '#lab-ru' : '' : '#' + lang))
     }
+    one('[data-width-link]').hash = ru ? 'lang=ru' : ''
     preview.setLanguage(lang)
     labelComparison(ru)
     renderChallenge()

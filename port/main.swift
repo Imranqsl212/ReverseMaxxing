@@ -1,4 +1,5 @@
 import AppKit
+import SQLite3
 @preconcurrency import WebKit
 
 private struct StartupError: LocalizedError {
@@ -112,6 +113,9 @@ final class ReverseMaxxing: NSObject, NSApplicationDelegate, NSWindowDelegate, W
     var checkWorksheets: Bool { isCheck && CommandLine.arguments.dropFirst(2).contains("--check-worksheets") }
     var checkSmall: Bool { isCheck && CommandLine.arguments.dropFirst(2).contains("--check-small") }
     var checkWide: Bool { isCheck && CommandLine.arguments.dropFirst(2).contains("--check-wide") }
+    var checkWidth: Bool { isCheck && CommandLine.arguments.dropFirst(2).first == "--check-width" }
+    private var checkCatalog: Bool { isCheck && CommandLine.arguments.dropFirst(2).first == "--check-catalog" }
+    private var catalogSteps: [WindowChecks.Step] = []
     var checkOnboarding: Bool { isCheck && CommandLine.arguments.dropFirst(2).first == "--check-onboarding" }
     var checkGuide: Bool { isCheck && CommandLine.arguments.dropFirst(2).first == "--check-guide" }
     var checkResume: Bool { isCheck && CommandLine.arguments.dropFirst(2).first == "--check-resume" }
@@ -146,9 +150,78 @@ final class ReverseMaxxing: NSObject, NSApplicationDelegate, NSWindowDelegate, W
     var settingsURL: URL { dataDir.appendingPathComponent("workspace.json") }
     var logURL: URL { dataDir.appendingPathComponent("analysis.log") }
 
+    // Only a prepared copy in a private UUID-named working directory is eligible.
+    // There is no user-supplied pathname and no fallback to a real Studio library.
+    private func catalogFixture() throws -> URL {
+        let error = StartupError("Prepare an isolated copy of a paused catalog for this check.")
+        guard CommandLine.arguments.count == 4, let key = CommandLine.arguments.last,
+              UUID(uuidString:key)?.uuidString == key else { throw error }
+        let root = URL(fileURLWithPath:files.currentDirectoryPath,isDirectory:true)
+        let build = root.appendingPathComponent("build")
+        let dir = build.appendingPathComponent("ui-" + key)
+        let marker = dir.appendingPathComponent(".catalog-check")
+        let deep = dir.appendingPathComponent("deep-v1")
+        let db = deep.appendingPathComponent("index.sqlite3")
+        let objects = deep.appendingPathComponent("objects")
+        func privateItem(_ url: URL, directory: Bool) throws -> Int {
+            let info = try files.attributesOfItem(atPath:url.path)
+            guard url.resolvingSymlinksInPath().path == url.path,
+                  (info[.ownerAccountID] as? NSNumber)?.uint32Value == getuid(),
+                  let mode = info[.posixPermissions] as? NSNumber, mode.intValue & 0o077 == 0,
+                  info[.type] as? FileAttributeType == (directory ? .typeDirectory : .typeRegular),
+                  directory || (info[.referenceCount] as? NSNumber)?.intValue == 1,
+                  let size = info[.size] as? NSNumber else { throw error }
+            return size.intValue
+        }
+        func entries(_ url: URL) throws -> Set<String> {
+            _ = try privateItem(url,directory:true)
+            return Set(try files.contentsOfDirectory(atPath:url.path))
+        }
+        guard root.lastPathComponent == "catalog-" + key,
+              try root.resourceValues(forKeys:[.volumeIsLocalKey]).volumeIsLocal == true,
+              try entries(root) == ["build"], try entries(build) == [dir.lastPathComponent],
+              try entries(dir) == [marker.lastPathComponent,"deep-v1"],
+              try privateItem(marker,directory:false) <= 8192,
+              try entries(deep) == ["index.sqlite3","objects"],
+              try privateItem(db,directory:false) > 0 else { throw error }
+        let plan = try JSONDecoder().decode(WindowChecks.Catalog.self, from:Data(contentsOf:marker))
+        guard plan.id == key, plan.valid else { throw error }
+        let names = try entries(objects)
+        guard names.count == 1, let digest = names.first, digest.utf8.count == 64,
+              digest.allSatisfy({ $0.isHexDigit && !$0.isUppercase }),
+              try privateItem(objects.appendingPathComponent(digest),directory:false) > 0 else { throw error }
+
+        // Check the immutable, fully checkpointed copy before starting any service.
+        var connection: OpaquePointer?
+        defer { if let connection { sqlite3_close(connection) } }
+        let flags = SQLITE_OPEN_READONLY | SQLITE_OPEN_URI | SQLITE_OPEN_NOFOLLOW
+        guard sqlite3_open_v2(db.absoluteString + "?immutable=1", &connection, flags, nil) == SQLITE_OK,
+              sqlite3_exec(connection, "PRAGMA trusted_schema=OFF; PRAGMA query_only=ON", nil,nil,nil) == SQLITE_OK
+        else { throw error }
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+        let query = """
+            SELECT m.sha256 FROM projects p JOIN settings s ON s.key='active' AND s.value=p.id
+            JOIN members b ON b.pid=p.id JOIN modules m ON m.mid=b.mid
+            JOIN catalog_state c ON c.mid=m.mid JOIN range_state r ON r.cid=c.cid
+            WHERE p.status='paused' AND p.ready=1 AND c.status='ready' AND r.status='indexed'
+              AND (SELECT count(*) FROM projects)=1 AND (SELECT count(*) FROM members)=1
+              AND NOT EXISTS(SELECT 1 FROM sqlite_master WHERE type IN ('view','trigger'))
+            """
+        guard sqlite3_prepare_v2(connection,query,-1,&statement,nil) == SQLITE_OK,
+              sqlite3_step(statement) == SQLITE_ROW, sqlite3_column_bytes(statement,0) == 64,
+              let bytes = sqlite3_column_text(statement,0), String(cString:bytes) == digest,
+              sqlite3_step(statement) == SQLITE_DONE else { throw error }
+        catalogSteps = plan.steps
+        return dir
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         do {
-            if isCheck {
+            if CommandLine.arguments.contains("--check-catalog") {
+                guard checkCatalog else { throw StartupError("Use --self-check --check-catalog with a test copy.") }
+                dataDir = try catalogFixture()
+            } else if isCheck {
                 // Launch Services starts an application at /. A test launched
                 // by open(1) must never write there or select a real library.
                 let working = files.currentDirectoryPath
@@ -213,7 +286,7 @@ final class ReverseMaxxing: NSObject, NSApplicationDelegate, NSWindowDelegate, W
             }
             // The compatibility suite models an existing Russian profile.
             // Onboarding uses the real first-launch defaults with no preferences.
-            if isCheck && !checkOnboarding && !checkGuide && !checkResume &&
+            if isCheck && !checkCatalog && !checkOnboarding && !checkWidth && !checkGuide && !checkResume &&
                 !(checkTransfer && !CommandLine.arguments.contains("--ru")) && settings["rmx-display-v1"] == nil {
                 settings["rmx-display-v1"] = #"{"navigation":"ru","intro":false}"#
             }
@@ -231,6 +304,7 @@ final class ReverseMaxxing: NSObject, NSApplicationDelegate, NSWindowDelegate, W
                 print("Compact window 900 x 610")
             }
             window.isReleasedWhenClosed = false
+            if checkCatalog { window.ignoresMouseEvents = true }
             window.delegate = self
             window.backgroundColor = NSColor(srgbRed:0.024,green:0.027,blue:0.024,alpha:1)
             window.appearance = NSAppearance(named:.darkAqua)
@@ -669,7 +743,7 @@ final class ReverseMaxxing: NSObject, NSApplicationDelegate, NSWindowDelegate, W
             return value.range(of: #"^[0-9]+(\.[0-9]+){1,3}$"#, options: .regularExpression) != nil ? value : nil
         }
         NSApp.orderFrontStandardAboutPanel(options:[.applicationName:"ReverseMaxxing Studio",
-            .applicationVersion:"2.0 Next Preview",.version:"\(Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "22") · macOS · Apple Silicon", .credits:NSAttributedString(string:"Author · Imransql212\nStudio · Codex · Ollama\nGhidra \(engine ?? "—") · LIEF 0.16.6")])
+            .applicationVersion:"\(Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "2.0.1") Next Preview",.version:"\(Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "23") · macOS · Apple Silicon", .credits:NSAttributedString(string:"Author · Imransql212\nStudio · Codex · Ollama\nGhidra \(engine ?? "—") · LIEF 0.16.6")])
     }
     @objc func helpGuide() {
         let alert = NSAlert()
@@ -710,6 +784,10 @@ final class ReverseMaxxing: NSObject, NSApplicationDelegate, NSWindowDelegate, W
     @objc func resetZoom() { page?.pageZoom = 1 }
 
     private func message(_ text:String) {
+        if checkCatalog {
+            print("Catalog check failed", checkStep < catalogSteps.count ? catalogSteps[checkStep].0 : "fixture")
+            return
+        }
         if isCheck { print("Alert:",text); return }
         let alert = NSAlert()
         alert.messageText = "ReverseMaxxing"
@@ -1045,7 +1123,7 @@ final class ReverseMaxxing: NSObject, NSApplicationDelegate, NSWindowDelegate, W
             updateEditorMenu()
             replyHandler(true,nil)
         case "setting":
-            guard let key = body["key"] as? String, ["rmx-display-v1","rmx-workspace-v1","rmx-reading-v1","rmx-reports-v1"].contains(key),
+            guard let key = body["key"] as? String, ["rmx-display-v1","rmx-workspace-v1","rmx-reading-v1","rmx-width-v1","rmx-reports-v1"].contains(key),
                   let value = body["value"] as? String, value.utf8.count < (key == "rmx-reports-v1" ? 262144 : 8192) else {
                 replyHandler(nil,"Invalid preference"); return
             }
@@ -1273,6 +1351,10 @@ final class ReverseMaxxing: NSObject, NSApplicationDelegate, NSWindowDelegate, W
             checks = WindowChecks.reopenPanelCopy
         } else if checkTransfer {
             checks = WindowChecks.transfer
+        } else if checkWidth {
+            checks = WindowChecks.width
+        } else if checkCatalog {
+            checks = catalogSteps
         } else if checkOnboarding {
             checks = WindowChecks.onboarding
         } else if checkGuide {
@@ -1323,8 +1405,9 @@ final class ReverseMaxxing: NSObject, NSApplicationDelegate, NSWindowDelegate, W
                 changedOnDisk && readOnlyRefused && repeatedSaves == 1 && replacementAccepted
             let reopened = checkReopen && testedOpen && (try? priorPanelCopy()) == previousFixture && previousFixture != nil
             guard panelsPassed || reopened || (!checkPanels && checkWorksheets) ||
+                (checkCatalog && !catalogSteps.isEmpty && checkStep == catalogSteps.count) ||
                 (checkTransfer && testedOpen && checkedTransfer) ||
-                (checkOnboarding && checkedPixel) || (checkGuide && checkedHandout) || checkResume || (testedExport && testedManifest) else {
+                (checkWidth && checkStep == WindowChecks.width.count) || (checkOnboarding && checkedPixel) || (checkGuide && checkedHandout) || checkResume || (testedExport && testedManifest) else {
                 failure("Document, export or manifest checks incomplete"); return
             }
             if checkGuide {
@@ -1371,6 +1454,7 @@ final class ReverseMaxxing: NSObject, NSApplicationDelegate, NSWindowDelegate, W
             guard (result as? Bool) == true && saved && editorReady && libraryReady else {
                 let retries = self.manualPanel && ["menu-exported","replace-done"].contains(name) ? 340 : (name == "home" || self.checkPanels || self.checkOnboarding ? 35 : 300)
                 if attempt >= retries {
+                    if self.checkCatalog { self.failure("Catalog check timed out"); return }
                     page.evaluateJavaScript("document.body.innerText.slice(0,700) + (document.querySelector('#atlas')?.shadowRoot?.textContent.slice(-400)||'')") { output,_ in
                         self.snapshot("failed") { self.failure("Timeout \(name) · \(output ?? "")") }
                     }
@@ -1410,7 +1494,7 @@ final class ReverseMaxxing: NSObject, NSApplicationDelegate, NSWindowDelegate, W
                 if name == "display-ru" { self.testWriteFailure = true }
                 self.demoCheckPending = self.checkMacDemo && name == "lldb-run-demo"
                 print("Checked",name)
-                if (self.checkGuide || self.checkOnboarding) {
+                if (self.checkGuide || self.checkOnboarding || self.checkWidth || self.checkCatalog) {
                     let ms = Int(1000 * (ProcessInfo.processInfo.systemUptime - self.launchedAt))
                     print("Automated elapsed ms", ms, name)
                 }
@@ -1471,6 +1555,11 @@ final class ReverseMaxxing: NSObject, NSApplicationDelegate, NSWindowDelegate, W
 
     func snapshot(_ name:String, then:@escaping () -> Void) {
         guard isCheck, let page else { then(); return }
+        if checkCatalog && !["catalog-outgoing","catalog-incoming","catalog-back",
+                             "catalog-saved","catalog-restored"].contains(name) {
+            then()
+            return
+        }
         if checkWorksheets && name != "failed" && !name.hasPrefix("match-format-1-") && name != "worksheet-finish" {
             then()
             return

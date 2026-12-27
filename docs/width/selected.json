@@ -1,0 +1,127 @@
+{
+  "version": 1,
+  "method": "studio-width/1",
+  "domain": [
+    "8",
+    "255"
+  ],
+  "unit": "px",
+  "builds": [
+    {
+      "side": "A",
+      "modules": [
+        "214e64eb616d0c1c7d9aed598cfbbb9aec3e9e023f199074b3c026126fd96308",
+        "e7b5abff0ff5efbc30f39da996c6e6d013875703d2747fd8ce8ee50d953725db"
+      ],
+      "model": {
+        "bits": 32,
+        "signed": false,
+        "steps": [
+          [
+            "mul",
+            "3"
+          ],
+          [
+            "add",
+            "0"
+          ],
+          [
+            "div",
+            "4"
+          ]
+        ]
+      },
+      "link": {
+        "callerModule": "214e64eb616d0c1c7d9aed598cfbbb9aec3e9e023f199074b3c026126fd96308",
+        "callRva": "0x3f58",
+        "calleeModule": "e7b5abff0ff5efbc30f39da996c6e6d013875703d2747fd8ce8ee50d953725db",
+        "entryRva": "0x3f80",
+        "status": "declared",
+        "useRva": "0x3f64",
+        "useSlot": 3,
+        "operationRVAs": [
+          "0x3f90",
+          null,
+          "0x3f9c"
+        ]
+      }
+    },
+    {
+      "side": "B",
+      "modules": [
+        "214e64eb616d0c1c7d9aed598cfbbb9aec3e9e023f199074b3c026126fd96308",
+        "c4b479729614374ac2556e2c6b5c0b6057ca750357d28a2ff77e812d849944c1"
+      ],
+      "model": {
+        "bits": 32,
+        "signed": false,
+        "steps": [
+          [
+            "mul",
+            "3"
+          ],
+          [
+            "add",
+            "2"
+          ],
+          [
+            "div",
+            "4"
+          ]
+        ]
+      },
+      "link": {
+        "callerModule": "214e64eb616d0c1c7d9aed598cfbbb9aec3e9e023f199074b3c026126fd96308",
+        "callRva": "0x3f58",
+        "calleeModule": "c4b479729614374ac2556e2c6b5c0b6057ca750357d28a2ff77e812d849944c1",
+        "entryRva": "0x3f98",
+        "status": "declared",
+        "useRva": "0x3f64",
+        "useSlot": 3,
+        "operationRVAs": [
+          "0x3f98",
+          "0x3f9c",
+          "0x3fa0"
+        ]
+      }
+    }
+  ],
+  "selected": {
+    "input": "9",
+    "a": "6",
+    "b": "7",
+    "traceA": [
+      "27",
+      "27",
+      "6"
+    ],
+    "traceB": [
+      "27",
+      "29",
+      "7"
+    ],
+    "origin": "observed",
+    "kind": "different",
+    "error": ""
+  },
+  "summary": {
+    "equal": 124,
+    "different": 124,
+    "unknown": 0,
+    "firstObservedOrPredictedDifference": "9",
+    "issues": []
+  },
+  "dependencies": [
+    "ordered module hashes within each side",
+    "declared integer models",
+    "paired inputs and observed values"
+  ],
+  "assumptions": [
+    "Single integer input",
+    "Wrap after each operation",
+    "Integer division truncates toward zero",
+    "Only the stated finite interval was checked",
+    "Imported observations and link metadata are supplied by the author"
+  ],
+  "verification": "checked-against-observations"
+}

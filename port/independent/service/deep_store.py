@@ -19,6 +19,10 @@ from .deep_index import (COMPACT_SUFFIX, PROFILE, SCHEMA, SCHEMA_SQL, coverage, 
                           identity, offset, positions, sort_key, stamp)
 
 
+class SnapshotChanged(ValueError):
+    """The newly opened engine reports a different snapshot for this module."""
+
+
 def _compact_host():
     if sys.platform != "darwin":
         return False
@@ -435,7 +439,7 @@ class DeepStore:
                     or row["stage"] != stage or row["cursor"] != job["cursor"]):
                 return False  # Interrupted, superseded or replayed response.
             if row["snapshot"] and row["snapshot"] != result["snapshot"]:
-                raise ValueError("Analysis changed after reopening. The original snapshot was preserved.")
+                raise SnapshotChanged("Analysis changed after reopening. The original snapshot was preserved.")
             advanced = bool(items) or (action == "edges" and result.get("scanned", 0) > 0)
             if nxt is not None and (not advanced or nxt == job["cursor"] or action not in ("functions", "edges")):
                 raise ValueError("The engine did not advance its page cursor.")
@@ -494,7 +498,7 @@ class DeepStore:
         with self.db(True) as db:
             state = project(db, pid)
             if state["status"] != "running":
-                return
+                return False
             count, unfinished = db.execute("""SELECT count(*),sum(m.stage!='complete' OR m.blocked
                   OR m.incomplete OR m.errors OR m.partial OR m.skipped OR m.known=0)
                   FROM members s JOIN modules m USING(mid) WHERE s.pid=?""", (pid,)).fetchone()
@@ -512,3 +516,4 @@ class DeepStore:
             db.execute("UPDATE projects SET status=?,phase='summary',reason=?,updated=? WHERE id=?",
                        (status, reason, stamp(), pid))
             _counter(db, pid, None, "summary", status, reason=reason)
+            return status == "complete"

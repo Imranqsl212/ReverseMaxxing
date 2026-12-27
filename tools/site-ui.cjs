@@ -440,6 +440,69 @@ async function menuAndPlayback(page) {
   assert.equal(await page.locator('[data-video-error]').isHidden(),true)
 }
 
+async function checkThumbnail(page,source) {
+  await page.goto(source)
+  const click = selector=>page.locator(selector).click()
+  const result = async (a,b)=>{
+    const values = await page.locator('#a,#b').allTextContents()
+    assert.deepEqual(values,[a+' px',b+' px'])
+    const same = await page.evaluate(()=>document.querySelector('#left').toDataURL()===document.querySelector('#right').toDataURL())
+    assert.equal(same,a===b)
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth))
+  }
+  await click('[data-width-link]')
+  await page.locator('#width').waitFor()
+  await result(6,7)
+  await click('#contrast')
+  assert.equal(await page.locator('#width').inputValue(),'11')
+  await result(8,8)
+  await click('#why')
+  assert.match(await page.locator('#details').innerText(),/35 ÷ 4 = 8/)
+  await click('#back')
+  await result(6,7)
+  await click('#details .changed button[aria-label*="INT_ADD"]')
+  const addition = await page.evaluate(()=>window.RMX_WIDTH.variants.B.evidence.anchors[1].rva)
+  assert.ok((await page.locator('mark').innerText()).startsWith(addition+' '))
+  await page.reload()
+  assert.ok((await page.locator('mark').innerText()).startsWith(addition+' '))
+  await click('#next')
+  assert.match(await page.locator('#details').innerText(),/BIAS 2u/)
+  await click('#next')
+  assert.equal(await page.locator('#details [download="fixture.py"]').count(),1)
+  for (const name of ['width_verify.py','observations.csv']) {
+    const path = await page.locator('#details [download="'+name+'"]').getAttribute('href')
+    assert.ok(new URL(path,page.url()).pathname.endsWith('/'+name))
+  }
+  const exported = await page.locator('#details [download="width-A-B-9.json"]').getAttribute('href')
+  const saved = JSON.parse(decodeURIComponent(exported.slice(exported.indexOf(',')+1)))
+  assert.deepEqual([saved.selected.input,saved.selected.a,saved.selected.b],['9','6','7'])
+  assert.equal(saved.summary.different,124)
+  assert.match(await page.locator('#details').innerText(),/width_verify\.py width-A-B-9\.json --observations observations\.csv --a A --b B/)
+  await click('#scale-example summary')
+  const matched = page.locator('#scale-example tbody tr.changed')
+  assert.deepEqual(await matched.locator('td').allTextContents(),['8','8'])
+  for (const [value,label] of [['10485763','Product'],['16777216','float32']]) {
+    await page.locator('#scale-input').fill(value)
+    assert.equal(await matched.locator('th').innerText(),label)
+    assert.equal(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('scale'),value)
+  }
+  await page.reload()
+  assert.equal(await page.locator('#scale-input').inputValue(),'16777216')
+  assert.equal(await matched.locator('th').innerText(),'float32')
+  await result(6,7)
+  await click('#close')
+  await page.keyboard.press('ArrowRight')
+  await result(7,8)
+  await click('[data-pair=A_prime]')
+  await result(7,7)
+  assert.match(await page.locator('#count').innerText(),/248 widths match/)
+  await click('#locale')
+  await page.reload()
+  assert.equal(await page.locator('html').getAttribute('lang'),'ru')
+  assert.equal(await page.locator('#width').inputValue(),'10')
+  assert.equal(await page.locator('[data-pair=A_prime]').getAttribute('aria-pressed'),'true')
+  await page.goto(source)
+}
 async function checkPath(page,source) {
   const lab = action=>page.locator('[data-lab="'+action+'"]')
   const goto = async lang=>{
@@ -501,6 +564,8 @@ async function keyboardEntry(page,source) {
   await active('.hero [href="#studio-setup"]')
   await key('Tab')
   await active('.hero [href="#downloads"]')
+  await key('Tab')
+  await active('.hero [data-width-link]')
   await key('Tab')
   await active('.hero [data-lesson]')
   const downloadLinks=await page.locator('#downloads a, #studio-setup a').evaluateAll(list=>list.map(a=>'#'+a.closest('section').id+' [href="'+a.href+'"]'))
@@ -619,7 +684,8 @@ async function touchAndFallback(browser,source) {
 async function exercise(browser,source,sizes) {
   const onDisk = source.startsWith('file:')
   const failures = []
-  const page = await freshPage(browser,{offline:onDisk,reducedMotion:'reduce'})
+  const page = await freshPage(browser,{reducedMotion:'reduce',viewport:{width:sizes[0][0],height:sizes[0][1]}})
+  if (onDisk) await page.context().setOffline(true)
   page.context().on('serviceworker',()=>failures.push('Unexpected service worker'))
   page.setDefaultTimeout(8500)
   await page.route('**/*',async route=>{
@@ -655,6 +721,7 @@ async function exercise(browser,source,sizes) {
           await shot(width+'-'+id)
         }
         await keyboardEntry(page,source)
+        await checkThumbnail(page,source)
       }
       assert.deepEqual(failures,[])
     }
@@ -676,7 +743,8 @@ async function exercise(browser,source,sizes) {
 
 async function main() {
   if (shots) mkdirSync(shots)
-  const browser = await chromium.launch({executablePath:process.env.RMX_BROWSER,headless:true,timeout:30000})
+  const browser = await chromium.launch({executablePath:process.env.RMX_BROWSER,headless:true,timeout:30000,
+    args:['--disable-background-networking','--disable-component-update']})
   try {
     await exercise(browser,local,layouts)
     console.log('Offline previews, layout, language, challenge, private sharing, downloads, FAQ, video chapters, fresh lesson and receipt map passed.')

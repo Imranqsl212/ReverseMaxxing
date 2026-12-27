@@ -113,8 +113,13 @@
   }
   const shutdown = async () => {
     if (closing) return
-    await request('/api/shutdown', {method:'POST'})
     closing = true
+    try {
+      await request('/api/shutdown', {method:'POST'})
+    } catch (error) {
+      closing = false
+      throw error
+    }
     try { sessionStorage.removeItem(storageKey) } catch {}
     document.body.replaceChildren()
     const message = document.createElement('p')

@@ -897,15 +897,25 @@ def site_components(a, demo):
     expected = {"index.html", "site.js", "site.css", "demo/index.html", "LICENSE", "PRIVACY.md", "README.md",
                 "media/mark.svg", "media/favicon.svg", "media/studio.png", "media/preview.png", "media/receipt.png", "media/social.png", "media/walkthrough.mp4"}
     expected.update("fonts/" + key + suffix for key in FONTS for suffix in ("UIMixVar.woff2", "-OFL.txt"))
+    expected.update("width/" + name for name in ("index.html", "width.css", "width.js", "studio.js",
+                                                 "observations.js", "fixture.py", "VERIFY.md", "share.png",
+                                                 "selected.json", "observations.csv", "width_verify.py"))
     require(set(a.files) == {prefix + k for k in expected}, "Unexpected site inventory")
     checker = kit._source_module("site_review", "tools/public_check.py")
     for name in sorted(expected):
-        file = ROOT / (name if name == "LICENSE" else "docs/" + name if name.startswith("demo/") else "docs/site/" + name)
+        file = ROOT / (name if name == "LICENSE" else "docs/" + name if name.startswith(("demo/", "width/")) else "docs/site/" + name)
+        if name == "width/width_verify.py":
+            file = ROOT / "tools/width_verify.py"
         require(file.resolve(strict=True) == file and file.is_file(), "Site source must be a regular local file")
         data = file.read_bytes()
         if name in ("index.html", "README.md"):
-            # Only these two relative links are rewritten by tools/site.mjs.
+            # Mirror the site packager's sibling links in the standalone archive.
             data = data.replace(b"../demo/index.html",b"demo/index.html").replace(b"../../LICENSE",b"LICENSE")
+            data = data.replace(b"../width/index.html",b"width/index.html")
+        if name in ("width/index.html", "width/width.css"):
+            data = data.replace(b"../site/", b"../")
+        if name in ("width/VERIFY.md", "width/width.js"):
+            data = data.replace(b"../../tools/width_verify.py", b"width_verify.py")
         checker.media(name, data)
         require(a.files[prefix + name]["kind"] == "file" and a.sha(prefix + name) == digest(data),
                 "Site content differs from source: " + name)

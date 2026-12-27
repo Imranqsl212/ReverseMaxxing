@@ -1983,11 +1983,22 @@ test('An external placeholder requires an explicit, consistent engine observatio
       useState:v=>[v,()=>{}],useMemo:f=>f(),useEffect:()=>{}},
       {t,label:String,status:String,size:String,number:String,tag:(key,props)=>({'data-deep':key,...props}),
         button:(value,onClick,props)=>h('button',{onClick,...props},value)})
-    const render=(data={},entry={})=>FunctionView({view:{inspector:'links'},
-      detail:{function:{...row,...entry},body:{...body,...data},outgoing:[],incoming:[]}})
+    const visits=[]
+    const render=(data={},entry={},implementation)=>FunctionView({view:{inspector:'links'},
+      visit:ref=>visits.push(ref),
+      detail:{function:{...row,...entry},body:{...body,...data},outgoing:[],incoming:[],implementation}})
     const warning=tree=>nodes(tree).find(node=>node.props?.['data-deep']===reason)
     const tree=render()
     assert.equal(tree.props['data-status'],'partial')
+    const implementation={module:moduleB,rva:'0x4008',module_sha256:'c'.repeat(64),module_name:'paint.dylib',name:'draw'}
+    const link=tree=>nodes(tree).find(n=>n.props?.['data-deep']==='visit-implementation')
+    assert.equal(link(tree),undefined)
+    const linked=render({},{},implementation)
+    assert.equal(linked.props['data-status'],'partial')
+    assert.match(text(linked),/paint\.dylib · draw · RVA 0x4008 · c{12}/)
+    assert.match(text(link(linked)),ru?/Открыть реализацию/:/Open library implementation/)
+    link(linked).props.onClick()
+    assert.deepEqual(visits,[implementation])
     assert.match(text(warning(tree)),/Ghidra/)
     assert.match(text(warning(tree)),/EXTERNAL/)
     assert.match(text(warning(tree)),ru?/нет реализации/i:/no implementation/i)

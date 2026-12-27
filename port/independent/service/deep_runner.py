@@ -9,7 +9,7 @@ import threading
 from time import monotonic
 
 from . import deep_catalog, deep_graph, deep_groups, deep_inputs, engine
-from .deep_store import member
+from .deep_store import SnapshotChanged, member
 
 
 class Runner:
@@ -69,35 +69,56 @@ class Runner:
         await asyncio.to_thread(self.store.recover)
 
     async def _drain(self):
-        while not self.closing:
-            version = self.generation
-            queued = await asyncio.to_thread(self.store.queue)
-            if not queued:
-                if version != self.generation:
-                    continue
-                return
-            pid = queued[0]
-            self.active = pid
-            self.stopping = threading.Event()
-            try:
-                if not self.closing and await asyncio.to_thread(self.store.begin, pid):
-                    await self._project(pid)
-            except asyncio.CancelledError:
-                self._halt()
-                raise
-            except deep_inputs.DiskReserveError:
-                await self._interrupt(pid, "paused", "Low disk space. Free space for working copies plus 8 GiB, then resume.")
-            except (OSError, sqlite3.Error):
-                await self._interrupt(pid, "paused", "Check storage and free space before resuming.")
-            except RuntimeError:
-                await self._interrupt(pid, "paused", "The local worker or storage is unavailable. Resume to retry.")
-            except Exception:
-                # Never echo file paths or parser-controlled text to the UI.
-                await self._interrupt(pid, "error", "This task could not be completed. Previous pages were kept.")
-            finally:
-                self.active = None
-                with suppress(OSError, RuntimeError):
-                    await self.backend.deep_close()
+        # A pair can already be queued when its first project finishes. Carry
+        # the JVM into that next project only. No idle grace period or second
+        # JVM on a small machine. engine._start still enforces heap profiles.
+        retained = False
+        try:
+            while not self.closing:
+                version = self.generation
+                queued = await asyncio.to_thread(self.store.queue)
+                if not queued:
+                    if retained:
+                        await self._release()
+                        retained = False
+                    # A start can arrive while checking SQLite or closing Java.
+                    if version != self.generation:
+                        continue
+                    return
+                retained = False  # _run_one now owns release on every early exit.
+                retained = await self._run_one(queued[0])
+        finally:
+            if retained:
+                await self._release()
+
+    async def _release(self):
+        with suppress(OSError, RuntimeError):
+            await self.backend.deep_close()
+
+    async def _run_one(self, pid):
+        self.active = pid
+        self.stopping = threading.Event()
+        finished = False
+        try:
+            if not self.closing and await asyncio.to_thread(self.store.begin, pid):
+                finished = await self._project(pid)
+        except asyncio.CancelledError:
+            self._halt()
+            raise
+        except deep_inputs.DiskReserveError:
+            await self._interrupt(pid, "paused", "Low disk space. Free space for working copies plus 8 GiB, then resume.")
+        except (OSError, sqlite3.Error):
+            await self._interrupt(pid, "paused", "Check storage and free space before resuming.")
+        except RuntimeError:
+            await self._interrupt(pid, "paused", "The local worker or storage is unavailable. Resume to retry.")
+        except Exception:
+            # Never echo file paths or parser-controlled text to the UI.
+            await self._interrupt(pid, "error", "This task could not be completed. Previous pages were kept.")
+        finally:
+            self.active = None
+            if not finished:
+                await self._release()
+        return finished
 
     async def _interrupt(self, pid, status, reason):
         with suppress(OSError, sqlite3.Error):
@@ -143,8 +164,7 @@ class Runner:
                 await asyncio.to_thread(self.store.set_phase, pid, action)
                 phase = action
             if action == "finish":
-                await asyncio.to_thread(self.store.finish, pid)
-                return
+                return await asyncio.to_thread(self.store.finish, pid)
             if action == "link":
                 await asyncio.to_thread(deep_graph.link_page, self.store, pid, job["cursor"])
             elif action == "groups":
@@ -180,6 +200,8 @@ class Runner:
             raise
         except (TimeoutError, asyncio.TimeoutError):
             reason = "The engine timed out. This page is still pending."
+        except SnapshotChanged:
+            reason = "Analysis changed after reopening. The original snapshot was preserved."
         except (ValueError, KeyError, TypeError, sqlite3.IntegrityError):
             reason = "The module or page did not match the stored analysis. Earlier observations were kept."
         except FileNotFoundError:

@@ -51,14 +51,14 @@ REQUIRED = {
             "deep.js", "deep-inspector.js", "deep-model.js", "deep-questions.js", "deep-labels.js", "deep-classes.js", "deep.css",
             "deep-call-context.js", "deep-call-checks.js",
             "deep-action-picker.js", "deep-action-search.js", "deep-action-words.js", "deep-export-layout.js",
-            "deep-references.js", "deep-calculations.js", "deep-switches.js", "deep-fragment.js", "deep-operations.js",
+            "deep-references.js", "deep-calculations.js", "width-model.js", "width-sample.js", "width-ui.js", "deep-switches.js", "deep-fragment.js", "deep-operations.js",
             "deep-arguments.js",
             "deep-place.js", "deep-declarations.js", "deep-frame-route.js",
             "arithmetic.js", "arithmetic.css", "debug.js", "debug.css", "findbytes.js",
             "runtime.js", "runtime-worker.js", "lessons.js", "form.svg", "mark.svg")) + tuple(
         "reversemaxxing/" + name + ".py" for name in (
             "app", "components", "engine", "engine_worker", "copilot", "program", "mac_ai",
-            "deep_addresses", "deep_api", "deep_calculations", "deep_call_checks", "deep_call_context", "deep_calls",
+            "deep_addresses", "deep_api", "deep_calculations", "deep_integer", "deep_call_checks", "deep_call_context", "deep_calls",
             "deep_catalog", "deep_compare", "deep_context",
             "deep_cpp", "deep_declarations", "deep_dependencies", "deep_engine", "deep_engine_fragment",
             "deep_engine_cpp", "deep_engine_plt", "deep_engine_ranges", "deep_engine_symbols", "deep_engine_unwind",

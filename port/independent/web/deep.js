@@ -146,6 +146,8 @@ const previewMessages={
   'Too many copies of this label. Additional matches were not examined.':'Слишком много копий метки. Остальные совпадения не проверены.',
   'Additional address observations were omitted.':'Часть ссылок на адреса пропущена.',
   'Additional scalar calculations were omitted.':'Часть арифметических расчётов пропущена.',
+  'Analysis changed after reopening. The original snapshot was preserved.':
+    'После повторного открытия анализ дал другой результат. Предыдущий снимок сохранён.',
   'All declared bytes decoded. Function identity remains unconfirmed.':'Все заявленные байты декодированы. Принадлежность функции не подтверждена.',
   'Part of the declared extent remains undecoded.':'Часть заявленного диапазона осталась неразобранной.',
   'No supported instruction at the verified start.':'В начале диапазона не удалось прочитать поддерживаемую инструкцию.'
@@ -337,11 +339,12 @@ export function createRangeCalls(React,{useRead,t,tag,button,Failure,busy,label,
   }
 }
 
-export function createDeep(React,{api,download,notify,uiText:t}){
+export const deepLabel=(state,t)=>Object.hasOwn(states,state)?t(...states[state]):String(state||'—')
+export function createDeep(React,{api,download,notify,uiText:t,WidthPanel}){
   const {createElement:h,Fragment,useState,useMemo,useRef,useEffect,useLayoutEffect,useSyncExternalStore}=React
   const button=(name,onClick,attrs)=>h('button',{type:'button',onClick,...attrs},name)
   const tag=(key,props)=>({'data-deep':key,...props})
-  const label=state=>Object.hasOwn(states,state)?t(...states[state]):String(state||'—')
+  const label=state=>deepLabel(state,t)
   const linkKind=kind=>kind==='direct'?t('Direct link','Прямая связь'):kind==='indirect'?
     t('Indirect link','Косвенная связь'):label(kind)
   const previewText=text=>t(text,russianDiagnostic(text))
@@ -1767,10 +1770,14 @@ export function createDeep(React,{api,download,notify,uiText:t}){
 
   function Compare({view,path,go,visit,otherProjects,openOther,revision}){
     const {comparison:other,comparisonPage:page={},support='',match}=view
+    const [outputs,showOutputs]=useState(false)
     const {data,loading,error,retry}=useRead(other&&queryURL(path+'/compare',{other,cursor:page.cursor,limit:30}),{revision})
     const valid=other&&data&&comparisonPage(data,{path,other})
     return h('section',{className:'dpa-compare'},
       h('h2',null,t('Compare two builds','Сравнение двух сборок')),
+      WidthPanel&&button(outputs?t('Hide output comparison','Скрыть сравнение результатов'):
+        t('Compare outputs · CSV, JSON or sample','Сравнить результаты · CSV, JSON или пример'),
+        ()=>showOutputs(!outputs),{'data-width':'open','aria-expanded':outputs,style:{justifySelf:'start'}}),
       h('p',{className:'dpa-dim'},t('The current project is on the left. Open the matching evidence to check call paths before carrying a finding over to another build.',
         'Текущий проект слева. Откройте основания сопоставления, чтобы сверить пути вызовов перед переносом вывода на другую сборку.')),
       otherProjects.length?h('label',null,t('Other build','Вторая сборка'),
@@ -1785,6 +1792,8 @@ export function createDeep(React,{api,download,notify,uiText:t}){
           ...otherProjects.filter(p=>p.id!==other).map(p=>option(p.id,nameOf(p))))),
       loading&&busy(),h(Failure,{error,retry}),
       other&&data&&!valid&&h(ComparisonError,{retry}),
+      WidthPanel&&outputs&&h(WidthPanel,{key:path+':'+other,api,
+        projects:valid?[path,projectURL(other)]:null,visit:valid?[visit,row=>openOther(other,row)]:null}),
       valid&&h(Fragment,null,
         h('div',{className:'dpa-head'},h('h3',null,t('Function matches','Соответствия функций')),
           button(t('Refresh','Обновить'),retry)),

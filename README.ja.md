@@ -1,12 +1,20 @@
-[![ReverseMaxxing](assets/banner.png)](https://imranqsl212.github.io/ReverseMaxxing/)
+# ReverseMaxxing
 
-**ReverseMaxxing は PE、ELF、Mach-O 形式のバイナリをローカルで解析するリバースエンジニアリングツールです。** 関数の逆アセンブル結果と疑似コードを確認し、呼び出し関係をたどり、アドレスごとにメモを残せます。
+**同じプログラムの 2 つのビルドに幅 9 ピクセルを渡すと、結果は 6 と 7 に分かれます。11 ピクセルではどちらも 8 になります。**
 
-[**Studio をダウンロード**](#studio-をダウンロード) · [**Reader をダウンロード**](#reader-をダウンロード) · [**コールグラフを試す →**](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html#en) · [ソースコードをダウンロード](https://github.com/Imranqsl212/ReverseMaxxing/archive/refs/heads/main.zip) · [英語のガイド](docs/README.md)
+[ローカルで試す](docs/width/index.html) · [C で検証](docs/width/VERIFY.md) · [画面例](docs/width/share.png) · [検証範囲と制約](docs/WIDTH_BENCH.md)
+
+このソースツリーの `docs/width/index.html` をブラウザーで開きます。英語とロシア語に対応し、オフラインで利用できます。Java のインストールもファイルのアップロードも不要です。Studio 23 は Ghidra が生成した High P-code から計算式を抽出しました。ブラウザーは記録済みの幅に合わせてサムネイルを描画し、計算を検証します。
+
+[![入力幅を 9 から 11 ピクセルに変えると余分な 1 列が消えます。](assets/width-preview.gif)](docs/width/index.html)
 
 [English](README.md) · [Русский](README.ru.md) · [简体中文](README.zh-CN.md) · [Español](README.es.md) · [Português](README.pt.md) · 日本語
 
-[![Studio の関数一覧、疑似コード、元の C コードとの比較、逆アセンブル表示](assets/studio.gif)](assets/studio.png)
+**Studio 23 は Apple Silicon 搭載 Mac 用のローカルプレビュー版です。** 以下のインストーラーはビルド 21 用です。初回の依存ファイルのダウンロード量は Windows で約 734 MB、Linux で約 749 MB、macOS で約 887 MB です。
+
+[**Studio をダウンロード**](#studio-をダウンロード) · [**Reader をダウンロード**](#reader-をダウンロード) · [**コールグラフを試す →**](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html#en) · [公開 main ブランチのソースコードをダウンロード](https://github.com/Imranqsl212/ReverseMaxxing/archive/refs/heads/main.zip) · [英語のガイド](docs/README.md)
+
+**ReverseMaxxing は PE、ELF、Mach-O 形式のバイナリをローカルで解析するリバースエンジニアリングツールです。** 関数の逆アセンブル結果と疑似コードを確認し、呼び出し関係をたどり、アドレスごとにメモを残せます。
 
 ## Studio をダウンロード
 
@@ -20,11 +28,13 @@
 
 - **Windows x64** · `ReverseMaxxing-Studio.exe` でブラウザーのタブにローカル画面を開きます。実験版のため署名はなく、Windows 上での動作は未確認です。
 - **macOS 14 以降 · Apple Silicon** · `ReverseMaxxing Studio.app` でネイティブウインドウを開きます。ローカル署名済みで、Apple の公証は受けていません。
-- **Linux x64** · `./ReverseMaxxing-Studio` でブラウザーのタブにローカル画面を開きます。サービスは x86-64 エミュレーション環境の Debian 12 で検証しました。
+- **Linux x64** · `./ReverseMaxxing-Studio` でブラウザーのタブにローカル画面を開きます。サービスは x86-64 エミュレーション環境の Debian 12 で検証しました。Linux のデスクトップ画面は未検証です。
 
 ## Reader をダウンロード
 
 **Reader 2.0.0 RC 2 · ビルド 21** はリリース候補版です。発行元の身元を確認できる署名はありません。OS とプロセッサに合った ZIP を選んでください。
+
+Reader RC 2 の Windows 版、Linux 版、Intel Mac 版は試験的な提供です。Apple Silicon での動作、Rosetta 経由の Intel 版、Debian 上のサービスを確認しました。Windows 版はアーカイブの検査のみで、実行はしていません。[6 環境でのテスト](docs/DOWNLOADS.md)は RC 1 が対象です。
 
 [![Windows x64 用 Reader をダウンロード（ZIP）](assets/download-windows-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Windows-x64.zip) [![macOS Apple Silicon 用 Reader をダウンロード（ZIP）](assets/download-macos-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Reader-macOS-arm64.zip) [![Linux x64 用 Reader をダウンロード（ZIP）](assets/download-linux-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Linux-x64.zip)<br>
 [![Windows ARM64 用 Reader をダウンロード（ZIP）](assets/download-windows-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Windows-arm64.zip) [![macOS Intel 用 Reader をダウンロード（ZIP）](assets/download-macos-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Reader-macOS-x64.zip) [![Linux ARM64 用 Reader をダウンロード（ZIP）](assets/download-linux-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Linux-arm64.zip)
@@ -46,6 +56,8 @@ Reader 自身の実行ファイルのコピーを開き、セクションを選�
 **Reader のビルド。** Go 1.26.4 と Python 3.12 以降を用意します。プロジェクトのルートで、macOS と Linux では `python3 portable/release_test.py`、Windows では `python portable/release_test.py` を実行します。ZIP は `build/portable/` に生成されます。[x64 と ARM64 の検証状況](docs/PLATFORMS.md) をご確認ください。
 
 **プライバシー。** Reader と Studio のセッション URL は共有しないでください。Studio は初期設定ではローカルで動作します。モデルに送信する前に内容と送信先を確認してください。書き出したプロジェクトには元のファイルが含まれる場合があります。 [↗](PRIVACY.md)
+
+[![Studio の関数一覧、疑似コード、元の C コードとの比較、逆アセンブル表示](assets/studio.gif)](assets/studio.png)
 
 <details>
 <summary><strong>ブラウザーで試せる追加の例 · Pixel Lab</strong></summary>
@@ -76,3 +88,5 @@ Apple M1 と Node.js 26.10.0 で 21 回計測したところ、1 万個の関数
 </details>
 
 [ロードマップ](ROADMAP.md) · [開発への参加](CONTRIBUTING.md) · [問題を報告](https://github.com/Imranqsl212/ReverseMaxxing/issues/new/choose) · [謝辞とライセンス](THIRD_PARTY_NOTICES.md) · [MIT](LICENSE)
+
+[![ReverseMaxxing](assets/banner.png)](https://imranqsl212.github.io/ReverseMaxxing/)

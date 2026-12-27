@@ -47,6 +47,7 @@ assets/studio-next-windows-x64.svg
 assets/studio-setup.svg
 assets/studio.gif
 assets/studio.png
+assets/width-preview.gif
 docs/AI_CONTEXT.md
 docs/BENCHMARKS.md
 docs/BUILD.md
@@ -68,6 +69,8 @@ docs/REVIEWS.md
 docs/STUDIO-NEXT.md
 docs/TESTING.md
 docs/THIRD-PARTY.md
+docs/WIDTH.md
+docs/WIDTH_BENCH.md
 docs/adding-a-format.md
 docs/deep-index.md
 docs/demo/index.html
@@ -102,6 +105,16 @@ docs/site/media/studio.png
 docs/site/media/walkthrough.mp4
 docs/site/site.css
 docs/site/site.js
+docs/width/VERIFY.md
+docs/width/fixture.py
+docs/width/index.html
+docs/width/observations.csv
+docs/width/observations.js
+docs/width/selected.json
+docs/width/share.png
+docs/width/studio.js
+docs/width/width.css
+docs/width/width.js
 examples/README.md
 examples/build-health.json
 examples/creaseprint/LICENSE
@@ -199,6 +212,7 @@ port/independent/service/deep_graph.py
 port/independent/service/deep_groups.py
 port/independent/service/deep_index.py
 port/independent/service/deep_inputs.py
+port/independent/service/deep_integer.py
 port/independent/service/deep_labels.py
 port/independent/service/deep_layout.py
 port/independent/service/deep_page_hints.py
@@ -293,6 +307,9 @@ port/independent/web/runtime.js
 port/independent/web/studio.css
 port/independent/web/studio.js
 port/independent/web/type-hints.js
+port/independent/web/width-model.js
+port/independent/web/width-sample.js
+port/independent/web/width-ui.js
 port/independent/web/worksheet.js
 port/interface.css
 port/interface.js
@@ -391,6 +408,7 @@ tests/test_deep_graph.py
 tests/test_deep_groups.py
 tests/test_deep_index.py
 tests/test_deep_inputs.py
+tests/test_deep_integer.py
 tests/test_deep_labels.py
 tests/test_deep_layout.py
 tests/test_deep_note_origin.py
@@ -398,6 +416,7 @@ tests/test_deep_page_hints.py
 tests/test_deep_pages.py
 tests/test_deep_preview.py
 tests/test_deep_questions.py
+tests/test_deep_queue.py
 tests/test_deep_range_imports.py
 tests/test_deep_ranges.py
 tests/test_deep_registrations.py
@@ -425,6 +444,8 @@ tests/test_source_map.py
 tests/test_text_search.py
 tests/test_tint_header.py
 tests/test_type_info.py
+tests/test_width_bench.py
+tests/test_width_verify.py
 tests/test_windows_archive.py
 tests/test_workspace.py
 tools/acceptance-ui.cjs
@@ -490,6 +511,7 @@ tools/mac/jvm.entitlements
 tools/mac/normalize.py
 tools/mac/notices.py
 tools/mac/package_app.py
+tools/mac/preview23.py
 tools/mac/repeat.py
 tools/mac/sbom.py
 tools/mac/test_build.py
@@ -542,6 +564,14 @@ tools/test_public_check.py
 tools/transfer-fixture.mjs
 tools/transfer_test.py
 tools/type-hints.test.mjs
+tools/width-demo.test.mjs
+tools/width-folders.test.mjs
+tools/width-model.test.mjs
+tools/width-selection.test.mjs
+tools/width-ui.test.mjs
+tools/width_bench.py
+tools/width_fixture.py
+tools/width_verify.py
 tools/windows-smoke.test.mjs
 tools/worker-ui.cjs
 tools/worksheet.test.mjs

@@ -99,16 +99,23 @@ class Audit(unittest.TestCase):
         base = s.SITE + "/"
         demo = (s.ROOT/"docs/demo/index.html").read_bytes()
         files = {base+"demo/index.html":demo, base+"LICENSE":(s.ROOT/"LICENSE").read_bytes()}
+        files[base+"width/width_verify.py"] = (s.ROOT/"tools/width_verify.py").read_bytes()
         for name,path in s.source.files().items():
-            if not name.startswith("docs/site/"):
+            if not name.startswith(("docs/site/", "docs/width/")):
                 continue
-            relative = name.removeprefix("docs/site/")
+            relative = name.removeprefix("docs/site/").removeprefix("docs/")
             content = path.read_bytes()
             if relative in ("index.html","README.md"):
                 content = content.replace(b"../demo/index.html",b"demo/index.html").replace(b"../../LICENSE",b"LICENSE")
+                content = content.replace(b"../width/index.html",b"width/index.html")
+            if relative in ("width/index.html", "width/width.css"):
+                content = content.replace(b"../site/",b"../")
+            if relative in ("width/VERIFY.md", "width/width.js"):
+                content = content.replace(b"../../tools/width_verify.py", b"width_verify.py")
             files[base+relative] = content
         self.assertEqual(len(s.site_components(self.archive(files),demo)),2)
-        for path in ("site.js","README.md","media/favicon.svg","media/extra.png"):
+        for path in ("site.js","README.md","media/favicon.svg","media/extra.png","width/observations.js","width/studio.js",
+                     "width/width_verify.py","width/observations.csv","width/selected.json"):
             with self.subTest(path=path),self.assertRaises(s.Invalid):
                 s.site_components(self.archive({**files,base+path:b"changed"}),demo)
 

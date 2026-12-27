@@ -17,7 +17,7 @@ import time
 RES = Path(__file__).resolve().parent
 SAMPLES = {'example': 'tickets', 'macDemo': 'add35-arm64', 'byteMap': 'byte-map', 'callers': 'callers'}
 PREFERENCES = {'rmx-display-v1': 8192, 'rmx-workspace-v1': 8192,
-               'rmx-reading-v1': 8192, 'rmx-reports-v1': 256 * 1024}
+               'rmx-reading-v1': 8192, 'rmx-width-v1': 8192, 'rmx-reports-v1': 256 * 1024}
 
 
 def default_library():
