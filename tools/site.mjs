@@ -4,13 +4,16 @@ import {createHash} from 'node:crypto'
 import {execFileSync} from 'node:child_process'
 import {lstatSync,mkdirSync,readFileSync,readdirSync,writeFileSync} from 'node:fs'
 import {createServer} from 'node:http'
-import {dirname,extname,join,resolve} from 'node:path'
+import {dirname,extname,join,resolve,posix} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
 const source = fileURLToPath(new URL('../',import.meta.url))
 const folder = 'ReverseMaxxing-site'
 const names = [
   'index.html','site.js','site.css','PRIVACY.md','README.md','LICENSE',
+  'width/index.html','width/width.js','width/width.css','width/studio.js',
+  'width/observations.js','width/VERIFY.md','width/fixture.py','width/share.png',
+  'width/selected.json','width/observations.csv','width/width_verify.py',
   'demo/index.html','fonts/InterUIMixVar.woff2','fonts/JetBrainsMonoUIMixVar.woff2',
   'fonts/Inter-OFL.txt','fonts/JetBrainsMono-OFL.txt','media/mark.svg','media/favicon.svg',
   'media/studio.png','media/preview.png','media/receipt.png','media/social.png','media/walkthrough.mp4'
@@ -40,6 +43,19 @@ function previewAssets(refresh) {
   const slice = /\/\* BEGIN PIXEL PREVIEW \*\/\n([\s\S]*?)\n\/\* END PIXEL PREVIEW \*\//g
   const marker = /\/\* GENERATED PIXEL PREVIEW · tools\/site\.mjs --refresh \*\/[\s\S]*?\/\* END GENERATED PIXEL PREVIEW \*\//g
   const text = path => regular(source,path).toString().replaceAll('\r\n','\n')
+  // A classic script also works from an offline file: URL. Keep every
+  // operation, bound and validation rule in the Studio implementation.
+  const model = text('port/independent/web/width-model.js')
+  const bundle = [
+    '// Generated from port/independent/web/width-model.js via node tools/site.mjs --refresh',
+    "(() => {\n'use strict'",
+    model.replace(/^export /gm,''),
+    'window.RMX_WIDTH_COMPARE = {method, compare, exportRecord}',
+    '})()', ''
+  ].join('\n')
+  const entry = 'docs/width/studio.js'
+  if (refresh) writeFileSync(join(source,entry),bundle)
+  else need(text(entry) === bundle,'Refresh shared Studio comparison via node tools/site.mjs --refresh')
   for (const ext of ['js','css']) {
     const full = text('port/independent/web/playground-lab.'+ext)
     const parts = Array.from(full.matchAll(slice), m => m[1])
@@ -63,12 +79,20 @@ function website() {
   }
   const files = new Map()
   for (const name of names) {
-    const relative = name === 'LICENSE' ? name : (name.startsWith('demo/') ? 'docs/' : 'docs/site/') + name
+    const relative = name === 'width/width_verify.py' ? 'tools/width_verify.py' :
+      name === 'LICENSE' ? name : (/^(demo|width)\//.test(name) ? 'docs/' : 'docs/site/') + name
     let content = regular(source, relative)
     if (name.startsWith('fonts/')) need(content.equals(regular(source,'shared/'+name)), 'Stale website font or notice')
     if (name === 'media/mark.svg') need(content.equals(regular(source,'port/mark.svg')), 'Stale mark')
     if (name === 'index.html' || name === 'README.md') {
-      content = Buffer.from(content.toString('utf8').replaceAll('../demo/index.html','demo/index.html').replaceAll('../../LICENSE','LICENSE'))
+      content = Buffer.from(content.toString('utf8').replaceAll('../demo/index.html','demo/index.html')
+        .replaceAll('../width/index.html','width/index.html').replaceAll('../../LICENSE','LICENSE'))
+    }
+    if (name === 'width/index.html' || name === 'width/width.css') {
+      content = Buffer.from(content.toString('utf8').replaceAll('../site/','../'))
+    }
+    if (name === 'width/VERIFY.md' || name === 'width/width.js') {
+      content = Buffer.from(content.toString('utf8').replaceAll('../../tools/width_verify.py','width_verify.py'))
     }
     files.set(name,content)
   }
@@ -113,6 +137,26 @@ function website() {
     ...Array.from(files.get('site.css').toString().matchAll(/url\("([^"]+)"\)/g), m => m[1]),
     ...Array.from(files.get('README.md').toString().matchAll(/\]\(([^)]+)\)/g), m => m[1])
   ]
+  const width = files.get('width/index.html').toString('utf8')
+  const widthURL = publicURL + 'width/'
+  need(width.includes('property="og:url" content="'+widthURL+'"') &&
+       width.includes('property="og:image" content="'+widthURL+'share.png"'), 'Wrong width social metadata')
+  paths.push('width/share.png')
+  const canonicalWidth = '<link rel="canonical" href="'+widthURL+'">'
+  need(width.includes(canonicalWidth),'Wrong width canonical URL')
+  const widthLinks = [
+    ...width.replace(canonicalWidth,'').matchAll(/(?:src|href|poster)="([^"]+)"/g),
+    ...files.get('width/width.css').toString('utf8').matchAll(/url\("([^"]+)"\)/g),
+    ...files.get('width/VERIFY.md').toString('utf8').matchAll(/\]\(([^)]+)\)/g)
+  ]
+  for (const [,url] of widthLinks) {
+    if (url.startsWith('#')) {
+      need(width.includes('id="' + url.slice(1) + '"'),'Missing width section ' + url)
+      continue
+    }
+    need(!/^(?:[a-z]+:|\/)/i.test(url),'Unexpected nonlocal width resource')
+    paths.push(posix.join('width',url))
+  }
   for (const path of paths) {
     const [resource,id] = path.split('#')
     const name = resource === 'index.html?lang=ru' ? 'index.html' : resource
@@ -156,7 +200,7 @@ function archive(output, writing) {
 function check(files, output) {
   const root = join(output,folder)
   need(lstatSync(output).isDirectory() && lstatSync(root).isDirectory(),'Expected a staged directory')
-  const dirs = ['demo','fonts','media']
+  const dirs = ['demo','fonts','media','width']
   const expected = [...files.keys(),...dirs].sort()
   const found = readdirSync(root)
   for (const dir of dirs) {
@@ -196,7 +240,8 @@ function serve(files, base, port) {
       return res.end()
     }
     if (!path.startsWith(base)) return stop(404)
-    const name = path.slice(base.length) || 'index.html'
+    const leaf = path.slice(base.length)
+    const name = leaf === 'width/' ? 'width/index.html' : leaf || 'index.html'
     const data = files.get(name)
     if (!data) return stop(404)
     const headers = {'Content-Type':type(name),'X-Content-Type-Options':'nosniff','Accept-Ranges':'bytes',

@@ -1,12 +1,20 @@
-[![ReverseMaxxing](assets/banner.png)](https://imranqsl212.github.io/ReverseMaxxing/)
+# ReverseMaxxing
 
-**ReverseMaxxing es una herramienta local de ingeniería inversa para archivos PE, ELF y Mach-O.** Examina funciones en ensamblador y pseudocódigo, sigue las llamadas y vincula tus notas a direcciones concretas.
+**Al introducir 9 píxeles, dos versiones del mismo programa devuelven 6 y 7. Con 11 píxeles, ambas devuelven 8.**
 
-[**Descargar Studio**](#descargar-studio) · [**Descargar Reader**](#descargar-reader) · [**Explorar el grafo de llamadas →**](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html#en) · [Descargar el código fuente](https://github.com/Imranqsl212/ReverseMaxxing/archive/refs/heads/main.zip) · [Documentación en inglés](docs/README.md)
+[Abrir la demostración local](docs/width/index.html) · [Comprobar los resultados en C](docs/width/VERIFY.md) · [Captura](docs/width/share.png) · [Límites de la prueba](docs/WIDTH_BENCH.md)
+
+Abre `docs/width/index.html` desde esta copia del proyecto. Funciona sin conexión en inglés y ruso, sin instalar Java ni subir archivos. Ghidra generó el High P-code y Studio 23 extrajo los cálculos. El navegador dibuja las miniaturas a partir de los valores registrados y comprueba las operaciones.
+
+[![La columna adicional desaparece al pasar de 9 a 11 píxeles.](assets/width-preview.gif)](docs/width/index.html)
 
 [English](README.md) · [Русский](README.ru.md) · [简体中文](README.zh-CN.md) · Español · [Português](README.pt.md) · [日本語](README.ja.md)
 
-[![Funciones, pseudocódigo, comparación con el código C original y desensamblado en Studio](assets/studio.gif)](assets/studio.png)
+**Studio 23 es una versión preliminar local para Mac con Apple Silicon.** Los instaladores de abajo corresponden a la compilación 21. La primera descarga de dependencias ocupa aproximadamente 734 MB en Windows, 749 MB en Linux y 887 MB en macOS.
+
+[**Descargar Studio**](#descargar-studio) · [**Descargar Reader**](#descargar-reader) · [**Explorar el grafo de llamadas →**](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html#en) · [Descargar el código fuente de la rama pública main](https://github.com/Imranqsl212/ReverseMaxxing/archive/refs/heads/main.zip) · [Documentación en inglés](docs/README.md)
+
+**ReverseMaxxing es una herramienta local de ingeniería inversa para archivos PE, ELF y Mach-O.** Examina funciones en ensamblador y pseudocódigo, sigue las llamadas y vincula tus notas a direcciones concretas.
 
 ## Descargar Studio
 
@@ -20,11 +28,13 @@ Extrae el archivo y ejecuta el programa de tu plataforma. La primera vez, Studio
 
 - **Windows x64** · `ReverseMaxxing-Studio.exe` abre una pestaña local del navegador. Esta compilación experimental no está firmada y aún no se ha ejecutado en Windows.
 - **macOS 14+ · Apple Silicon** · `ReverseMaxxing Studio.app` abre una ventana nativa. La aplicación tiene una firma local y no cuenta con la certificación de Apple.
-- **Linux x64** · `./ReverseMaxxing-Studio` abre una pestaña local del navegador. El servicio se ha probado en Debian 12 con emulación x86-64.
+- **Linux x64** · `./ReverseMaxxing-Studio` abre una pestaña local del navegador. El servicio se ha probado en Debian 12 con emulación x86-64. La interfaz de escritorio de Linux aún no se ha verificado.
 
 ## Descargar Reader
 
 **Reader 2.0.0 RC 2 · Compilación 21** es una versión candidata sin firma verificada del editor. Elige el ZIP para tu sistema operativo y procesador.
+
+Las versiones de Reader RC 2 para Windows, Linux y Mac con Intel son experimentales. Se comprobó la ejecución en Apple Silicon, la versión para Intel mediante Rosetta y el servicio en Debian. Los archivos para Windows se inspeccionaron sin ejecutarlos. [La prueba en seis plataformas](docs/DOWNLOADS.md) corresponde a RC 1.
 
 [![Descargar Reader para Windows x64 (ZIP)](assets/download-windows-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Windows-x64.zip) [![Descargar Reader para macOS Apple Silicon (ZIP)](assets/download-macos-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Reader-macOS-arm64.zip) [![Descargar Reader para Linux x64 (ZIP)](assets/download-linux-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Linux-x64.zip)<br>
 [![Descargar Reader para Windows ARM64 (ZIP)](assets/download-windows-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Windows-arm64.zip) [![Descargar Reader para macOS Intel (ZIP)](assets/download-macos-x64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Reader-macOS-x64.zip) [![Descargar Reader para Linux ARM64 (ZIP)](assets/download-linux-arm64.svg)](https://github.com/Imranqsl212/ReverseMaxxing/releases/download/v2.0.0-rc.2/ReverseMaxxing-Linux-arm64.zip)
@@ -46,6 +56,8 @@ Abre una copia del ejecutable de Reader en el propio Reader. Selecciona una secc
 **Compilar Reader.** Instala Go 1.26.4 y Python 3.12 o posterior. Desde la raíz del proyecto, ejecuta `python3 portable/release_test.py` en macOS o Linux, o `python portable/release_test.py` en Windows. El ZIP se genera en `build/portable/`. Consulta las [pruebas para x64 y ARM64](docs/PLATFORMS.md).
 
 **Privacidad.** No compartas los enlaces de sesión de Reader ni de Studio. Studio empieza en modo local. Antes de consultar un modelo, revisa el contenido y el destinatario. Un proyecto exportado puede incluir los archivos originales. [↗](PRIVACY.md)
+
+[![Funciones, pseudocódigo, comparación con el código C original y desensamblado en Studio](assets/studio.gif)](assets/studio.png)
 
 <details>
 <summary><strong>Ejemplo adicional en el navegador · Pixel Lab</strong></summary>
@@ -76,3 +88,5 @@ En un Apple M1 con Node.js 26.10.0, la mediana de 21 mediciones fue de 15,30 ms 
 </details>
 
 [Hoja de ruta](ROADMAP.md) · [Contribuir](CONTRIBUTING.md) · [Informar de un problema](https://github.com/Imranqsl212/ReverseMaxxing/issues/new/choose) · [Créditos y licencias](THIRD_PARTY_NOTICES.md) · [MIT](LICENSE)
+
+[![ReverseMaxxing](assets/banner.png)](https://imranqsl212.github.io/ReverseMaxxing/)

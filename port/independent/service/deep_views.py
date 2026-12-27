@@ -423,6 +423,34 @@ def select(db, pid, module, rva=None):
     return {"selection": {"module": module, "rva": rva}}
 
 
+def _import_implementation(db, pid, fn, outgoing):
+    """Offer a separate body, never replace the import or credit it as local code."""
+    if (fn["status"] != "partial" or not fn["thunk"] or fn["size"] != 1
+            or fn["reason"] not in ("external-placeholder", "no-instruction-listing")
+            or outgoing["next"] or len(outgoing["items"]) != 1):
+        return None
+    edge = outgoing["items"][0]
+    target = edge.get("target")
+    if (edge["kind"] != "import" or edge.get("computed") or edge.get("transfer") != "thunk"
+            or edge["status"] != "linked" or not target or target["module"] == fn["mid"]
+            or edge["truncated"] or edge["conflicts"] or len(edge["candidates"]) != 1):
+        return None
+    candidate = edge["candidates"][0]
+    if (candidate.get("mid"), candidate.get("rva")) != (target["module"], target["rva"]):
+        return None
+    # Check membership and the existing full body in this read transaction.
+    # Keep the payload on disk until the user explicitly follows the link.
+    row = db.execute("""SELECT m.sha256 FROM bindings b JOIN projects p ON p.id=b.pid
+        JOIN members s ON s.pid=p.id AND s.mid=b.target_mid
+        JOIN modules m ON m.mid=s.mid AND m.profile=p.profile
+        JOIN functions f ON f.mid=s.mid AND f.rva=b.target_rva
+        JOIN bodies t USING(fid)
+        WHERE p.id=? AND p.linked=1 AND b.status='linked' AND b.eid=?
+          AND b.target_mid=? AND b.target_rva=? AND f.status='ok' AND f.thunk=0""",
+        (pid, edge["id"], target["module"], target["rva"])).fetchone()
+    return dict(target, module_sha256=row[0]) if row else None
+
+
 def detail(db, pid, module, rva, refine=True):
     from .deep_facts import refine as properties
     from .deep_facts_observations import body_observations
@@ -453,5 +481,6 @@ def detail(db, pid, module, rva, refine=True):
         if origin:
             annotation["origin_project"] = origin
     return {"function": row, "body": data, "note": annotation,
+            "implementation": _import_implementation(db, pid, fn, outgoing),
             "incoming": incoming["items"], "outgoing": outgoing["items"],
             "more_incoming": incoming["next"], "more_outgoing": outgoing["next"]}

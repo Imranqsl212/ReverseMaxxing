@@ -2,6 +2,101 @@
 // the real app. No web content or native files are substituted in these steps.
 enum WindowChecks {
     typealias Step = (String, String, String)
+    // A local fixture may supply numbers and canonical RVAs only. No selectors,
+    // actions, script fragments, filenames or other text are supplied by the test.
+    struct Catalog: Decodable {
+        enum Mode: String, Decodable { case save, repeatVisit, reopen }
+        struct Call: Decodable { let site, target: String }
+        let id: String
+        let row, starts: Int
+        let rva: String
+        let outgoing: [Call]
+        let mode: Mode
+
+        var valid: Bool {
+            func address(_ value: String) -> Bool {
+                guard let n = UInt64(value.dropFirst(2), radix:16) else { return false }
+                return value == "0x" + String(n,radix:16)
+            }
+            return row > 0 && row <= starts && starts <= Int(Int32.max) && address(rva) &&
+                !outgoing.isEmpty && outgoing.count <= 16 &&
+                outgoing.allSatisfy { address($0.site) && address($0.target) } &&
+                Set(outgoing.map(\.site)).count == outgoing.count
+        }
+
+        var steps: [Step] {
+            guard valid, let call = outgoing.first else { return [] }
+            let site = call.site, target = call.target
+            let paused = "q('.dpa-bar[data-status=paused]')"
+            // Only the recent-project row on Home. The similarly named toolbar
+            // button starts analysis and must never be used by this check.
+            let recent = "q('.rm-home .rm-recents [data-deep=resume]')"
+            let rowButton = #"q('[data-deep=start][data-ordinal="\#(row)"][data-rva="\#(rva)"]')"#
+            let preview = #"q('[data-deep=preview-pane][data-status=preview][data-rva="\#(rva)"]')"#
+            let place = #"q('[data-deep=place][data-rva="\#(rva)"][data-site="\#(site)"]')"#
+            let instruction = #"q('[data-deep=preview-code] [role=option][data-rva="\#(site)"]')"#
+            let selected = "\(instruction)?.getAttribute('aria-selected')==='true'"
+            let save = #"q('[data-deep=place-save][data-site="\#(site)"]')"#
+            let saved = "\(place) && \(selected) && \(save)?.dataset.saved==='true'"
+            let pairs = outgoing.map { "['\($0.site)','\($0.target)']" }.joined(separator:",")
+            let outgoingPanel = #"[data-deep=range-calls][data-direction=out][data-status=indexed][data-rva="\#(rva)"]"#
+            let out = """
+                \(paused) && \(preview) && \(rowButton)?.getAttribute('aria-current')==='location' &&
+                q('\(outgoingPanel)') && !q('[data-deep=range-next]') &&
+                JSON.stringify(Array.from(document.querySelectorAll('\(outgoingPanel) [data-deep=range-call][data-source="\(rva)"]'),
+                    item=>[item.dataset.site,item.dataset.target]))===JSON.stringify([\(pairs)])
+                """
+            let edge = #"[data-deep=range-call][data-source="\#(rva)"][data-site="\#(site)"][data-target="\#(target)"]"#
+            let find = "q('\(outgoingPanel) \(edge) [data-deep=range-find]')"
+            let incoming = #"[data-deep=range-calls][data-direction=in][data-rva="\#(target)"]"#
+            let arrived = """
+                \(paused) && q('[data-deep=preview-pane][data-status=preview][data-rva="\(target)"]') &&
+                q('\(incoming) [data-deep=range-match]') && q('\(incoming) \(edge)')
+                """
+            let back = "q('[data-deep=back]:enabled').click()"
+            var result: [Step] = [
+                ("catalog-home", recent, "\(recent).click()"),
+                ("catalog-project", "\(paused) && q('[data-deep=early-index]')",
+                 "const b=q('[data-deep=early-index]'); if(b.getAttribute('aria-pressed')!=='true')b.click()")
+            ]
+            if mode != .save {
+                result += [
+                    ("catalog-bookmark", "\(paused) && \(place) && q('[data-deep=place-open]:enabled')",
+                     "q('[data-deep=place-open]').click()"),
+                    ("catalog-restored",
+                     #"\#(paused) && \#(preview) && \#(saved) && q('[data-deep=place-origin][data-site="\#(site)"]')"#,
+                     mode == .reopen ? "" : back)
+                ]
+                if mode == .reopen { return result }
+            }
+            result += [
+                ("catalog-ready",
+                 #"\#(paused) && !q('[data-deep=place-origin]') && q('[data-deep=early-pager][data-total="\#(starts)"]') && q('[data-deep=early-row]')"#,
+                 """
+                 const f=q('[data-deep=early-row]'); f.focus()
+                 Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(f,'\(row)')
+                 f.dispatchEvent(new Event('input',{bubbles:true}))
+                 """),
+                ("catalog-jump", "q('[data-deep=early-row]')?.value==='\(row)' && q('[data-deep=early-jump]:enabled')",
+                 "q('[data-deep=early-jump]').click()"),
+                ("catalog-row", rowButton, "\(rowButton).click()"),
+                ("catalog-preview", "\(paused) && \(preview) && q('[data-deep=range-open][aria-expanded=false]')",
+                 "q('[data-deep=range-open]').click()"),
+                ("catalog-reveal", "\(out) && \(find)", "\(find).scrollIntoView({block:'center'})"),
+                ("catalog-outgoing", "\(out) && \(find)", "\(find).click()"),
+                ("catalog-match", arrived, "q('\(incoming) \(edge)').scrollIntoView({block:'center'})"),
+                ("catalog-incoming", arrived, back),
+                ("catalog-back", out, mode == .save ? "\(instruction).click()" : "")
+            ]
+            if mode == .save {
+                result += [
+                    ("catalog-select", "\(paused) && \(selected) && \(save)?.disabled===false", "\(save).click()"),
+                    ("catalog-saved", "\(paused) && \(saved)", "")
+                ]
+            }
+            return result
+        }
+    }
     // Keep the original decimal tokens out of JavaScript Number and NSNumber.
     static let exactNumbers = "[9007199254740991,9007199254740992,9007199254740993,-9007199254740993,-9223372036854775808,9223372036854775807,18446744073709551615]"
     static let transferJSON = """
@@ -17,6 +112,15 @@ enum WindowChecks {
         ("else-inactive", "q('[data-pg=line][data-line=\"3\"][data-skipped=true]') && q('[data-pg=result]').textContent==='70'", "const f=q('[data-pg=input][data-field=count]');f.value='3';f.dispatchEvent(new Event('input',{bubbles:true}))"),
         ("else-restored", "q('[data-pg=trace]')?.textContent.includes('False') && q('[data-pg=result]').textContent==='90'", "q('.save-project').click()"),
         ("transfer-saved", "q('[data-pg=save][data-state=saved]')", "")
+    ]
+    static let width: [Step] = [
+        ("home", "q('[data-action=compare-builds]')", "q('[data-action=compare-builds]').click()"),
+        ("width-choose", "q('[data-width=open]')", "q('[data-width=open]').click()"),
+        ("width-first", "q('[data-width=input]')?.value==='9' && q('[data-width=result-a]')?.textContent.trim().startsWith('6') && q('[data-width=result-b]')?.textContent.trim().startsWith('7')", "q('[data-width=equal]').click()"),
+        ("width-equal", "q('[data-width=input]')?.value==='11' && q('[data-width=result-a]')?.textContent===q('[data-width=result-b]')?.textContent", "q('[data-width=back]').click()"),
+        ("width-back", "q('[data-width=input]')?.value==='9'", "q('[data-width=preview]').click()"),
+        ("width-export", "q('[data-width=record]')?.textContent.includes('studio-width/1') && !q('[data-width=record]').textContent.includes('_output_width')", "const el=q('[data-width=select-b]');el.value='2';el.dispatchEvent(new Event('change',{bubbles:true}))"),
+        ("width-control", "q('[data-width=summary]')?.textContent.includes('248') && q('[data-width=next]')?.disabled", "")
     ]
     static let onboarding: [Step] = [
         ("home","q('.rm-ctas > button.vg-open.primary:first-child')?.textContent.includes('Choose file') && !q('.rm-ctas > button.primary:not(.vg-open)') && q('[data-action=pixel]')?.textContent.includes('Pixel Lab') && q('[data-action=playground]') && q('[data-action=restore]') && q('[data-policy=offline]') && q('html').lang==='en' && !q('.rm-start') && q('.rm-home').scrollWidth<=q('.rm-home').clientWidth","q('[data-action=pixel]').click()"),

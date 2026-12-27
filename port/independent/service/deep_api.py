@@ -265,6 +265,12 @@ class Service:
         def activate(pid: ProjectID):
             return self.local().store.activate(pid)
 
+        @api.get("/deep/{pid}/integer-models")
+        def integer_models(pid: ProjectID, response: Response):
+            from .deep_integer import variants
+            response.headers["Cache-Control"] = "no-store"
+            return read(variants, pid)
+
         @api.get("/deep/{pid}/modules")
         def modules(pid: ProjectID, cursor: str | None = None, limit: PageSize = 60):
             return read(deep_views.inventory, pid, "modules", cursor, limit)

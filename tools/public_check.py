@@ -191,8 +191,8 @@ class AssetReferences(HTMLParser):
                 require(fields.get("content"), "Missing social preview reference")
                 # Social crawlers require an absolute URL. Check its local counterpart too.
                 url = fields["content"]
-                image = fields.get("property") != "og:video" and url == PAGES + "media/social.png"
-                self.references.append("media/social.png" if image else url)
+                images = {PAGES + "media/social.png": "media/social.png", PAGES + "width/share.png": "share.png"}
+                self.references.append(images.get(url, url) if fields.get("property") != "og:video" else url)
         if tag == "style":
             self.in_style = True
         for key,value in attrs:
@@ -201,7 +201,7 @@ class AssetReferences(HTMLParser):
             if key in ("href", "src", "poster", "xlink:href", "action", "formaction"):
                 if tag == "a" and key == "href" and urlsplit(value).scheme in ("https","http","mailto"):
                     continue
-                if tag == "link" and key == "href" and dict(attrs).get("rel") == "canonical" and value == PAGES:
+                if tag == "link" and key == "href" and dict(attrs).get("rel") == "canonical" and value in (PAGES, PAGES + "width/"):
                     continue
                 self.references.append(value)
             elif key == "style":
@@ -305,7 +305,7 @@ def check_web(paths):
     if "docs/site/index.html" in paths:
         # In the repository, the same site links to its sibling demo and root
         # license. The standalone packager rewrites these into the site itself.
-        site = {p:file for p,file in paths.items() if p.startswith("docs/site/") or p in ("docs/demo/index.html","LICENSE")}
+        site = {p:file for p,file in paths.items() if p.startswith(("docs/site/", "docs/width/")) or p in ("docs/demo/index.html","LICENSE")}
         check_asset_group(site)
 
 

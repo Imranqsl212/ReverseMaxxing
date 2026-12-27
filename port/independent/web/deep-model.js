@@ -88,7 +88,7 @@ export function manifest(plan,title,base,memory='auto'){
 
 // Wait for a receipt before cancelling. This prevents an in-flight creation
 // or file write from racing a cancellation with an unknown project ID.
-export async function importDeep({api,plan,title,base,memory,signal,update}){
+export async function importDeep({api,plan,title,base,memory,signal,update,deferStart=false}){
   const check=()=>{if(signal.aborted)throw fail('cancelled')}
   check()
   const created=await api('/deep',{method:'POST',body:manifest(plan,title,base,memory)})
@@ -123,6 +123,8 @@ export async function importDeep({api,plan,title,base,memory,signal,update}){
     }
     check()
     update({id,index:plan.files.length,offset:0,processed,received,free,estimate,reserve})
+    check()
+    if(deferStart)return {id,received,processed}
     const status=await post(api,path+'/start')
     check()
     if(status?.id!==id)throw fail('identity')
@@ -131,6 +133,49 @@ export async function importDeep({api,plan,title,base,memory,signal,update}){
     let cancelError
     try{await post(api,path+'/cancel')}catch(reason){cancelError=reason}
     throw Object.assign(error,{project:id,cancelError})
+  }
+}
+
+// Finish both transfers before starting either analysis. The existing service
+// owns the queue and the heap. Cancellation must only target IDs created here.
+export async function queueBuildFolders({api,plans,signal,update}){
+  const check=()=>{if(signal.aborted)throw fail('cancelled')}
+  check()
+  if(plans.length!==2||plans.some(plan=>!plan?.files.length))throw fail('count')
+  const memory='compact'
+  const titles=plans.map((plan,i)=>'AB'[i]+' · '+Array.from(plan.name).slice(0,116).join(''))
+  for(const [i,plan] of plans.entries())manifest(plan,titles[i],null,memory)
+  const disk=await api('/deep/capacity',{signal})
+  check()
+  const budget=selectionSpace({
+    bytes:plans[0].bytes+plans[1].bytes,
+    entries:{length:plans[0].entries.length+plans[1].entries.length},
+    largest:Math.max(plans[0].largest,plans[1].largest)
+  },disk)
+  if(!budget||budget.shortfall>0n)throw fail('space')
+  const receipts=[],jobs=[]
+  try{
+    for(const [side,plan] of plans.entries()){
+      check()
+      const receipt=await importDeep({api,plan,title:titles[side],memory,signal,deferStart:true,
+        update:progress=>update({side,progress})})
+      if(receipts.some(previous=>previous.id===receipt.id))throw fail('identity')
+      receipts.push(receipt)
+    }
+    for(const {id} of receipts){
+      check()
+      const row=await post(api,projectURL(id)+'/start')
+      if(row?.id!==id)throw fail('identity')
+      jobs.push(row)
+    }
+    check()
+    return jobs
+  }catch(error){
+    for(const {id} of receipts){
+      if(jobs.some(r=>r.id===id&&['complete','partial','error','cancelled'].includes(r.status)))continue
+      try{await post(api,projectURL(id)+'/cancel')}catch(reason){error.cancelError=reason}
+    }
+    throw error
   }
 }
 

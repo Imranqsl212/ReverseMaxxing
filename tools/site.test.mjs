@@ -25,7 +25,7 @@ function read(dir,name) { return readFileSync(join(dir,folder,name)) }
 function good(...args) {
   const p = run(...args)
   assert.equal(p.status,0,p.stderr)
-  assert.match(p.stdout,/Validated 18 static files/)
+  assert.match(p.stdout,/Validated 29 static files/)
 }
 function invalid(expected,...args) {
   const p = run(...args)
@@ -95,7 +95,8 @@ test('Studio leads the page and the browser opens the map with an explicit scope
   assert.match(hero,/PE, ELF and Mach-O/)
   assert.match(hero,/media\/studio\.png/)
   assert.match(hero,/href="\.\.\/demo\/index\.html#en" data-lesson="map"/)
-  assert.match(hero,/only the map and Pixel Lab/)
+  assert.match(hero,/href="\.\.\/width\/index\.html" data-width-link/)
+  assert.match(hero,/thumbnails, map and Pixel Lab/)
   assert.doesNotMatch(hero,/class="sample"/)
   assert.ok(html.indexOf('id="editions"')<html.indexOf('id="pixel-lab"'))
 })
@@ -187,6 +188,15 @@ test('Two site archives are identical in fresh directories, including a Unicode 
   const page = read(a,'index.html').toString()
   assert.doesNotMatch(assetReferences(page),/(?:src|href|poster)="(?:\.\.|\/|https?:)/)
   assert.match(page,/href="demo\/index\.html"/)
+  assert.match(page,/href="width\/index\.html"/)
+  assert.deepEqual(read(a,'width/width_verify.py'),readFileSync(join(root,'tools/width_verify.py')))
+  for (const name of ['index.html','width.css','width.js','studio.js','observations.js','observations.csv','selected.json','fixture.py','VERIFY.md','share.png']) {
+    const file = 'width/' + name
+    let expected = readFileSync(join(root,'docs',file))
+    if (['index.html','width.css'].includes(name)) expected = Buffer.from(expected.toString().replaceAll('../site/','../'))
+    if (['VERIFY.md','width.js'].includes(name)) expected = Buffer.from(expected.toString().replaceAll('../../tools/width_verify.py','width_verify.py'))
+    assert.deepEqual(read(a,file),expected)
+  }
   assert.match(page,/href="LICENSE"/)
   assert.deepEqual(read(a,'demo/index.html'),readFileSync(join(root,'docs/demo/index.html')))
   assert.deepEqual(read(a,'LICENSE'),readFileSync(join(root,'LICENSE')))

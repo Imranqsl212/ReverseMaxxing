@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en" data-type="software">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="page-type" content="software">
+  <meta name="site-kind" content="software">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#090b0a">
+  <title>The extra pixel · ReverseMaxxing Studio</title>
+  <meta name="description" content="Change the input width and compare two recorded builds of a C thumbnail function, down to the integer rounding step.">
+  <meta property="og:title" content="The extra pixel · ReverseMaxxing Studio">
+  <meta property="og:description" content="At 9 pixels the outputs differ. At 11 they agree. Follow the calculation in both builds.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://imranqsl212.github.io/ReverseMaxxing/width/">
+  <meta property="og:image" content="https://imranqsl212.github.io/ReverseMaxxing/width/share.png">
+  <meta property="og:image:alt" content="Two pixel landscapes show 6 and 7 columns for the same input width.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="canonical" href="https://imranqsl212.github.io/ReverseMaxxing/width/">
+  <link rel="icon" href="../site/media/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="width.css">
+  <script src="studio.js" defer></script>
+  <script src="observations.js" defer></script>
+  <script src="width.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="wrap toolbar">
+      <a class="skip" href="#compare" data-ru="К сравнению">Skip to comparison</a>
+      <a class="brand" href="../site/index.html"><img src="../site/media/mark.svg" width="31" height="24" alt="">ReverseMaxxing</a>
+      <div class="sharing">
+        <button id="copy" type="button" aria-label="Copy link" data-label-ru="Скопировать ссылку">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 15 6-6m-4.5-1.5 2-2a4.25 4.25 0 0 1 6 6l-2 2m-3 3-2 2a4.25 4.25 0 0 1-6-6l2-2"/></svg>
+          <span data-ru="Скопировать ссылку">Copy link</span>
+        </button>
+        <button type="button" id="locale" lang="ru" aria-label="Русский">RU</button>
+      </div>
+    </div>
+    <div class="wrap share" hidden>
+      <span role="status" id="copyStatus"></span>
+      <input id="manual" readonly spellcheck="false" aria-labelledby="copyStatus" hidden>
+    </div>
+  </header>
+
+  <main class="wrap" id="compare" tabindex="-1" data-enter>
+    <div class="intro">
+      <div>
+        <h1 data-ru="Лишний пиксель">The extra pixel</h1>
+        <p data-ru="Программа на C вычислила только ширину. Браузер рисует обе миниатюры по записанным результатам и проверяет арифметику.">The C program calculated widths only. Your browser draws both thumbnails from recorded results and checks the arithmetic.</p>
+      </div>
+      <div class="picker" role="group" aria-label="Compare build A with" data-label-ru="Сравнить сборку A с">
+        <button type="button" data-pair="B" aria-pressed="true"><b>A / B</b><span data-ru="Округление">Rounding</span></button>
+        <button type="button" data-pair="A_prime" aria-pressed="false"><b>A / A′</b><span data-ru="Оптимизация">Optimization</span></button>
+      </div>
+    </div>
+    <noscript><p>Enable JavaScript to compare widths, or run <a href="fixture.py">fixture.py</a> locally using the <a href="VERIFY.md">verification guide</a>.</p></noscript>
+    <p role="alert" id="error" hidden></p>
+    <div class="experiment" hidden>
+      <div class="frame">
+        <div class="control">
+          <label for="width" data-ru="Ширина на входе">Input width</label>
+          <div class="scale">
+            <span>8</span>
+            <input id="width" type="range" min="8" max="255" value="9" step="1" aria-valuetext="9 px">
+            <span>255</span>
+          </div>
+          <div class="stepper">
+            <button type="button" id="less" aria-label="Decrease by one pixel" data-label-ru="Уменьшить на пиксель">−</button>
+            <output for="width" id="current"></output>
+            <button type="button" id="more" aria-label="Increase by one pixel" data-label-ru="Увеличить на пиксель">+</button>
+          </div>
+        </div>
+
+        <div class="comparison">
+          <div class="side">
+            <div class="label"><span><span data-ru="Сборка">Build</span> A</span><strong id="a"></strong></div>
+            <canvas id="left" role="img"></canvas>
+          </div>
+          <div class="side">
+            <div class="label"><span><span data-ru="Сборка">Build</span> <span id="other"></span></span><strong id="b"></strong></div>
+            <canvas id="right" role="img"></canvas>
+          </div>
+        </div>
+
+        <div class="findings">
+          <p id="result" role="status" aria-atomic="true"></p>
+          <div class="actions">
+            <button type="button" id="back" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5-6 6 6 6M3 11h12a5 5 0 0 1 5 5v3"/></svg>
+              <span></span>
+            </button>
+            <button type="button" id="contrast"></button>
+            <button type="button" id="why" data-step="why" aria-expanded="false" aria-controls="details" data-ru="Почему?">Why?</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="analysis">
+        <div class="summary">
+          <p id="count"></p>
+          <div class="tools">
+            <button type="button" data-step="studio" aria-expanded="false" aria-controls="details" data-ru="Данные Studio">Studio evidence</button>
+            <button type="button" data-step="source" aria-expanded="false" aria-controls="details" data-ru="Код на C">C source</button>
+            <button type="button" data-step="verify" aria-expanded="false" aria-controls="details" data-ru="Проверить">Verify</button>
+          </div>
+        </div>
+        <section id="details" aria-labelledby="heading" hidden>
+          <h2 id="heading" tabindex="-1"></h2>
+          <div id="body"></div>
+          <div class="follow">
+            <button id="next" type="button"></button>
+            <button id="close" type="button" data-ru="К ползунку">Back to slider</button>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

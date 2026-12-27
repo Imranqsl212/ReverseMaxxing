@@ -74,7 +74,7 @@ def web(dest, *, build=None):
                  "deep-action-words.js", "deep-action-search.js", "deep-action-picker.js",
                  "deep-export-layout.js",
                  "deep-operations.js", "deep-arguments.js", "deep-place.js", "deep-declarations.js", "deep-frame-route.js",
-                 "deep-references.js", "deep-calculations.js", "deep-switches.js", "deep-fragment.js",
+                 "deep-references.js", "deep-calculations.js", "width-model.js", "width-sample.js", "width-ui.js", "deep-switches.js", "deep-fragment.js",
                  "playground-lab.js", "playground-lab.css", "review.js", "reading.js",
                  "editor.js", "editor.css", "worksheet.js", "playground.js", "playground.css", "pipeline.js", "pipeline.css", "arithmetic.js",
                  "arithmetic.css", "debug.js", "debug.css", "findbytes.js", "runtime-worker.js", "runtime.js", "lessons.js"):

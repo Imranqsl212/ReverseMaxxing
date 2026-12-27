@@ -47,6 +47,29 @@ class Graph(unittest.TestCase):
         self.assertFalse(graph.link_page(self.store, pid, 0))
         return pid, mids
 
+    def test_separate_import_implementation_requires_unique_completed_provider(self):
+        pid, (app, lib) = self._graph()
+        source = (pid, app, "0x1020")
+        with self.store.db(True) as db:
+            db.execute("UPDATE functions SET status='partial',reason='external-placeholder',size=1,thunk=1 "
+                       "WHERE mid=? AND rva='0x1020'", (app,))
+            db.execute("""UPDATE edges SET raw=json_set(raw,'$.origin','Ghidra thunk')
+                          WHERE mid=? AND kind='import'""", (app,))
+        self.assertIsNone(self.read(views.detail, *source)["implementation"])
+        with self.store.db(True) as db:
+            db.execute("UPDATE functions SET status='ok' WHERE mid=? AND rva='0x1000'", (lib,))
+            db.execute("INSERT INTO bodies SELECT fid,? FROM functions WHERE mid=? AND rva='0x1000'",
+                       (b"payload is deliberately never decoded here", lib))
+        result = self.read(views.detail, *source)
+        self.assertEqual(result["function"]["status"], "partial")
+        self.assertEqual(result["function"]["module"], app)
+        self.assertEqual(result["implementation"]["module"], lib)
+        self.assertEqual(result["implementation"]["rva"], "0x1000")
+        self.assertIsNone(result["body"])
+        with self.store.db(True) as db:
+            db.execute("UPDATE projects SET linked=0 WHERE id=?", (pid,))
+        self.assertIsNone(self.read(views.detail, *source)["implementation"])
+
     def test_link_chain_and_reverse_with_identical_offsets(self):
         pid, (app, lib) = self._graph()
         path = self.read(graph.route, pid, app, "0x1000", lib, "0x1010")

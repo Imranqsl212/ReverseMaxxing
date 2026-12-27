@@ -1111,6 +1111,14 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
             t('Unresolved type. Pseudocode may infer a different signature.',
               'Тип не установлен. Псевдокод может содержать другую оценку сигнатуры.'))),
         h(SymbolOrigin,{row,symbol}),
+        detail.implementation&&h('div',tag('import-body',{className:'dpa-head'}),
+          button(t('Open library implementation','Открыть реализацию в библиотеке'),
+            ()=>visit(detail.implementation),tag('visit-implementation',{className:'dpa-link'})),
+          h('code',{title:detail.implementation.module_sha256},
+            detail.implementation.module_name+' · '+detail.implementation.name+
+            ' · RVA '+detail.implementation.rva+' · '+detail.implementation.module_sha256.slice(0,12)),
+          small(t('One declared supplier. This body belongs to a different module.',
+            'Установлен один поставщик. Тело функции находится в другом модуле.'))),
         placeholder?h('p',tag('external-placeholder',{className:'dpa-warn','data-reason':'external-placeholder'}),
           t('Ghidra recorded a reference to an external function in its uninitialized EXTERNAL block. This entry has no implementation. Check the target under Links.',
             'Это служебная запись Ghidra в неинициализированном блоке EXTERNAL. Здесь нет реализации внешней функции. Сверьте цель в разделе «Связи».')):
