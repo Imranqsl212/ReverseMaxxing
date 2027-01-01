@@ -135,7 +135,7 @@ editor.mount(app,api,ORIGINS,TOKEN)
 
 @api.get("/health")
 def health():
-    return {"version": "2.0.1", "channel": "Next", "build": 23, "status": "ok", "engine": evidence.engine_id()}
+    return {"version": "2.0.1", "channel": "Next", "build": 24, "status": "ok", "engine": evidence.engine_id()}
 
 
 @api.get("/engines")

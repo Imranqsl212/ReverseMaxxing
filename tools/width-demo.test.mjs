@@ -150,7 +150,7 @@ test('Studio health, native bundle and comparison footer agree on the preview bu
   const source=path=>readFileSync(new URL('../port/'+path,import.meta.url),'utf8')
   const native=source('Info.plist').match(/<key>CFBundleVersion<\/key>\s*<string>(\d+)<\/string>/)
   const service=source('independent/service/app.py').match(/"build":\s*(\d+)/)
-  assert.equal(native?.[1],'23')
+  assert.equal(native?.[1],'24')
   assert.equal(service?.[1],native[1])
   assert.ok(source('independent/web/app.js').includes('ReverseMaxxing Studio '+native[1]))
 })

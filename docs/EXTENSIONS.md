@@ -146,3 +146,9 @@ SDK проверяет обязательные поля, непрерывнос
 [Studio Next build 21](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-next.21) accepts the optional field `"exporter": {"format":"rmx-evidence-v1","output":"json"}`. See [the complete definition](../examples/review-export.json) and [review workflow](REVIEWS.md). An enabled report adds a manual preview button to the saved review. The only outputs are `json` for [Reader RC 2](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/v2.0.0-rc.2) and `html` for offline reading. The extension receives no file handles, executable templates or permission to include excerpts. The user inspects and saves the exact payload. Reports without this field keep their v1 behavior. Earlier Studio builds reject the unfamiliar field. Remove it to use just the metrics there.
 
 В Studio Next начиная со сборки 21 необязательный параметр `exporter` добавляет кнопку предпросмотра в сохранённый разбор. Поддерживаются только JSON для Reader RC 2 и автономный HTML. [Пример расширения](../examples/review-export.json) · [Как вернуть отзыв](REVIEWS.md#разбор-двух-сборок). Автор сам решает, добавлять ли фрагменты, и проверяет содержимое. Для старой Studio удалите поле `exporter`. Метрики SDK v1 останутся доступны.
+# Состояние SDK в Studio 24
+
+Доступный интерфейс расширений поддерживает декларативные отчёты.
+Произвольный исполняемый код и доступ расширения к сети или файловой
+системе не предоставляются. Изолированные панели и визуализации остаются
+задачей дальнейшей разработки. См. [состояние реализации](../IMPLEMENTATION_STATUS.md).

@@ -796,8 +796,68 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
       h(Site,{row:{...row,via:row.operations?.filter(id=>id!==row.operation)},jump,ops}))
   }
 
-  function ValueTrace({path,row,query,jump,close}){
+  function ValuePreview({path,row,body,selection,jump}){
+    const [inputs,edit]=useState({}),[result,show]=useState(null),[error,fail]=useState(''),[pending,wait]=useState(false)
+    const request=useRef(0)
+    useEffect(()=>()=>{request.current++},[])
+    useEffect(()=>{
+      request.current++;wait(false);show(null);fail('')
+    },[selection])
+    const parameters=(body?.parameters||[]).filter(p=>Number.isInteger(p.index)&&[1,2,4,8].includes(p.size)).slice(0,32)
+    async function calculate(event){
+      event.preventDefault()
+      const id=++request.current
+      wait(true);fail('');show(null)
+      try{
+        const values=Object.fromEntries(Object.entries(inputs).filter(([,v])=>v.trim()).map(([k,v])=>[k,v.trim()]))
+        const data=await post(api,path+'/value-preview',{...targetOf(row),...selection,inputs:values})
+        if(id===request.current)show(data)
+      }catch(e){if(id===request.current)fail(e.message)}
+      finally{if(id===request.current)wait(false)}
+    }
+    function change(index,value){
+      request.current++;wait(false);show(null);fail('')
+      edit(old=>({...old,[index]:value}))
+    }
+    const reason={
+      'input-required':t('A parameter needs a value.','Укажите значение параметра.'),
+      'unsupported-operation':t('Operation is not supported.','Операция не поддерживается.'),
+      'unsupported-width':t('Width is not supported.','Разрядность не поддерживается.'),
+      'operand-width':t('Operand widths could not be matched.','Разрядности операндов не совпали.'),
+      'undefined-division':t('Division is undefined for these inputs.','Деление для этих входов не определено.'),
+      'trace-limit':t('The calculation reached its limit.','Достигнут предел расчёта.'),
+      'cycle':t('The value depends on a cycle.','Значение зависит от цикла.'),
+      'definition-unavailable':t('The definition is unavailable.','Определение недоступно.'),
+      'parameter-unavailable':t('The parameter is unavailable.','Параметр недоступен.')
+    }
+    const formats=value=>h('dl',{className:'dpa-counts'},
+      ...[['Decimal',value.decimal],['Hex',value.hex],['Binary',value.binary],
+        [t('Signed decimal','Знаковое десятичное'),value.signed]].map(([label,text])=>
+        h('div',{key:label},h('dt',null,label),h('dd',null,h('code',null,text)))))
+    return h('section',{className:'dpa-value-preview'},
+      h('h4',null,t('Integer preview','Проверка целого значения')),
+      small(t('Inputs are hypothetical. Results use recorded High P-code and fixed-width integers. Calls, memory and merges remain unknown.',
+        'Входы задаются для примера. Расчёт использует записанный High P-code и целые фиксированной разрядности. Вызовы, память и слияния остаются неизвестными.')),
+      h('form',{onSubmit:calculate},
+        ...parameters.map(p=>h('label',{key:p.index},(p.name||('p'+p.index))+' · '+bits(p.size*8),
+          h('input',{type:'text',value:inputs[p.index]||'',maxLength:70,placeholder:'0 / 0x0 / 0b0',
+            onChange:e=>change(p.index,e.target.value)}))),
+        (body?.parameters?.length||0)>32&&small(t('Only the first 32 parameters are shown.','Показаны первые 32 параметра.')),
+        h('button',{type:'submit',disabled:pending},t('Calculate','Рассчитать'))),
+      error&&h('p',{role:'alert',className:'dpa-warn'},error),
+      result&&h(Fragment,null,
+        result.value?formats(result.value):hint(t('No result for these inputs.','Для этих входов результат неизвестен.')),
+        result.partial&&small(t('Evidence is incomplete. ','Данные неполны. '),
+          ...result.reasons.map(r=>reason[r]||r).join(' · ')),
+        !!result.steps.length&&h(Fold,{title:t('Calculation steps','Шаги расчёта'),open:true},()=>
+          h(Rows,{items:result.steps,render:step=>h('div',{className:'dpa-fact'},
+            button(step.opcode+' · '+step.address,()=>jump('address',step.address),{className:'dpa-link'}),
+            h('p',null,step.inputs.map(v=>v.hex).join(' · '),' → ',step.value.hex))}))))
+  }
+
+  function ValueTrace({path,row,body,query,jump,close}){
     const [direction,show]=useState('both')
+    const [selection,selectValue]=useState(query)
     const {data,error,loading,retry}=useRead(queryURL(path+'/trace',{...targetOf(row),...query,direction}))
     const head=useRef()
     useLayoutEffect(()=>{head.current?.focus()},[])
@@ -811,6 +871,9 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
           h('strong',null,item.parameter!=null?name('parameter')+' '+(item.parameter+1):item.opcode),
         h('small',null,[item.width&&bits(item.width),item.block!=null&&t('Block ','Блок ')+item.block,
           item.lines?.length?'L'+item.lines.join(' · L'):''].filter(Boolean).join(' · ')),
+        item.width&&item.width<=64&&button(t('Inspect value','Проверить значение'),
+          ()=>selectValue(item.parameter!=null?{parameter:item.parameter}:{operation:item.operation}),
+          {className:'dpa-link'}),
         ...item.links.map((link,i)=>{
           const next=nodes.get(link.target)
           if(!next)return null
@@ -831,7 +894,8 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
       loading&&busy(),h(Failure,{error,retry}),
       data?.partial&&hint(t('Incomplete trace. ','Неполный путь. ')+data.reasons.join(' · ')),
       data&&!nodes.size&&small(t('No verified dependencies in this direction.','В этом направлении подтверждённых зависимостей нет.')),
-      h(Rows,{items:[...nodes.values()],render}))
+      h(Rows,{items:[...nodes.values()],render}),
+      h(ValuePreview,{path,row,body,selection,jump}))
   }
 
   function Uses({body,jump,ops,refine,toggle,path,row,ask,detail,visit,index}){
@@ -851,7 +915,7 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
       ['calls',t('Call arguments','Аргументы вызовов'),Calls]
     ]
     return h(TraceAction.Provider,{value:explore},
-      trace&&h(ValueTrace,{path,row,query:trace.query,jump,close:()=>explore(null)}),
+      trace&&h(ValueTrace,{path,row,body,query:trace.query,jump,close:()=>explore(null)}),
       h('div',{className:'dpa-uses',hidden:!!trace},
       h('label',{className:'dpa-check'},
         h('input',tag('refine',{type:'checkbox',checked:refine,onChange:e=>toggle(e.target.checked)})),
@@ -1149,5 +1213,5 @@ export function createInspector(React,{t,api,notify,useRead,button,tag,status,la
             tab==='notes'&&h(Notes,{path,row,note,refresh,reviewNote})))))
   }
 
-  return {Code,FunctionView,Edge,Reference,FailedNotes,factLabel:name,useNoteChanges}
+  return {Code,FunctionView,ValuePreview,Edge,Reference,FailedNotes,factLabel:name,useNoteChanges}
 }

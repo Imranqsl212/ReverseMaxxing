@@ -1,5 +1,11 @@
 # Contributing to ReverseMaxxing
 
+# Проверка Studio 24
+
+Для изменений сравнения и проверки значений используйте [сценарии замеров](BENCHMARKS.md).
+Добавляйте новые файлы в отсортированный [список исходников](tools/source-files.txt).
+При изменении хранения проверяйте открытие старых проектов и сохранность заметок.
+
 [Русская инструкция](#как-помочь-reversemaxxing) · [Architecture](docs/AI_CONTEXT.md) · [Public tests](docs/TESTING.md) · [Support](SUPPORT.md) · [Private reporting](SECURITY.md)
 
 Read the [community guidelines](CODE_OF_CONDUCT.md). Start with the [live demo](https://imranqsl212.github.io/ReverseMaxxing/demo/index.html) or [downloaded HTML](docs/demo/index.html). It runs from disk. To make changes, use an extracted source archive or a normal checkout and the [build guide](docs/BUILD.md). Only the Studio build requires separate Mac kits.

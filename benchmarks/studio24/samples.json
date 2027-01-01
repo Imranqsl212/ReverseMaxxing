@@ -1,0 +1,25 @@
+{
+  "scope": "Only the listed inputs were executed. No equivalence claim.",
+  "cases": {
+    "image": {
+      "cases": 135,
+      "optimization_outputs_match": true,
+      "changed_variant_differences": 120
+    },
+    "audio": {
+      "cases": 131,
+      "optimization_outputs_match": true,
+      "changed_variant_differences": 0
+    },
+    "text": {
+      "cases": 132,
+      "optimization_outputs_match": true,
+      "changed_variant_differences": 0
+    },
+    "number": {
+      "cases": 133,
+      "optimization_outputs_match": true,
+      "changed_variant_differences": 0
+    }
+  }
+}

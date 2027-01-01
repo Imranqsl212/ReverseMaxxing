@@ -11,7 +11,7 @@ from typing import Annotated, Literal
 from fastapi import HTTPException, Request, Response
 from pydantic import Field
 
-from . import deep_catalog, deep_export_layout, deep_graph, deep_groups, deep_inputs, deep_questions, deep_reports, deep_views
+from . import deep_catalog, deep_export_layout, deep_graph, deep_groups, deep_inputs, deep_performance, deep_questions, deep_reports, deep_views
 from .deep_runner import Runner
 from .deep_store import DeepStore, project
 from .models import Model
@@ -31,6 +31,12 @@ class Selection(Model):
 class Location(Model):
     module: ModuleID
     rva: RVA
+
+
+class ValuePreview(Location):
+    operation: str | None = Field(default=None, max_length=32)
+    parameter: int | None = Field(default=None, strict=True, ge=0, lt=512)
+    inputs: dict[str, str] = Field(default_factory=dict, max_length=32)
 
 
 class Place(Location):
@@ -158,6 +164,7 @@ class Service:
         self._verifying = asyncio.Lock()
         self._declaring = asyncio.Lock()
         self._export_partitions = deep_export_layout.PartitionCache()
+        self._performance = deep_performance.Sampler()
         self._runner = None
 
     def local(self):
@@ -173,6 +180,7 @@ class Service:
             await self._runner.close()
             self._runner = None
         self._export_partitions.clear()
+        self._performance.clear()
 
     def read(self, method, *args, **kwargs):
         with self.local().store.db() as db:
@@ -235,6 +243,12 @@ class Service:
             compatible = info["profile"] in (store.profile, store.compact_profile)
             return dict(info, compatible=compatible, resumable=compatible and info["resumable"],
                         profiles={"standard": store.profile, "compact": store.compact_profile})
+
+        @api.get("/deep/{pid}/performance")
+        def performance(pid: ProjectID, response: Response):
+            response.headers["Cache-Control"] = "no-store"
+            store = self.local().store
+            return read(self._performance.sample, pid, store.root, store.database)
 
         @api.post("/deep/{pid}/revision")
         async def new_revision(pid: ProjectID, item: Rebuild, request: Request, response: Response):
@@ -582,6 +596,17 @@ class Service:
                 raise HTTPException(409, "This function is still pending.")
             return trace_value(record, operation=operation, parameter=parameter, direction=direction, limit=64)
 
+        @api.post("/deep/{pid}/value-preview")
+        def value_preview(pid: ProjectID, change: ValuePreview):
+            from .deep_value import preview
+            record = read(deep_views.body, pid, change.module, change.rva)
+            if record is None:
+                raise HTTPException(409, "This function is still pending.")
+            try:
+                return preview(record, operation=change.operation, parameter=change.parameter, inputs=change.inputs)
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from None
+
         @api.post("/deep/{pid}/question")
         def answer(pid: ProjectID, change: Question):
             return read(deep_questions.answer, pid, change.model_dump(exclude_none=True))
@@ -609,6 +634,11 @@ class Service:
                     rva: RVA | None = None, support: ProjectID | None = None,
                     cursor: str | None = None, limit: PageSize = 60):
             return read(deep_reports.comparison, pid, other, module, rva, support, cursor, limit)
+
+        @api.get("/deep/{pid}/compare-inventory")
+        def compare_inventory(pid: ProjectID, other: ProjectID, side: Literal["before", "after"] = "before",
+                              cursor: str | None = None, limit: PageSize = 60):
+            return read(deep_reports.inventory_changes, pid, other, side, cursor, limit)
 
         @api.get("/deep/{pid}/report")
         def report(pid: ProjectID):

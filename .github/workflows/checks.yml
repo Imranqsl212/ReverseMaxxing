@@ -66,12 +66,14 @@ jobs:
       - name: Check the offline viewer in a clean browser
         run: |
           npm ci --prefix tools/browser --ignore-scripts --no-audit --no-fund
+          npm ci --prefix port --ignore-scripts --no-audit --no-fund
           export NODE_PATH="$PWD/tools/browser/node_modules"
           export RMX_BROWSER="$(command -v google-chrome)"
           test -n "$RMX_BROWSER"
           node tools/demo-ui.cjs
           node tools/lesson-proof-ui.cjs
           node tools/studio-ui.cjs
+          node tools/studio/studio24-ui.cjs
           node tools/editor-ui.cjs
           node tools/pipeline-ui.cjs
           node tools/arithmetic-ui.cjs

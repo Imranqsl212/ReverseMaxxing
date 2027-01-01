@@ -1,5 +1,12 @@
 # Private reporting
 
+# Локальные проверки значений
+
+Проверка значений использует сохранённый High P-code и условные входы.
+Она не запускает анализируемый файл. Для вызовов, памяти и слияний
+результат может остаться неизвестным. При сообщении об ошибке удалите
+личные пути, токены и содержимое файлов.
+
 Studio Next build 21 and Reader 2.0.0 RC 2 are evaluation builds. The project does not yet promise a response time, maintenance window or support period for an earlier build.
 
 **Keep sensitive reports private.** Do not put a personal library, access token, API key, local Reader address, memory dump, chat, build input archive or confidential sample in a public issue, screenshot or pull request.

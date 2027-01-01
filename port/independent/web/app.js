@@ -1147,7 +1147,7 @@ function Utility({view}) {
         return code?code+'   '+(Object.hasOwn(instructions,code)?instructions[code]:uiText("No reference entry",'Нет в справочнике')):''
       }).join('\n')))
   }else{
-    content=h(Fragment,null,h('h1',null,uiText("Components",'Компоненты')),h('p',null,window.rmxDesktop?'ReverseMaxxing Studio 23 · Browser':'ReverseMaxxing Studio 23 · Apple Silicon'),
+    content=h(Fragment,null,h('h1',null,uiText("Components",'Компоненты')),h('p',null,window.rmxDesktop?'ReverseMaxxing Studio 24 · Browser':'ReverseMaxxing Studio 24 · Apple Silicon'),
       h(ComponentDiagnostics),
       h('h3',null,uiText("Editor languages",'Языки редактора')),languages.error?h(ReadError,{error:languages.error,retry:languages.refetch}):
         h('div',null,...(languages.data?.runtimes||[]).map(r=>h('p',{key:r.language,
@@ -1251,7 +1251,7 @@ function Footer({item,notice,displaying,statusError,deep}){
   const policy=guide.usePrivacy()
   const status=policy.saving?uiText("Changing mode…",'Меняем режим…'):!policy.ready?policy.error?uiText("Mode unknown",'Режим неизвестен'):uiText("Checking privacy…",'Проверяем режим…'):
     policy.local_only?uiText("Local only",window.rmxDesktop?'Только локально':'Только на Mac'):uiText("Models allowed",'Модели разрешены')
-  const extra=item?[item.name,bytes(item.size),ui.label(item.status)].join('  ·  '):'ReverseMaxxing Studio 23'
+  const extra=item?[item.name,bytes(item.size),ui.label(item.status)].join('  ·  '):'ReverseMaxxing Studio 24'
   return h('footer',{className:'statusbar'},
     btn(status,()=>show('provider'),{className:'rm-top-policy','data-policy':!policy.ready||policy.saving?'unknown':
       policy.local_only?'offline':'allowed',title:uiText("Privacy and model settings",'Приватность и настройки моделей')}),

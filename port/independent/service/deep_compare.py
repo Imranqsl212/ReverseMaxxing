@@ -7,6 +7,7 @@ Only the isolated evaluator can pass paired numerical observations as a
 separate argument. Bytes in an analyzed file cannot supply those observations.
 """
 from collections import Counter, defaultdict
+import hashlib
 import re
 
 from .deep_facts_flow import Flow, transform
@@ -59,6 +60,60 @@ _GENERATED = re.compile(r"(?:fun|sub|thunk|unknown|entry|undefined)(?:_?[0-9a-f]
 _DIGEST = re.compile("[0-9a-f]{64}")
 _OFFSET = re.compile(r"(?:0x0|-?0x[1-9a-f][0-9a-f]{0,15})")
 _DECIMAL = re.compile(r"(?:0|-?[1-9][0-9]{0,19})")
+
+
+def listing_bytes(before, after):
+    """Compare bytes at relative instruction offsets in complete recorded listings.
+
+    This describes the indexed listing only. Relocations can change bytes
+    without changing behavior, and identical bytes can call different modules.
+    """
+    def listing(body):
+        if (not isinstance(body, dict) or body.get("listing_clipped") is not False or
+                body.get("clipped") is True or body.get("status") != "ok"):
+            raise ValueError
+        base = int(body["address"], 16)
+        instructions = body["instructions"]
+        if not isinstance(instructions, list) or not 1 <= len(instructions) <= 4096:
+            raise ValueError
+        result, end = {}, 0
+        for row in instructions:
+            address = int(row["address"], 16)
+            raw = row["bytes"]
+            if (not isinstance(raw, str) or len(raw) > 191 or
+                    not re.fullmatch(r"[0-9a-fA-F]{2}(?: [0-9a-fA-F]{2}){0,63}", raw)):
+                raise ValueError
+            data = bytes.fromhex(raw)
+            offset = address - base
+            if offset < end or offset > 1 << 24 or len(result) + len(data) > 65536:
+                raise ValueError
+            result.update((offset + i, byte) for i, byte in enumerate(data))
+            end = offset + len(data)
+        return base, result
+
+    try:
+        lb, left = listing(before)
+        rb, right = listing(after)
+    except (ValueError, KeyError, TypeError, OverflowError):
+        return dict(status="unknown", scope="recorded-instruction-bytes")
+
+    def digest(values):
+        h = hashlib.sha256()
+        for offset, byte in values.items():
+            h.update(offset.to_bytes(4, "big") + bytes([byte]))
+        return h.hexdigest()
+
+    first = next((i for i in sorted(left.keys() | right.keys()) if left.get(i) != right.get(i)), None)
+    result = dict(status="same" if first is None else "different", scope="recorded-instruction-bytes",
+                  before_sha256=digest(left), after_sha256=digest(right),
+                  before_count=len(left), after_count=len(right))
+    if first is not None:
+        result["first"] = dict(offset=hex(first),
+            before_address=hex(lb + first) if first in left else None,
+            after_address=hex(rb + first) if first in right else None,
+            before=hex(left[first]) if first in left else None,
+            after=hex(right[first]) if first in right else None)
+    return result
 
 
 def _distinct_image(left, right, extra):

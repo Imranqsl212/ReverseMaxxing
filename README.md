@@ -53,9 +53,9 @@ ReverseMaxxing is a local reverse engineering workbench for PE, ELF and single-a
 | [Width demo](docs/width/index.html) | Browser, offline, English or Russian | Recorded example, arithmetic and instruction listings |
 | [Reader RC 2](#download-reader) | macOS, Windows and Linux on x64 or ARM64, with a desktop browser | Headers, sections, symbols, address notes and review replies |
 | [Studio Next 21](#download-studio) | macOS 14+ on Apple Silicon, experimental Windows and Linux x64 | Disassembly, pseudocode, control flow and side-by-side review |
-| Studio 23 preview | Local development on Apple Silicon | Compare bounded integer calculations from saved Deep Analysis projects |
+| Studio 24 development | Local source tree | Inspect recorded integer values and compare function listings |
 
-**Studio 23 is a local preview.** The installers below offer build 21. Its first launch downloads up to 900 MB and requires 5 GiB of free space. The browser experiment needs neither Studio nor Java.
+**Studio 24 is a local development branch.** See the [implementation status](IMPLEMENTATION_STATUS.md), [architecture](ARCHITECTURE.md) and [measured results](BENCHMARKS.md). The installers below offer build 21. Its first launch downloads up to 900 MB and requires 5 GiB of free space. The browser experiment needs neither Studio nor Java.
 
 [Data and privacy](#where-your-data-goes) · [Build from source](docs/BUILD.md) · [Contribute](CONTRIBUTING.md) · [Documentation](docs/README.md) · [Public main ZIP](https://github.com/Imranqsl212/ReverseMaxxing/archive/refs/heads/main.zip)
 

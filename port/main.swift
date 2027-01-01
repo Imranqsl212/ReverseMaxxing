@@ -743,7 +743,7 @@ final class ReverseMaxxing: NSObject, NSApplicationDelegate, NSWindowDelegate, W
             return value.range(of: #"^[0-9]+(\.[0-9]+){1,3}$"#, options: .regularExpression) != nil ? value : nil
         }
         NSApp.orderFrontStandardAboutPanel(options:[.applicationName:"ReverseMaxxing Studio",
-            .applicationVersion:"\(Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "2.0.1") Next Preview",.version:"\(Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "23") · macOS · Apple Silicon", .credits:NSAttributedString(string:"Author · Imransql212\nStudio · Codex · Ollama\nGhidra \(engine ?? "—") · LIEF 0.16.6")])
+            .applicationVersion:"\(Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "2.0.1") Next Preview",.version:"\(Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "24") · macOS · Apple Silicon", .credits:NSAttributedString(string:"Author · Imransql212\nStudio · Codex · Ollama\nGhidra \(engine ?? "—") · LIEF 0.16.6")])
     }
     @objc func helpGuide() {
         let alert = NSAlert()

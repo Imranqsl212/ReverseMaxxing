@@ -103,6 +103,9 @@ class Comparison(unittest.TestCase):
         current = deepcopy(original)
         extended = deep_reports.comparison(self.db, "A", "B", self.mid, "0x10")
         expected = deep_compare.with_dependencies(self.db, "A", "B", original)
+        explanation = extended.pop("explanation")
+        self.assertEqual(explanation["bytes"]["status"], "unknown")
+        self.assertEqual(explanation["behavior"]["status"], "absent")
         self.assertEqual(extended, dict(expected, projects={"current": "A", "other": "B", "support": None}))
         self.assertEqual(extended["dependencies"]["local_status"], "stable")
         self.assertEqual(extended["status"], "review")
@@ -119,7 +122,8 @@ class Comparison(unittest.TestCase):
         self.assertEqual(changed["before"], dict(module=self.a, rva="0x10"))
         self.assertEqual(changed["after"], dict(module=self.b, rva="0x10"))
         self.assertEqual(extended["dependencies"]["changes"], [changed])
-        self.assertEqual(extended, deep_reports.comparison(self.db, "A", "B", self.mid, "0x10"))
+        self.assertEqual(dict(extended, explanation=explanation),
+                         deep_reports.comparison(self.db, "A", "B", self.mid, "0x10"))
 
     def test_explicit_loader_thunk_keeps_all_three_sites(self):
         function(self.db, self.mid, 0x20)

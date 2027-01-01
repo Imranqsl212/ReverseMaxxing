@@ -1,0 +1,13 @@
+{
+  "scope": "Synthetic High P-code only; no Ghidra or binary recovery accuracy measured.",
+  "seed": 24,
+  "positive": 200,
+  "negative": 600,
+  "exact": 200,
+  "wrong": 0,
+  "abstained": 0,
+  "negative_rejected": 600,
+  "negative_accepted": 0,
+  "exact_precision": 1.0,
+  "exact_recall": 1.0
+}

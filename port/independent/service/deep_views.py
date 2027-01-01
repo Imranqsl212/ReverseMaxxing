@@ -43,25 +43,34 @@ def status(db, pid):
     pr = project(db, pid)
     totals = dict.fromkeys(FIELDS, 0)
     gaps = []
-    modules = loaded = blocked = reused = 0
-    external = 0
-    indexed = True
-    for row in db.execute("""SELECT m.mid,s.name,m.snapshot,m.stage,m.incomplete,m.blocked,m.known,
-               m.successful,m.partial,m.errors,m.skipped,m.direct,m.other,m.coverage,s.resolved,s.reused,
-               p.checked,p.placeholders FROM members s JOIN modules m USING(mid)
-               LEFT JOIN partial_sources p USING(mid) WHERE s.pid=?""", (pid,)):
-        metrics = _metrics(row)
-        if external is not None:
-            value = metrics["external_placeholders"]
-            external = None if value is None else external + value
-        modules += 1
-        loaded += int(bool(row["snapshot"]))
-        blocked += row["blocked"]
-        reused += row["reused"]
-        indexed = indexed and metrics["indexed"] and not row["incomplete"]
-        for k in totals:
-            totals[k] += metrics[k]
-        gaps = sorted(gaps + metrics["gaps"], key=lambda x: (-x["size"], x["module"], x["rva"]))[:3]
+    # Aggregate scalar counters in SQLite. Only decode coverage records that
+    # contain data, keeping the common status poll cheap for large inventories.
+    row = db.execute("""SELECT count(*) AS modules,
+        coalesce(sum(coalesce(m.snapshot,'')!=''),0) AS loaded,
+        coalesce(sum(m.blocked),0) AS blocked,coalesce(sum(s.reused),0) AS reused,
+        coalesce(sum(m.stage NOT IN ('edges','bodies','complete') OR m.incomplete),0) AS unindexed,
+        coalesce(sum(coalesce(p.checked,0)!=m.partial),0) AS unchecked,
+        coalesce(sum(p.placeholders),0) AS placeholders,
+        coalesce(sum(m.known),0) AS known,coalesce(sum(m.successful),0) AS successful,
+        coalesce(sum(m.partial),0) AS partial,coalesce(sum(m.errors),0) AS errors,
+        coalesce(sum(m.skipped),0) AS skipped,coalesce(sum(m.direct+s.resolved),0) AS links,
+        coalesce(sum(m.other-s.resolved),0) AS unresolved
+        FROM members s JOIN modules m USING(mid) LEFT JOIN partial_sources p USING(mid)
+        WHERE s.pid=?""", (pid,)).fetchone()
+    modules, loaded, blocked, reused = (row[k] for k in ("modules", "loaded", "blocked", "reused"))
+    external = None if row["unchecked"] else row["placeholders"]
+    indexed = not row["unindexed"]
+    for k in ("known", "successful", "partial", "errors", "skipped", "links", "unresolved"):
+        totals[k] = row[k]
+    totals["remaining"] = sum(totals[k] * (1 if k == "known" else -1)
+                              for k in ("known", "successful", "partial", "errors", "skipped"))
+    for item in db.execute("""SELECT m.mid,s.name,m.coverage FROM members s JOIN modules m USING(mid)
+                              WHERE s.pid=? AND m.coverage!='{}'""", (pid,)):
+        coverage = json.loads(item["coverage"])
+        for k in ("executable", "covered", "overlap", "unknown", "gap_count"):
+            totals[k] += coverage.get(k, 0)
+        entries = [dict(gap, module=item["mid"], name=item["name"]) for gap in coverage.get("gaps", [])]
+        gaps = sorted(gaps + entries, key=lambda x: (-x["size"], x["module"], x["rva"]))[:3]
     selection = ({"module": pr["selected_module"], "rva": pr["selected_rva"]} if pr["selected_module"] else None)
     result = {k: pr[k] for k in ("id", "name", "base", "profile", "status", "phase", "reason",
                                   "files", "bytes", "updated", "revision")}
