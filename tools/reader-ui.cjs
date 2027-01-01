@@ -953,7 +953,8 @@ async function run(){
     })
     let timer
     try{
-      await by('file').setInputFiles([program,program])
+      // Distinct paths avoid browser-specific deduplication of the same file.
+      await by('file').setInputFiles([emptyObject('interrupt-one.o'),emptyObject('interrupt-two.o')])
       await Promise.race([seen,new Promise((_,reject)=>{
         timer=setTimeout(()=>reject(Error('Second read did not start')),15000)
       })])

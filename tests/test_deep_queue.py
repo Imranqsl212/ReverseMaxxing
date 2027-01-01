@@ -4,6 +4,7 @@ import asyncio
 import os
 from pathlib import Path
 import sys
+import threading
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
@@ -200,6 +201,34 @@ class PairQueue(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(worker, 5)
         self.assertEqual(self.states(a, b), ["complete", "complete"])
         self.assert_lifetimes("standard", "standard")
+        self.assertEqual(self.store.queue(), [])
+
+    async def test_start_during_empty_queue_read_without_retained_engine(self):
+        pid = self.prepare("late")
+        reading, release = threading.Event(), threading.Event()
+        queue = self.store.queue
+        first = True
+
+        def delayed_queue():
+            nonlocal first
+            result = queue()
+            if first:
+                first = False
+                reading.set()
+                if not release.wait(5):
+                    raise TimeoutError("Queue read was not released.")
+            return result
+
+        with patch.object(self.store, "queue", delayed_queue):
+            worker = self.runner.worker = asyncio.create_task(self.runner._drain())
+            try:
+                self.assertTrue(await asyncio.to_thread(reading.wait, 5))
+                await self.runner.control(pid, "start")
+                self.assertIs(worker, self.runner.worker)
+            finally:
+                release.set()
+            await asyncio.wait_for(worker, 5)
+        self.assertEqual(self.states(pid), ["complete"])
         self.assertEqual(self.store.queue(), [])
 
     async def test_second_task_cancellation_releases_the_retained_worker_once(self):
