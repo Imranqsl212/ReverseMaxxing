@@ -306,6 +306,14 @@
 .dpa-match-detail{display:grid;gap:15px;padding:15px;background:var(--paper);border-block:1px solid var(--line)}
 .dpa-match-detail h4{margin-bottom:7px}
 .dpa-match-detail code{display:block;white-space:pre-wrap}
+.dpa-pair,.dpa-inventory,.dpa-value-preview{display:grid;gap:10px;min-width:0}
+.dpa-pair-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.dpa-pair-columns>section{min-width:0}
+.dpa-pair-listing{max-height:36rem;overflow:auto;white-space:pre;font:12px/1.5 var(--mono);padding:10px;border:1px solid var(--line)}
+.dpa-value-preview form{display:grid;gap:8px;justify-items:start}
+.dpa-value-preview form label{display:grid;gap:4px;width:min(100%,28rem)}
+.dpa-value-preview code{overflow-wrap:anywhere}
+@media(max-width:800px){.dpa-pair-columns{grid-template-columns:1fr}}
 .dpa-match-detail .dpa-link{font-family:var(--mono)}
 .dpa-compare>label{max-width:480px}
 .dpa :is(button,span).dpa-ref{display:grid;grid-template-columns:minmax(0,1fr);width:100%;justify-items:start;text-align:start;gap:5px;padding:7px 10px;background:var(--soft)}
@@ -772,3 +780,6 @@
   .dpa .dpa-export-region{grid-template-columns:minmax(0,1fr)}
   .dpa-export-map li>.dpa-actions{width:100%}
 }
+.dpa-performance-table { overflow-x: auto; }
+.dpa-performance-table table { border-collapse: collapse; width: 100%; }
+.dpa-performance-table th, .dpa-performance-table td { padding: .3rem .5rem; text-align: left; border-bottom: 1px solid var(--border, #35443d); }

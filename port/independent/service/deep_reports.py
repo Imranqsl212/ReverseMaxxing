@@ -267,6 +267,48 @@ def _match(db, pid, other, fn, support=None, details=False):
     return row
 
 
+def inventory_changes(db, pid, other, side="before", cursor=None, limit=60):
+    """List named functions without a same-name candidate in the other index.
+
+    Renames, inlining and incomplete catalogs can produce the same result.
+    A missing name is never proof that a function was added or removed.
+    """
+    project(db, pid)
+    project(db, other)
+    if pid == other or side not in ("before", "after") or not 1 <= limit <= 200:
+        raise ValueError("Choose two builds, a side, and 1 to 200 results.")
+    source, target = (pid, other) if side == "before" else (other, pid)
+    context = ("inventory-changes", pid, other, side)
+    if cursor:
+        high, last = unpack_cursor(context, cursor, 2)
+    else:
+        high = db.execute("SELECT coalesce(max(fid),0) FROM functions").fetchone()[0]
+        last = 0
+
+    def ready(p):
+        info = project(db, p)
+        modules = db.execute("""SELECT count(*),sum(m.stage IN ('open','functions') OR m.incomplete OR m.blocked)
+            FROM members s JOIN modules m USING(mid) WHERE s.pid=?""", (p,)).fetchone()
+        unsupported = db.execute("SELECT 1 FROM files WHERE pid=? AND status='unsupported' LIMIT 1", (p,)).fetchone()
+        return bool(info["ready"] and modules[0] and not modules[1] and not unsupported)
+
+    rows = db.execute("""SELECT f.fid,f.mid AS module,f.rva,f.name,f.address,s.name AS module_name
+        FROM functions f JOIN members s ON s.mid=f.mid JOIN modules m ON m.mid=f.mid
+        WHERE s.pid=? AND f.fid>? AND f.fid<=? AND f.name!=''
+          AND lower(f.name) NOT GLOB 'fun_*' AND lower(f.name) NOT GLOB 'thunk_fun_*'
+          AND lower(f.name) NOT GLOB 'sub_*' AND lower(f.name) NOT GLOB 'lab_*'
+          AND NOT EXISTS (
+            SELECT 1 FROM functions g JOIN modules n ON n.mid=g.mid
+            JOIN members t ON t.mid=g.mid AND t.pid=?
+            WHERE g.name=f.name AND g.namespace=f.namespace AND g.fid<=?
+              AND n.architecture=m.architecture AND n.format=m.format)
+        ORDER BY f.fid LIMIT ?""", (source, last, high, target, high, limit+1)).fetchall()
+    items = [{k: r[k] for k in ("module", "rva", "name", "address", "module_name")} for r in rows[:limit]]
+    return dict(projects=dict(current=pid, other=other), side=side, items=items,
+                catalogs_ready=ready(pid) and ready(other),
+                next=pack_cursor(context, high, rows[limit-1]["fid"]) if len(rows) > limit else None)
+
+
 def comparison(db, pid, other, module=None, rva=None, support=None, cursor=None, limit=60):
     project(db, other)
     if other == pid or support in (pid, other):
@@ -279,7 +321,23 @@ def comparison(db, pid, other, module=None, rva=None, support=None, cursor=None,
         if not module or not rva:
             raise ValueError("Select both a module and a function.")
         fn = deep_views.lookup(db, pid, module, hexadecimal(rva))
-        return dict(_match(db, pid, other, fn, support=support, details=True), projects=projects)
+        row = _match(db, pid, other, fn, support=support, details=True)
+        before, after = row["before"], row["after"]
+        if before and after and not row["alternatives"] and not row["truncated"]:
+            left = deep_views.body(db, pid, before["module"], before["rva"])
+            right = deep_views.body(db, other, after["module"], after["rva"])
+            byte_check = deep_compare.listing_bytes(left, right)
+        else:
+            byte_check = dict(status="unknown", scope="recorded-instruction-bytes")
+        # Keep byte evidence, structural observations and runtime evidence separate.
+        structural = ("different" if row["differences"] else "no-reported-difference"
+                      if before and after and (before["module"] == after["module"] or
+                      row.get("correspondence") == "plausible") else "unknown")
+        row["explanation"] = dict(bytes=byte_check,
+            structure=dict(status=structural, differences=row["differences"]),
+            behavior=row.get("replay", dict(status="absent")),
+            optimization="possible" if byte_check["status"] == "different" else "unknown")
+        return dict(row, projects=projects)
     pr = project(db, pid)
     context = ("comparison", pid, other, pr["revision"])
     if not 1 <= limit <= 200:

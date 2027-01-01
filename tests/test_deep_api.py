@@ -10,11 +10,13 @@ import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
+import zlib
 
 import httpx
 from isolated_service import stage
 from test_deep_catalog import declaration
 from test_deep_graph import edge
+from test_deep_facts import Body, number, p
 from test_deep_store import function, response
 
 PACKAGE = "_deep_studio_local"
@@ -84,7 +86,7 @@ class LocalEngine:
 class API(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         asyncio.get_running_loop().slow_callback_duration = 3
-        self.home = Path(self.enterContext(TemporaryDirectory()))
+        self.home = Path(self.enterContext(TemporaryDirectory())).resolve()
         self.enterContext(patch.dict(os.environ, dict(
             HOME=str(self.home), RMX_USER_HOME=str(self.home), RMX_DATA_DIR=str(self.home/"library"),
             RMX_TOKEN="local-test")))
@@ -130,6 +132,33 @@ class API(unittest.IsolatedAsyncioTestCase):
         state = await self.call(pid)
         self.assertEqual(state["status"], status, state)
         return state
+
+    async def test_value_preview_and_inventory_use_the_local_index(self):
+        first = await self.submit()
+        await self.finish(first)
+        second = await self.submit((("Other/paint.dll", LIB),))
+        await self.finish(second)
+        module = (await self.call(first + "/modules"))["items"][0]["id"]
+        body = Body((32, False), (32, False))
+        value = body.op("INT_ADD", 32, p(0), number(7))
+        with self.api.deep.local().store.db(True) as db:
+            db.execute("""UPDATE bodies SET payload=? WHERE fid=(SELECT fid FROM functions
+                WHERE mid=? AND rva=?)""", (zlib.compress(json.dumps(body).encode()), module, "0x1000"))
+        request = dict(module=module, rva="0x1000", operation=value["source"], inputs={"0": "35"})
+        await self.post(first + "/value-preview", json=request, headers={"Authorization": ""}, code=401)
+        result = await self.post(first + "/value-preview", json=request)
+        self.assertEqual(result["value"]["decimal"], "42")
+        await self.post(first + "/value-preview", json=dict(request, inputs={"0": "4294967296"}), code=422)
+        page = await self.call(first + "/compare-inventory", params=dict(other=second[1:], limit=1))
+        self.assertEqual(page["side"], "before")
+        self.assertTrue(page["catalogs_ready"])
+        await self.call(first + "/compare-inventory", params=dict(other=first[1:]), code=422)
+        await self.call(first + "/performance", headers={"Authorization": ""}, code=401)
+        initial = await self.call(first + "/performance")
+        self.assertIsNone(initial["current"]["cpu_percent"])
+        self.assertGreater(initial["current"]["index_bytes"], 0)
+        self.assertGreater(initial["current"]["recorded_jobs"], 0)
+        self.assertEqual(len((await self.call(first + "/performance"))["history"]), 2)
 
     async def test_capacity_is_authenticated_read_only_and_includes_the_creation_guard(self):
         intake = importlib.import_module(PACKAGE + ".deep_inputs")

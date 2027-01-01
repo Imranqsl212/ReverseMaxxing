@@ -78,6 +78,7 @@ CREATE TABLE IF NOT EXISTS functions(
 CREATE INDEX IF NOT EXISTS in_module ON functions(mid,fid);
 CREATE INDEX IF NOT EXISTS by_address ON functions(address);
 CREATE INDEX IF NOT EXISTS by_name ON functions(mid,name,fid);
+CREATE INDEX IF NOT EXISTS function_identity ON functions(name,namespace,mid,fid);
 CREATE INDEX IF NOT EXISTS next_body ON functions(mid,priority DESC,fid) WHERE status='pending';
 CREATE INDEX IF NOT EXISTS urgent ON functions(priority DESC,mid) WHERE priority>0;
 CREATE TABLE IF NOT EXISTS spans(

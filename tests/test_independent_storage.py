@@ -12,6 +12,7 @@ import runpy
 import sqlite3
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -64,6 +65,23 @@ class Library(unittest.TestCase):
 
     def add(self, name="example.bin", data=SAMPLE):
         return self.store.import_binary(self.pid, name, data)["id"]
+
+    def test_artifact_compares_descriptor_timestamps_with_descriptors(self):
+        bid = self.add()
+        real_fstat = os.fstat
+
+        def windows_fstat(fd):
+            result = real_fstat(fd)
+            fields = {key: getattr(result, key) for key in
+                      ("st_dev", "st_ino", "st_mode", "st_size", "st_mtime_ns", "st_ctime_ns")}
+            fields["st_ctime_ns"] += 1
+            return SimpleNamespace(**fields)
+
+        # Some platforms report different change times for path and fd stats.
+        with patch.object(self.storage.os, "fstat", side_effect=windows_fstat):
+            self.assertTrue(self.store.matches_artifact(FILE_HASH, size=len(SAMPLE)))
+        self.store.path(bid).write_bytes(b"x" * len(SAMPLE))
+        self.assertFalse(self.store.matches_artifact(FILE_HASH))
 
     def test_type_hints_are_local_to_record_and_address_after_restart_and_undo(self):
         first, second = self.add(), self.add()

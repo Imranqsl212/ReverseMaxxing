@@ -187,7 +187,9 @@ def _runtime_paths(packages, env, work):
     # Ghidra writes to XDG_CACHE_HOME/ghidra. A link in that location
     # would place the cache inside the signed bundle. Isolate aliases
     # even when the private work folder itself can be used as parent.
-    parent = work if _classpath_path(work) else ("/private/tmp" if sys.platform == "darwin" else "/tmp")
+    # /tmp is available on both macOS and Linux. Do not resolve it here:
+    # macOS resolves it to /private/tmp and Linux has no /private/tmp.
+    parent = work if _classpath_path(work) else "/tmp"
     _links = tempfile.TemporaryDirectory(dir=parent, prefix="rmx-classpath-")
     directory = Path(_links.name)
     for name, target in (("python-packages", packages), ("engine-install", ghidra)):

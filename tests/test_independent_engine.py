@@ -636,7 +636,7 @@ class StaticEngine(unittest.IsolatedAsyncioTestCase):
         # handles other than the pipes and cannot execute the command.
         script = ("import sys,threading\n"
                   "sys.stdin.buffer.readline()\n"
-                  "print('ready',flush=True)\n"
+                  "sys.stdout.buffer.write(b'ready\\n'); sys.stdout.buffer.flush()\n"
                   "threading.Event().wait(8)\n")
         worker = await asyncio.create_subprocess_exec(
             sys.executable, "-I", "-B", "-c", script, cwd=self.home,

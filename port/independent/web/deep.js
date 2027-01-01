@@ -1602,7 +1602,34 @@ export function createDeep(React,{api,download,notify,uiText:t,WidthPanel}){
       button(t('Retry','Повторить проверку'),retry))
   }
 
+  function PairListings({path,other,before,after,revision}){
+    const left=useRead(queryURL(path+'/function',{...targetOf(before),refine:false}),{revision})
+    const right=useRead(queryURL(projectURL(other)+'/function',{...targetOf(after),refine:false}),{revision})
+    const [mode,change]=useState('code')
+    const valid=sameTarget(left.data?.function,before)&&sameTarget(right.data?.function,after)
+    function pane(result,title){
+      const body=result.data?.body
+      const text=mode==='code'?body?.pseudocode:(body?.instructions||[]).slice(0,160)
+        .map(i=>[i.address,i.bytes,i.text].filter(Boolean).join('  ')).join('\n')
+      return h('section',null,h('h4',null,title),text?h('pre',{className:'dpa-pair-listing'},text.slice(0,24000)):
+        h('p',null,t('Listing unavailable.','Листинг недоступен.')),
+        (text?.length>24000||mode==='asm'&&body?.instructions?.length>160)&&
+          h('small',null,t('Showing a limited excerpt.','Показана часть листинга.')))
+    }
+    return h('section',{className:'dpa-pair'},
+      h('div',{className:'dpa-head'},h('h4',null,t('Side-by-side listings','Листинги рядом')),
+        ...[['code',t('Pseudocode','Псевдокод')],['asm',t('Instructions','Инструкции')]].map(([key,title])=>
+          button(title,()=>change(key),{key,'aria-pressed':mode===key}))),
+      (left.loading||right.loading)&&busy(),h(Failure,{error:left.error,retry:left.retry}),
+      h(Failure,{error:right.error,retry:right.retry}),
+      !left.loading&&!right.loading&&!left.error&&!right.error&&!valid&&
+        h('p',{className:'dpa-warn'},t('The selected pair could not be verified.','Не удалось сверить выбранную пару.')),
+      valid&&h('div',{className:'dpa-pair-columns'},pane(left,t('Current build','Текущая сборка')),
+        pane(right,t('Other build','Вторая сборка'))))
+  }
+
   function MatchDetail({path,before,after,other,support,visit,openOther,revision,refresh,inNote=false}){
+    const [listings,showListings]=useState(false)
     const {data,error,loading,retry}=useRead(queryURL(path+'/compare',{other,support,...targetOf(before)}),{revision})
     if(loading)return busy()
     if(error)return h(Failure,{error,retry})
@@ -1748,6 +1775,24 @@ export function createDeep(React,{api,download,notify,uiText:t,WidthPanel}){
         'Сверяются записанные операции. Результаты парных запусков не предоставлены.')),
       !!data.evidence?.length&&h('p',null,reasons(data.evidence,data.evidence_keys)),
       !!data.conflicts?.length&&h('p',{className:'dpa-warn'},reasons(data.conflicts)),
+      data.explanation&&h('details',null,
+        h('summary',null,t('Explain changes','Объяснить изменения')),
+        h('p',null,t('Instruction bytes','Байты инструкций'),' · ',label(data.explanation.bytes.status)),
+        data.explanation.bytes.first&&h('p',null,t('First recorded difference at offset ','Первое записанное различие по смещению '),
+          h('code',null,data.explanation.bytes.first.offset,' · ',
+            data.explanation.bytes.first.before||'—',' → ',data.explanation.bytes.first.after||'—')),
+        h('p',null,t('Structure','Структура'),' · ',
+          data.explanation.structure.status==='different'?t('Differences recorded','Есть записанные различия'):
+            data.explanation.structure.status==='unknown'?label('unknown'):t('No reported difference in the checked operations',
+              'В проверенных операциях различий не отмечено')),
+        h('p',null,t('Runtime behavior','Поведение при выполнении'),' · ',
+          data.explanation.behavior.status==='paired'?t('Paired observations','Парные наблюдения'):
+            t('No paired runs in this comparison','Парных запусков в этом сравнении нет')),
+        h('p',{className:'dpa-dim'},t('Byte changes can result from relocation or compiler optimization. The cause and runtime equivalence remain unverified.',
+          'Байты могут измениться из-за перемещения или оптимизации компилятора. Причина и эквивалентность поведения не подтверждены.'))),
+      before&&after&&button(listings?t('Hide listings','Скрыть листинги'):t('Compare listings','Сравнить листинги'),
+        ()=>showListings(!listings),{'aria-expanded':listings}),
+      listings&&before&&after&&h(PairListings,{path,other,before,after,revision}),
       roles&&matchedRoles(),
       links&&providers(),
       data.differences?.length?data.differences.map(item=>h('section',{key:item.kind,'data-difference':item.kind},
@@ -1768,9 +1813,31 @@ export function createDeep(React,{api,download,notify,uiText:t,WidthPanel}){
         t(data.suggestion,comparisonText(data.suggestion))))
   }
 
+  function InventoryChanges({path,other,visit,openOther,revision}){
+    const [side,select]=useState('before'),[trail,pages]=useState([])
+    const cursor=trail.at(-1)
+    const {data,loading,error,retry}=useRead(queryURL(path+'/compare-inventory',{other,side,cursor,limit:60}),{revision})
+    const valid=data?.projects?.current===path.slice(6)&&data?.projects?.other===other&&data?.side===side
+    return h('section',{className:'dpa-inventory'},
+      h('div',{className:'dpa-head'},h('h3',null,t('Unmatched function names','Имена без соответствия')),
+        ...[['before',t('Current only','Только в текущей')],['after',t('Other only','Только во второй')]].map(([key,title])=>
+          button(title,()=>{select(key);pages([])},{key,'aria-pressed':side===key}))),
+      h('p',{className:'dpa-dim'},t('Candidates use names, namespace, format and architecture. Renames, inlining and incomplete indexes can produce the same result.',
+        'Кандидаты сопоставляются по имени, пространству имён, формату и архитектуре. Переименование, встраивание и неполный индекс могут дать тот же результат.')),
+      loading&&busy(),h(Failure,{error,retry}),
+      valid&&!data.catalogs_ready&&h('p',{className:'dpa-warn'},t('At least one catalog is incomplete. Results are provisional.',
+        'Хотя бы один каталог неполон. Результаты предварительные.')),
+      valid&&!data.items.length&&h('p',null,t('No unmatched names on this page.','На этой странице имён без соответствия нет.')),
+      valid&&data.items.map(row=>h(Reference,{key:row.module+row.rva,row,
+        action:'inventory-'+side,visit:side==='before'?visit:r=>openOther(other,r)})),
+      valid&&h('div',{className:'dpa-head'},
+        button(t('Previous','Назад'),()=>pages(trail.slice(0,-1)),{disabled:!trail.length}),
+        button(t('Next','Далее'),()=>pages([...trail,data.next]),{disabled:!data.next})))
+  }
+
   function Compare({view,path,go,visit,otherProjects,openOther,revision}){
     const {comparison:other,comparisonPage:page={},support='',match}=view
-    const [outputs,showOutputs]=useState(false)
+    const [outputs,showOutputs]=useState(false),[inventory,showInventory]=useState(false)
     const {data,loading,error,retry}=useRead(other&&queryURL(path+'/compare',{other,cursor:page.cursor,limit:30}),{revision})
     const valid=other&&data&&comparisonPage(data,{path,other})
     return h('section',{className:'dpa-compare'},
@@ -1778,6 +1845,9 @@ export function createDeep(React,{api,download,notify,uiText:t,WidthPanel}){
       WidthPanel&&button(outputs?t('Hide output comparison','Скрыть сравнение результатов'):
         t('Compare outputs · CSV, JSON or sample','Сравнить результаты · CSV, JSON или пример'),
         ()=>showOutputs(!outputs),{'data-width':'open','aria-expanded':outputs,style:{justifySelf:'start'}}),
+      other&&button(inventory?t('Hide name comparison','Скрыть сравнение имён'):
+        t('Compare function inventories','Сравнить списки функций'),()=>showInventory(!inventory),
+        {'aria-expanded':inventory,style:{justifySelf:'start'}}),
       h('p',{className:'dpa-dim'},t('The current project is on the left. Open the matching evidence to check call paths before carrying a finding over to another build.',
         'Текущий проект слева. Откройте основания сопоставления, чтобы сверить пути вызовов перед переносом вывода на другую сборку.')),
       otherProjects.length?h('label',null,t('Other build','Вторая сборка'),
@@ -1794,6 +1864,7 @@ export function createDeep(React,{api,download,notify,uiText:t,WidthPanel}){
       other&&data&&!valid&&h(ComparisonError,{retry}),
       WidthPanel&&outputs&&h(WidthPanel,{key:path+':'+other,api,
         projects:valid?[path,projectURL(other)]:null,visit:valid?[visit,row=>openOther(other,row)]:null}),
+      other&&inventory&&h(InventoryChanges,{key:path+':'+other,path,other,visit,openOther,revision}),
       valid&&h(Fragment,null,
         h('div',{className:'dpa-head'},h('h3',null,t('Function matches','Соответствия функций')),
           button(t('Refresh','Обновить'),retry)),
@@ -1841,6 +1912,43 @@ export function createDeep(React,{api,download,notify,uiText:t,WidthPanel}){
             before&&sameTarget(match,before)&&h(MatchDetail,{path,before,after,other,support,visit,openOther,revision,refresh:retry}))
         }),
         h(Pager,{prefix:'compare-',page:data,start:page,trail:page.trail,go:comparisonPage=>go({comparisonPage,match:null})})))
+  }
+
+  function Performance({path}){
+    const {data,loading,error,retry}=useRead(path+'/performance',{poll:()=>2500})
+    const current=data?.current
+    const percent=n=>Number.isFinite(n)?number(n)+' %':'—'
+    const bytes=n=>Number.isFinite(n)?size(n):'—'
+    const fields=[
+      ['cpu_percent',t('Python CPU','ЦП Python'),percent],
+      ['peak_memory_bytes',t('Peak Python memory','Пик памяти Python'),bytes],
+      ['disk_free_bytes',t('Free disk space','Свободное место'),bytes],
+      ['index_bytes',t('Shared SQLite index','Общий индекс SQLite'),bytes],
+      ['logical_module_bytes',t('Logical module size','Логический размер модулей'),bytes],
+      ['reused_modules',t('Reused modules','Повторно использованные модули'),number],
+      ['reuse_percent',t('Module reuse rate','Доля повторно использованных модулей'),percent],
+      ['processed_bodies',t('Processed bodies','Обработанные тела'),number],
+      ['recorded_jobs',t('Recorded jobs','Записанные задания'),number],
+      ['recorded_job_ms',t('Recorded job time','Время записанных заданий'),n=>number(n)+t(' ms',' мс')]
+    ]
+    const history=data?.history||[]
+    return h('section',{className:'dpa-performance'},
+      h('h2',null,t('Performance dashboard','Производительность')),
+      h('p',{className:'dpa-dim'},t(
+        'Samples cover the Studio Python process. The engine and browser are excluded. CPU can exceed 100% on multiple cores. The index is shared across projects.',
+        'Замеры относятся к процессу Python Studio. Движок и браузер не учтены. Загрузка ЦП может превышать 100 % на нескольких ядрах. Индекс общий для проектов.')),
+      loading&&busy(),h(Failure,{error,retry}),
+      current&&h('dl',{className:'dpa-counts'},...fields.map(([key,title,format])=>
+        h('div',{key},h('dt',null,title),h('dd',null,format(current[key]))))),
+      !!history.length&&h('details',null,h('summary',null,t('Recent samples','Последние замеры'),' · ',number(history.length)),
+        h('p',{className:'dpa-dim'},t('Up to 120 samples are retained while the service runs.',
+          'До 120 замеров сохраняются до остановки службы.')),
+        h('div',{className:'dpa-performance-table'},h('table',null,
+          h('thead',null,h('tr',null,h('th',{scope:'col'},t('Seconds elapsed','Прошло секунд')),
+            ...fields.slice(0,2).map(([key,title])=>h('th',{key,scope:'col'},title)))),
+          h('tbody',null,...history.map((row,i)=>h('tr',{key:i},
+            h('th',{scope:'row'},number(Math.round(row.time-history[0].time))),
+            h('td',null,percent(row.cpu_percent)),h('td',null,bytes(row.peak_memory_bytes)))))))))
   }
 
   function LocalRevision({summary,open,close}){
@@ -2065,7 +2173,8 @@ export function createDeep(React,{api,download,notify,uiText:t,WidthPanel}){
     }
     const tabs=[
       ['overview',t('Coverage','Охват')],['function',t('Function','Функция')],
-      ['questions',t('Questions','Вопросы')],['route',t('Trace','Маршрут')],['compare',t('Compare','Сравнение')]
+      ['questions',t('Questions','Вопросы')],['route',t('Trace','Маршрут')],['compare',t('Compare','Сравнение')],
+      ['performance',t('Performance','Производительность')]
     ]
     if(panel==='revision')tabs.push(['revision',t('Profile','Профиль')])
     const profile=()=>{if(panel!=='revision')go({panel:'revision'});focusing(true)}
@@ -2122,6 +2231,7 @@ export function createDeep(React,{api,download,notify,uiText:t,WidthPanel}){
             panel==='declarations'&&h(Declarations,{key:path,path,view:view.declarations,go,visit,
               revision:changed,working:active(summary.status)}),
             panel==='route'&&h(Trace,{view,path,go,visit,revision:changed}),
+            panel==='performance'&&h(Performance,{path}),
             panel==='compare'&&h(Compare,{view,path,go,visit,otherProjects,
               openOther:(other,row,absolute)=>open(other,row,id,absolute),revision:changed}),
             panel==='function'&&h(Fragment,null,

@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import tempfile
 import time
 import unicodedata
@@ -24,6 +25,11 @@ from .workspace import MAX_LAYOUT, SECTIONS, validate_transfer
 TYPE_HINTS = "rmxTypeHintsV1"
 HINT_FORMAT = "rmx.type-hints/1"
 HINT_ADDRESS_LIMIT = 4096
+
+
+def _same_stat(first, second):
+    return all(getattr(first, key) == getattr(second, key) for key in
+               ("st_dev", "st_ino", "st_mode", "st_size", "st_mtime_ns", "st_ctime_ns"))
 
 
 @contextmanager
@@ -352,17 +358,27 @@ class Store(Library15):
         """
         try:
             path = self._artifact(digest)
-            if path.is_file():
-                with path.open("rb") as f:
-                    info = os.fstat(f.fileno())
-                    if ((size is not None and info.st_size != size)
-                            or (limit is not None and info.st_size > limit)):
+            initial = path.stat(follow_symlinks=False)
+            if not stat.S_ISREG(initial.st_mode):
+                return False
+            with path.open("rb") as f:
+                info = os.fstat(f.fileno())
+                if ((size is not None and info.st_size != size)
+                        or (limit is not None and info.st_size > limit)):
+                    return False
+                if hashlib.file_digest(f, "sha256").hexdigest() != digest:
+                    return False
+                # On Windows path stat and descriptor stat can expose different
+                # timestamps. Compare like with like, including a second open
+                # of the current path, instead of comparing the two APIs.
+                with path.open("rb") as current:
+                    other = os.fstat(current.fileno())
+                    if not _same_stat(info, other):
                         return False
-                    if hashlib.file_digest(f, "sha256").hexdigest() != digest:
+                    if not info.st_ino and hashlib.file_digest(current, "sha256").hexdigest() != digest:
                         return False
-                    now = path.stat(follow_symlinks=False)
-                    return (os.path.samestat(info, now) and info.st_size == now.st_size
-                            and info.st_mtime_ns == now.st_mtime_ns and info.st_ctime_ns == now.st_ctime_ns)
+                return (_same_stat(info, os.fstat(f.fileno())) and
+                        _same_stat(initial, path.stat(follow_symlinks=False)))
         except (OSError, ValueError):
             pass
         return False

@@ -8,9 +8,14 @@
 .github/workflows/portable.yml
 .github/workflows/studio-windows.yml
 .gitignore
+ARCHITECTURE.md
+BENCHMARKS.md
+BUILD.md
 CHANGELOG.md
 CODE_OF_CONDUCT.md
 CONTRIBUTING.md
+DEVELOPMENT_LOG.md
+IMPLEMENTATION_STATUS.md
 LICENSE
 NOTICE.md
 PRIVACY.md
@@ -24,6 +29,7 @@ ROADMAP.md
 SECURITY.md
 SUPPORT.md
 THIRD_PARTY_NOTICES.md
+TROUBLESHOOTING.md
 assets/banner.png
 assets/demo.png
 assets/disassembly.png
@@ -48,6 +54,10 @@ assets/studio-setup.svg
 assets/studio.gif
 assets/studio.png
 assets/width-preview.gif
+benchmarks/studio24/expressions.json
+benchmarks/studio24/samples.json
+benchmarks/studio24/sqlite-after.json
+benchmarks/studio24/sqlite-before.json
 docs/AI_CONTEXT.md
 docs/BENCHMARKS.md
 docs/BUILD.md
@@ -216,6 +226,7 @@ port/independent/service/deep_integer.py
 port/independent/service/deep_labels.py
 port/independent/service/deep_layout.py
 port/independent/service/deep_page_hints.py
+port/independent/service/deep_performance.py
 port/independent/service/deep_preview.py
 port/independent/service/deep_quality.py
 port/independent/service/deep_questions.py
@@ -227,6 +238,7 @@ port/independent/service/deep_revisions.py
 port/independent/service/deep_runner.py
 port/independent/service/deep_store.py
 port/independent/service/deep_switches.py
+port/independent/service/deep_value.py
 port/independent/service/deep_views.py
 port/independent/service/dwarf_info.py
 port/independent/service/editor_runs.py
@@ -367,6 +379,7 @@ shared/fonts/JetBrainsMonoUIMixVar.woff2
 shared/lessons/evidence.json
 shared/lessons/pixel.c
 shared/lessons/poster.c
+tests/fixtures/studio24_samples.c
 tests/isolated_service.py
 tests/requirements.txt
 tests/test_acceptance.py
@@ -414,6 +427,7 @@ tests/test_deep_layout.py
 tests/test_deep_note_origin.py
 tests/test_deep_page_hints.py
 tests/test_deep_pages.py
+tests/test_deep_performance.py
 tests/test_deep_preview.py
 tests/test_deep_questions.py
 tests/test_deep_queue.py
@@ -425,6 +439,7 @@ tests/test_deep_revisions.py
 tests/test_deep_starts.py
 tests/test_deep_store.py
 tests/test_deep_switches.py
+tests/test_deep_value.py
 tests/test_desktop.py
 tests/test_dwarf_info.py
 tests/test_editor_runs.py
@@ -441,6 +456,8 @@ tests/test_scripts.py
 tests/test_sections.py
 tests/test_source_inventory.py
 tests/test_source_map.py
+tests/test_studio24_compare.py
+tests/test_studio24_samples.py
 tests/test_text_search.py
 tests/test_tint_header.py
 tests/test_type_info.py
@@ -542,9 +559,12 @@ tools/studio-ui.cjs
 tools/studio/Install.command
 tools/studio/README.md
 tools/studio/assemble.py
+tools/studio/benchmark_24.py
 tools/studio/build_next.py
 tools/studio/check_next.py
+tools/studio/compare_samples.py
 tools/studio/downloads.json
+tools/studio/expression_bench_24.py
 tools/studio/launcher/disk_unix.go
 tools/studio/launcher/disk_windows.go
 tools/studio/launcher/go.mod
@@ -557,6 +577,9 @@ tools/studio/package.py
 tools/studio/platforms.json
 tools/studio/scale_index.py
 tools/studio/setup.py
+tools/studio/stage24.py
+tools/studio/studio24-compare-fixture.js
+tools/studio/studio24-ui.cjs
 tools/studio/windows-diagnostics.cjs
 tools/studio/windows-smoke.cjs
 tools/studio/windows_archive.py

@@ -2,9 +2,9 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>CFBundleName</key><string>ReverseMaxxing</string>
-  <key>CFBundleDisplayName</key><string>ReverseMaxxing Studio 23</string>
+  <key>CFBundleDisplayName</key><string>ReverseMaxxing Studio 24</string>
   <key>CFBundleIdentifier</key><string>local.imransql212.reversemaxxing.studio2.next</string>
-  <key>CFBundleVersion</key><string>23</string>
+  <key>CFBundleVersion</key><string>24</string>
   <key>CFBundleShortVersionString</key><string>2.0.1</string>
   <key>RMXChannel</key><string>Next</string>
   <key>CFBundleDevelopmentRegion</key><string>ru</string>

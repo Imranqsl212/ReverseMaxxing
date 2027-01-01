@@ -1,0 +1,40 @@
+{
+  "scope": "Synthetic SQLite queries; first connection is not an OS-cold cache. No Ghidra or UI.",
+  "platform": "macOS-15.1.1-arm64-arm-64bit",
+  "machine": "arm64",
+  "python": "3.12.2",
+  "sqlite": "3.45.1",
+  "logical_cpus": 8,
+  "modules": 100,
+  "functions": 50000,
+  "repeats": 9,
+  "build_ms": 445.061,
+  "database_bytes": 30314496,
+  "peak_rss_bytes": 37715968,
+  "results": {
+    "status": {
+      "first_ms": 1.266,
+      "median_ms": 0.928,
+      "p95_ms": 1.266,
+      "min_ms": 0.888,
+      "max_ms": 1.266,
+      "median_cpu_ms": 0.908
+    },
+    "first_page": {
+      "first_ms": 1.68,
+      "median_ms": 1.447,
+      "p95_ms": 1.68,
+      "min_ms": 1.429,
+      "max_ms": 1.68,
+      "median_cpu_ms": 1.428
+    },
+    "search": {
+      "first_ms": 26.979,
+      "median_ms": 27.108,
+      "p95_ms": 27.387,
+      "min_ms": 26.916,
+      "max_ms": 27.387,
+      "median_cpu_ms": 27.06
+    }
+  }
+}

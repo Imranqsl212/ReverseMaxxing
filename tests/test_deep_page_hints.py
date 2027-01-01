@@ -94,7 +94,10 @@ class PageHints(unittest.TestCase):
         self.db.execute("BEGIN")
         for pid, other in ((A, B), (B, A)):
             with self.subTest(pid=pid):
-                with patch.object(deep_dependencies, "bindings", side_effect=AssertionError):
+                # Exercise the complete cue deterministically even on a busy host.
+                # The separate limit tests exercise the real deadline policy.
+                with patch.object(hints, "monotonic", return_value=0), \
+                        patch.object(deep_dependencies, "bindings", side_effect=AssertionError):
                     page = self.page(pid, other, limit=1, support=C)
                 row, = page["items"]
                 self.assertEqual(page["projects"], dict(current=pid, other=other, support=C))
@@ -106,7 +109,8 @@ class PageHints(unittest.TestCase):
                 self.assertEqual(row["evidence"], self.local()["items"][0]["evidence"])
                 self.assertIn("Runtime effects are unknown", row["limits"][0])
                 self.assertNotIn("dependencies", row)
-                detail = self.page(pid, other, module=self.reader, rva="0x100", support=C)
+                with patch.object(hints, "monotonic", return_value=0):
+                    detail = self.page(pid, other, module=self.reader, rva="0x100", support=C)
                 self.assertEqual(row["status"], detail["status"])
                 self.assertEqual(row["conflicts"], detail["conflicts"])
                 self.assertEqual(row["suggestion"], detail["suggestion"])

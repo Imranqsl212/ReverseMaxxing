@@ -1,5 +1,16 @@
 # Changes
 
+# Studio 24 · рабочая ветка
+
+- Добавлены проверка целочисленных значений и просмотр листингов рядом.
+- Добавлена панель производительности локальной службы с историей замеров.
+- Сравнение показывает кандидатов по именам и отдельно описывает байты,
+  структуру и доступные наблюдения выполнения.
+- Исправлена проверка файловых метаданных и добавлена проверка пробуждения очереди.
+- Добавлены воспроизводимые учебные проверки и замеры SQLite.
+
+Статус выпуска указан в [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
+
 ## [Studio Next · build 21](https://github.com/Imranqsl212/ReverseMaxxing/releases/tag/studio-v2.0.0-next.21)
 
 - In this prerelease, [review two builds](docs/REVIEWS.md) side by side. Press R on a comparison row or Shift+R for another tab. Jump to the first differing line of text and record observations separately from your interpretation.

@@ -1,5 +1,13 @@
 # Roadmap
 
+# Studio 24
+
+Приоритет проверки перед выпуском описан в
+[состоянии реализации](IMPLEMENTATION_STATUS.md). Следующие задачи включают
+нативные проверки платформ, полноценную установку Studio, проверку новых
+возможностей на реальном Ghidra и завершение функций рабочих панелей,
+графов, истории и расширений.
+
 These are proposals. [Features available today](CHANGELOG.md) · [Starter issues](CONTRIBUTING.md#starter-issues)
 
 | Priority | Work | How to verify |

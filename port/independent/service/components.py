@@ -67,7 +67,7 @@ REQUIRED = {
             "deep_fragments", "deep_frame_route", "deep_graph", "deep_groups", "deep_index", "deep_inputs", "deep_labels",
             "deep_layout", "deep_export_layout", "deep_page_hints", "deep_preview",
             "deep_quality", "deep_registrations", "deep_report_roles", "deep_reports", "deep_revisions",
-            "deep_questions", "deep_ranges", "deep_runner", "deep_store", "deep_switches", "deep_views",
+            "deep_performance", "deep_questions", "deep_ranges", "deep_runner", "deep_store", "deep_switches", "deep_value", "deep_views",
             "storage", "editor_runs", "workspace", "debug_session", "lesson_worker", "debug_compat",
             "__init__", "assembly", "config", "core15", "listing", "message_review", "models",
             "note_exchange", "pipeline_store", "program_worker", "project_io", "scripts",
